@@ -53,7 +53,6 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
   const [filtroEstado, setFiltroEstado] = useState<string>('todos')
   const [carregando, setCarregando] = useState(true)
 
-  // Carregar pedidos do vendedor
   async function carregarPedidos() {
     setCarregando(true)
     try {
@@ -86,7 +85,6 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
     carregarPedidos()
   }, [filtroEstado])
 
-  // Formatar data
   function formatarData(data: string): string {
     return new Date(data).toLocaleDateString('pt-BR', {
       day: '2-digit',
@@ -124,8 +122,7 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
           <div className="text-center py-8 text-muted-foreground">Carregando pedidos...</div>
         ) : pedidos.length === 0 ? (
           <div className="text-center py-8">
-            <p className="text-muted-foreground mb-4">Nenhum pedido encontrado</p>
-            <Button onClick={onNovoPedido}>Criar Primeiro Pedido</Button>
+            <p className="text-muted-foreground">Nenhum pedido encontrado</p>
           </div>
         ) : (
           <div className="space-y-3">
