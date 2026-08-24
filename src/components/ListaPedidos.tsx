@@ -1,8 +1,7 @@
 /* Lista de Pedidos — Vendedor
    - Lista todos os pedidos do vendedor logado
-   - Permite filtrar por estado
-   - Permite selecionar para editar
-   - Mostra pedido_id, empresa, estado e timestamps */
+   - Filtra por estado
+   - Mostra número do pedido, razão social, estado e data */
 
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
@@ -23,7 +22,8 @@ type EstadoPedido = 'rascunho' | 'pendente' | 'revisao_necessaria' | 'pronto_par
 interface Pedido {
   id: string
   pedido_id: string
-  empresa: string
+  razao_social: string
+  nome_fantasia: string
   estado: EstadoPedido
   created: string
   updated: string
@@ -68,9 +68,8 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
         filter: filtro,
         sort: '-updated',
       })
-
       setPedidos(registros)
-    } catch (error) {
+    } catch {
       toast({
         title: 'Erro ao carregar pedidos',
         description: 'Não foi possível listar os pedidos',
@@ -95,6 +94,10 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
     })
   }
 
+  function nomeCliente(p: Pedido): string {
+    return p.razao_social || p.nome_fantasia || 'Sem cliente'
+  }
+
   return (
     <Card className="w-full">
       <CardHeader>
@@ -110,7 +113,7 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
                 <SelectItem value="rascunho">Rascunho</SelectItem>
                 <SelectItem value="pendente">Pendente</SelectItem>
                 <SelectItem value="revisao_necessaria">Revisão Necessária</SelectItem>
-                <SelectItem value="pronto_para_atendimento">Pronto para Atendimento</SelectItem>
+                <SelectItem value="pronto_para_atendimento">Pronto p/ Atendimento</SelectItem>
               </SelectContent>
             </Select>
             <Button onClick={onNovoPedido}>Novo Pedido</Button>
@@ -126,24 +129,20 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
           </div>
         ) : (
           <div className="space-y-3">
-            {pedidos.map((pedido) => (
+            {pedidos.map((p) => (
               <div
-                key={pedido.id}
+                key={p.id}
                 className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50 cursor-pointer transition-colors"
-                onClick={() => onSelecionarPedido(pedido)}
+                onClick={() => onSelecionarPedido(p)}
               >
                 <div className="flex-1">
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="font-mono text-sm text-muted-foreground">
-                      {pedido.pedido_id}
-                    </span>
-                    <Badge className={estadoColors[pedido.estado]}>
-                      {estadoLabels[pedido.estado]}
-                    </Badge>
+                    <span className="font-mono text-sm text-muted-foreground">{p.pedido_id}</span>
+                    <Badge className={estadoColors[p.estado]}>{estadoLabels[p.estado]}</Badge>
                   </div>
-                  <p className="font-medium">{pedido.empresa}</p>
+                  <p className="font-medium">{nomeCliente(p)}</p>
                   <p className="text-sm text-muted-foreground">
-                    Atualizado: {formatarData(pedido.updated)}
+                    Atualizado: {formatarData(p.updated)}
                   </p>
                 </div>
                 <Button variant="ghost" size="sm">
