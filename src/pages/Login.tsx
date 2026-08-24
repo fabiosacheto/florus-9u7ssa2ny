@@ -1,13 +1,13 @@
 /* Página de Login — Vendedor
    - Autenticação via PocketBase (email + senha)
-   - Logo Florus no topo
+   - Logo Florus original no topo
    - Redireciona para a lista de pedidos após login */
 
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardDescription } from '@/components/ui/card'
 import { toast } from '@/components/ui/use-toast'
 import LogoFlorus from '@/components/LogoFlorus'
 import pb from '@/lib/pocketbase/client'
@@ -50,13 +50,11 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
       <Card className="w-full max-w-md">
-        <CardHeader className="text-center space-y-4">
-          <div className="flex justify-center">
+        <CardHeader className="text-center">
+          <div className="flex justify-center mb-2">
             <LogoFlorus className="h-14 w-auto" />
           </div>
-          <CardTitle className="text-lg text-muted-foreground">
-            Acesse o sistema de pedidos
-          </CardTitle>
+          <CardDescription>Acesse o sistema de pedidos</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleLogin} className="space-y-4">
