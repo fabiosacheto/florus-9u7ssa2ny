@@ -2,7 +2,7 @@
 import { Outlet } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { LogOut, User } from 'lucide-react'
-import LogoSVG from './LogoSVG'
+import LogoFlorus from './LogoFlorus'
 import pb from '@/lib/pocketbase/client'
 
 interface LayoutProps {
@@ -17,9 +17,8 @@ export default function Layout({ onLogout }: LayoutProps) {
       {/* Header */}
       <header className="border-b bg-white">
         <div className="container mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <LogoSVG className="h-10 w-auto" />
-            <span className="text-sm text-muted-foreground">Pedidos</span>
+          <div className="flex items-center gap-3">
+            <LogoFlorus className="h-10 w-auto" />
           </div>
 
           <div className="flex items-center gap-4">
