@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
+import TabelaProdutos, { ItemProduto, novaLinha } from './TabelaProdutos'
 
 // ---------- Número do pedido: AAAAMMDD-SEQUÊNCIA ----------
 
@@ -76,12 +77,9 @@ interface Pedido {
   endereco_bairro: string
   endereco_cidade: string
   endereco_estado: string
+  // Tabela de produtos
+  produtos: ItemProduto[]
   // Dados do pedido
-  produto: string
-  sku: string
-  volumetria: string
-  quantidade: number | null
-  orcamento: number | null
   prazo: string
   origem: string
   site: string
@@ -148,6 +146,7 @@ function novoPedidoVazio(pedidoId: string): Pedido {
     contato_email: '',
     eh_decisor: '',
     decisor_nome: '',
+    produtos: [novaLinha()],
     endereco_rua: '',
     endereco_numero: '',
     endereco_complemento: '',
@@ -198,9 +197,11 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     if (!pedido.contato_nome.trim()) e.contato_nome = 'Nome do contato é obrigatório'
     if (!pedido.contato_celular.trim() || pedido.contato_celular === '+55 ')
       e.contato_celular = 'Celular é obrigatório'
-    if (!pedido.produto.trim()) e.produto = 'Produto é obrigatório'
     if (pedido.eh_decisor === 'nao' && !pedido.decisor_nome.trim())
       e.decisor_nome = 'Informe quem é o decisor'
+    // Pelo menos um produto com nome preenchido
+    const comProduto = pedido.produtos.filter((p) => p.produto.trim())
+    if (comProduto.length === 0) e.produtos = 'Adicione pelo menos um produto'
     return e
   }
 
@@ -443,51 +444,54 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
             {campo('endereco_bairro', 'Bairro', 'endereco_bairro', 'Centro')}
             {campo('endereco_cidade', 'Cidade', 'endereco_cidade', 'São Paulo')}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="endereco_estado">Estado</Label>
-              <select
-                id="endereco_estado"
-                value={pedido.endereco_estado}
-                onChange={(e) => set('endereco_estado', e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <option value="">Selecione</option>
-                {ESTADOS_BR.map((uf) => (
-                  <option key={uf} value={uf}>
-                    {uf}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {campo('site', 'Site', 'site', 'www.empresa.com.br')}
+          <div className="space-y-2">
+            <Label htmlFor="endereco_estado">Estado</Label>
+            <select
+              id="endereco_estado"
+              value={pedido.endereco_estado}
+              onChange={(e) => set('endereco_estado', e.target.value)}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Selecione</option>
+              {ESTADOS_BR.map((uf) => (
+                <option key={uf} value={uf}>
+                  {uf}
+                </option>
+              ))}
+            </select>
           </div>
-          {campo(
-            'redes_sociais',
-            'Redes Sociais',
-            'redes_sociais',
-            '@empresa no Instagram, LinkedIn, etc.',
-            { multiline: true },
-          )}
         </section>
 
-        {/* ======== DADOS DO PEDIDO ======== */}
+        {/* ======== AVALIAÇÃO DO PEDIDO — TABELA DE PRODUTOS ======== */}
         <section className="space-y-4">
-          <h3 className="text-base font-semibold border-b pb-1">Dados do Pedido</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {campo('produto', 'Produto', 'produto', 'Ex: Creme hidratante 500g', {
-              obrigatorio: true,
-            })}
-            {campo('sku', 'SKU', 'sku', 'Opcional')}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {campo('volumetria', 'Volumetria', 'volumetria', 'Ex: 500g, 30ml')}
-            {campoNum('quantidade', 'Quantidade', 'quantidade', '0')}
-            {campoNum('orcamento', 'Orçamento (R$)', 'orcamento', '0,00')}
-          </div>
+          <h3 className="text-base font-semibold border-b pb-1">Avaliação do Pedido</h3>
+          <p className="text-sm text-muted-foreground">
+            Informe os produtos que o cliente deseja. Cada linha é uma entrada independente —
+            adicione um novo tamanho clicando em "Mesmo produto, novo tamanho".
+          </p>
+          <TabelaProdutos
+            itens={pedido.produtos}
+            onChange={(novosItens) => set('produtos', novosItens as unknown as null)}
+          />
+          {erros.produtos && <p className="text-sm text-red-500">{erros.produtos}</p>}
+        </section>
+
+        {/* ======== DADOS COMPLEMENTARES ======== */}
+        <section className="space-y-4">
+          <h3 className="text-base font-semibold border-b pb-1">Dados Complementares</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {campo('prazo', 'Prazo', 'prazo', 'Ex: 30 dias')}
             {campo('origem', 'Origem', 'origem', 'Ex: Indicação')}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {campo('site', 'Site', 'site', 'www.empresa.com.br')}
+            {campo(
+              'redes_sociais',
+              'Redes Sociais',
+              'redes_sociais',
+              '@empresa no Instagram, LinkedIn, etc.',
+              { multiline: true },
+            )}
           </div>
         </section>
 
