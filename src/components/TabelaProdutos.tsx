@@ -77,18 +77,12 @@ export default function TabelaProdutos({ itens, onChange }: TabelaProdutosProps)
           className="grid grid-cols-1 md:grid-cols-[2fr_1fr_1fr_1fr_1.5fr_40px] gap-2 items-start p-3 border rounded-lg bg-muted/30"
         >
           <div className="space-y-1">
-            {idx === 0 || itens[idx - 1]?.produto !== item.produto ? (
-              <>
-                <Label className="text-xs md:sr-only">Produto</Label>
-                <Input
-                  value={item.produto}
-                  onChange={(e) => atualizar(item.id, 'produto', e.target.value)}
-                  placeholder="Ex: Shampoo hidratante para cabelos quimicamente tratados"
-                />
-              </>
-            ) : (
-              <div className="h-10" />
-            )}
+            <Label className="text-xs md:sr-only">Produto</Label>
+            <Input
+              value={item.produto}
+              onChange={(e) => atualizar(item.id, 'produto', e.target.value)}
+              placeholder="Ex: Shampoo hidratante para cabelos quimicamente tratados"
+            />
           </div>
 
           <div className="space-y-1">
