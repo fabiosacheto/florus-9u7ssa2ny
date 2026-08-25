@@ -372,6 +372,36 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           </div>
         </section>
 
+        {/* ======== ENDEREÇO ======== */}
+        <section className="space-y-4">
+          <h3 className="text-base font-semibold border-b pb-1">Endereço</h3>
+          <div className="grid grid-cols-[1fr_120px] gap-4">
+            {campo('endereco_rua', 'Rua / Av.', 'endereco_rua', 'Rua Exemplo')}
+            {campo('endereco_numero', 'Número', 'endereco_numero', '123')}
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {campo('endereco_complemento', 'Complemento', 'endereco_complemento', 'Sala 101')}
+            {campo('endereco_bairro', 'Bairro', 'endereco_bairro', 'Centro')}
+            {campo('endereco_cidade', 'Cidade', 'endereco_cidade', 'São Paulo')}
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="endereco_estado">Estado</Label>
+            <select
+              id="endereco_estado"
+              value={pedido.endereco_estado}
+              onChange={(e) => set('endereco_estado', e.target.value)}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">Selecione</option>
+              {ESTADOS_BR.map((uf) => (
+                <option key={uf} value={uf}>
+                  {uf}
+                </option>
+              ))}
+            </select>
+          </div>
+        </section>
+
         {/* ======== DADOS DO CONTATO ======== */}
         <section className="space-y-4">
           <h3 className="text-base font-semibold border-b pb-1">Dados do Contato</h3>
@@ -429,36 +459,6 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                 {erros.decisor_nome && <p className="text-sm text-red-500">{erros.decisor_nome}</p>}
               </div>
             )}
-          </div>
-        </section>
-
-        {/* ======== ENDEREÇO ======== */}
-        <section className="space-y-4">
-          <h3 className="text-base font-semibold border-b pb-1">Endereço</h3>
-          <div className="grid grid-cols-[1fr_120px] gap-4">
-            {campo('endereco_rua', 'Rua / Av.', 'endereco_rua', 'Rua Exemplo')}
-            {campo('endereco_numero', 'Número', 'endereco_numero', '123')}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {campo('endereco_complemento', 'Complemento', 'endereco_complemento', 'Sala 101')}
-            {campo('endereco_bairro', 'Bairro', 'endereco_bairro', 'Centro')}
-            {campo('endereco_cidade', 'Cidade', 'endereco_cidade', 'São Paulo')}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="endereco_estado">Estado</Label>
-            <select
-              id="endereco_estado"
-              value={pedido.endereco_estado}
-              onChange={(e) => set('endereco_estado', e.target.value)}
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <option value="">Selecione</option>
-              {ESTADOS_BR.map((uf) => (
-                <option key={uf} value={uf}>
-                  {uf}
-                </option>
-              ))}
-            </select>
           </div>
         </section>
 
