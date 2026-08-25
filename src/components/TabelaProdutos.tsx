@@ -145,7 +145,7 @@ export default function TabelaProdutos({ itens, onChange }: TabelaProdutosProps)
       <div className="flex gap-2 pt-1">
         <Button variant="outline" size="sm" onClick={adicionar}>
           <Plus className="h-4 w-4 mr-1" />
-          Nova linha
+          Nova linha de produto
         </Button>
         {itens.length > 0 && (
           <Button variant="outline" size="sm" onClick={adicionarComMesmoProduto}>
