@@ -370,6 +370,16 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
               '000.000.000.000',
             )}
           </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {campo('site', 'Site', 'site', 'www.empresa.com.br')}
+            {campo(
+              'redes_sociais',
+              'Redes Sociais',
+              'redes_sociais',
+              '@empresa no Instagram, LinkedIn, etc.',
+              { multiline: true },
+            )}
+          </div>
         </section>
 
         {/* ======== ENDEREÇO ======== */}
@@ -482,16 +492,6 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {campo('prazo', 'Prazo', 'prazo', 'Ex: 30 dias')}
             {campo('origem', 'Origem', 'origem', 'Ex: Indicação')}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {campo('site', 'Site', 'site', 'www.empresa.com.br')}
-            {campo(
-              'redes_sociais',
-              'Redes Sociais',
-              'redes_sociais',
-              '@empresa no Instagram, LinkedIn, etc.',
-              { multiline: true },
-            )}
           </div>
         </section>
 
