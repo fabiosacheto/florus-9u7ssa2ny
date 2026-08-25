@@ -478,6 +478,10 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           <p className="text-sm text-muted-foreground">
             Informe os produtos que o cliente deseja. Cada linha é uma entrada independente —
             adicione um novo tamanho clicando em "Mesmo produto, novo tamanho".
+            <br />
+            <span className="text-xs italic">
+              No objetivo de custo, não considerar o valor da embalagem.
+            </span>
           </p>
           <TabelaProdutos
             itens={pedido.produtos}
