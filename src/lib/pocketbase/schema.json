@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-08-24T13:21:45.855Z",
+  "generatedAt": "2026-08-25T13:57:33.002Z",
   "collections": [
     {
       "name": "users",
@@ -262,6 +262,22 @@
         },
         {
           "name": "redes_sociais",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "eh_decisor",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "sim",
+            "nao"
+          ]
+        },
+        {
+          "name": "decisor_nome",
           "type": "text",
           "required": false,
           "system": false

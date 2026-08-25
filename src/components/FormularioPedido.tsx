@@ -2,6 +2,7 @@
    - Título: Novo Pedido
    - Número do pedido: AAAAMMDD-SEQUÊNCIA (ex: 20260824-0001)
    - Seções: Dados do Cliente, Dados do Contato, Endereço, Dados do Pedido
+   - Campo "É o decisor?" condicional: se Não, mostra "Quem é o decisor?"
    - Salva rascunho, valida campos obrigatórios, suporta retomada */
 
 import { useState, useEffect } from 'react'
@@ -66,6 +67,8 @@ interface Pedido {
   contato_cargo: string
   contato_celular: string
   contato_email: string
+  eh_decisor: 'sim' | 'nao' | ''
+  decisor_nome: string
   // Endereço
   endereco_rua: string
   endereco_numero: string
@@ -143,6 +146,8 @@ function novoPedidoVazio(pedidoId: string): Pedido {
     contato_cargo: '',
     contato_celular: '+55 ',
     contato_email: '',
+    eh_decisor: '',
+    decisor_nome: '',
     endereco_rua: '',
     endereco_numero: '',
     endereco_complemento: '',
@@ -176,7 +181,6 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   const [salvando, setSalvando] = useState(false)
   const [erros, setErros] = useState<Record<string, string>>({})
 
-  // Gerar número do pedido na primeira carga (quando é novo)
   useEffect(() => {
     if (!pedidoExistente && !numeroGerado) {
       gerarProximoNumero().then((num) => {
@@ -195,6 +199,8 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     if (!pedido.contato_celular.trim() || pedido.contato_celular === '+55 ')
       e.contato_celular = 'Celular é obrigatório'
     if (!pedido.produto.trim()) e.produto = 'Produto é obrigatório'
+    if (pedido.eh_decisor === 'nao' && !pedido.decisor_nome.trim())
+      e.decisor_nome = 'Informe quem é o decisor'
     return e
   }
 
@@ -274,19 +280,19 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       })
   }
 
-  // ---------- Helper: campo de texto ----------
+  // ---------- Helpers ----------
 
   function campo(
     id: string,
     label: string,
     campoNome: keyof Pedido,
     placeholder: string,
-    opts?: { obrigatorio?: boolean; multiline?: boolean; colSpan?: string },
+    opts?: { obrigatorio?: boolean; multiline?: boolean },
   ) {
     const obr = opts?.obrigatorio
     const cls = erros[campoNome] ? 'border-red-500' : ''
     return (
-      <div className={`space-y-2 ${opts?.colSpan || ''}`}>
+      <div className="space-y-2">
         <Label htmlFor={id}>
           {label}
           {obr && ' *'}
@@ -378,6 +384,51 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
             })}
             {campo('contato_email', 'E-mail', 'contato_email', 'contato@empresa.com.br')}
           </div>
+
+          {/* É o decisor? */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>É o decisor?</Label>
+              <div className="flex gap-4 h-10 items-center">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="eh_decisor"
+                    value="sim"
+                    checked={pedido.eh_decisor === 'sim'}
+                    onChange={() => set('eh_decisor', 'sim')}
+                    className="accent-primary"
+                  />
+                  <span className="text-sm">Sim</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="eh_decisor"
+                    value="nao"
+                    checked={pedido.eh_decisor === 'nao'}
+                    onChange={() => set('eh_decisor', 'nao')}
+                    className="accent-primary"
+                  />
+                  <span className="text-sm">Não</span>
+                </label>
+              </div>
+            </div>
+
+            {pedido.eh_decisor === 'nao' && (
+              <div className="space-y-2">
+                <Label htmlFor="decisor_nome">Quem é o decisor? *</Label>
+                <Input
+                  id="decisor_nome"
+                  value={pedido.decisor_nome}
+                  onChange={(e) => set('decisor_nome', e.target.value)}
+                  placeholder="Nome do decisor"
+                  className={erros.decisor_nome ? 'border-red-500' : ''}
+                />
+                {erros.decisor_nome && <p className="text-sm text-red-500">{erros.decisor_nome}</p>}
+              </div>
+            )}
+          </div>
         </section>
 
         {/* ======== ENDEREÇO ======== */}
@@ -399,7 +450,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                 id="endereco_estado"
                 value={pedido.endereco_estado}
                 onChange={(e) => set('endereco_estado', e.target.value)}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="">Selecione</option>
                 {ESTADOS_BR.map((uf) => (
