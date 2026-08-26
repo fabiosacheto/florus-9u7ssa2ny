@@ -490,74 +490,70 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           {erros.produtos && <p className="text-sm text-red-500">{erros.produtos}</p>}
 
           {/* Resumo de investimento */}
-          {pedido.produtos.some((p) => p.objetivo_custo && p.quantidade) && (
-            <div className="mt-4 space-y-2">
-              <h4 className="text-sm font-semibold">
-                Necessidade de investimento para esse projeto
-              </h4>
-              <div className="border rounded-lg overflow-hidden">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-muted/50">
-                      <th className="text-left px-3 py-2 font-medium">Produto</th>
-                      <th className="text-left px-3 py-2 font-medium">Tamanho</th>
-                      <th className="text-right px-3 py-2 font-medium">Obj. Custo</th>
-                      <th className="text-right px-3 py-2 font-medium">Qtd.</th>
-                      <th className="text-right px-3 py-2 font-medium">Subtotal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pedido.produtos
-                      .filter((p) => p.objetivo_custo && p.quantidade)
-                      .map((p) => {
-                        const custo = parseFloat(p.objetivo_custo.replace(',', '.'))
-                        const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
-                        const subtotal = isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd
-                        return (
-                          <tr key={p.id} className="border-t">
-                            <td className="px-3 py-2">{p.produto || '—'}</td>
-                            <td className="px-3 py-2">{p.tamanho || '—'}</td>
-                            <td className="px-3 py-2 text-right">
-                              {custo.toLocaleString('pt-BR', {
-                                style: 'currency',
-                                currency: 'BRL',
-                              })}
-                            </td>
-                            <td className="px-3 py-2 text-right">{qtd}</td>
-                            <td className="px-3 py-2 text-right font-medium">
-                              {subtotal.toLocaleString('pt-BR', {
-                                style: 'currency',
-                                currency: 'BRL',
-                              })}
-                            </td>
-                          </tr>
-                        )
-                      })}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t bg-muted/50 font-semibold">
-                      <td colSpan={4} className="px-3 py-2 text-right">
-                        Total Geral
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {pedido.produtos
-                          .filter((p) => p.objetivo_custo && p.quantidade)
-                          .reduce((acc, p) => {
-                            const custo = parseFloat(p.objetivo_custo.replace(',', '.'))
-                            const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
-                            return acc + (isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd)
-                          }, 0)
-                          .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-              <p className="text-xs italic text-muted-foreground">
-                Nesse valor de investimento não está considerado o valor da embalagem.
-              </p>
+          <div className="mt-4 space-y-2">
+            <h4 className="text-sm font-semibold">Necessidade de investimento para esse projeto</h4>
+            <div className="border rounded-lg overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-muted/50">
+                    <th className="text-left px-3 py-2 font-medium">Produto</th>
+                    <th className="text-left px-3 py-2 font-medium">Tamanho</th>
+                    <th className="text-right px-3 py-2 font-medium">Obj. Custo</th>
+                    <th className="text-right px-3 py-2 font-medium">Qtd.</th>
+                    <th className="text-right px-3 py-2 font-medium">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pedido.produtos
+                    .filter((p) => p.objetivo_custo && p.quantidade)
+                    .map((p) => {
+                      const custo = parseFloat(p.objetivo_custo.replace(',', '.'))
+                      const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
+                      const subtotal = isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd
+                      return (
+                        <tr key={p.id} className="border-t">
+                          <td className="px-3 py-2">{p.produto || '—'}</td>
+                          <td className="px-3 py-2">{p.tamanho || '—'}</td>
+                          <td className="px-3 py-2 text-right">
+                            {custo.toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })}
+                          </td>
+                          <td className="px-3 py-2 text-right">{qtd}</td>
+                          <td className="px-3 py-2 text-right font-medium">
+                            {subtotal.toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t bg-muted/50 font-semibold">
+                    <td colSpan={4} className="px-3 py-2 text-right">
+                      Total Geral
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      {pedido.produtos
+                        .filter((p) => p.objetivo_custo && p.quantidade)
+                        .reduce((acc, p) => {
+                          const custo = parseFloat(p.objetivo_custo.replace(',', '.'))
+                          const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
+                          return acc + (isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd)
+                        }, 0)
+                        .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
             </div>
-          )}
+            <p className="text-xs italic text-muted-foreground">
+              Nesse valor de investimento não está considerado o valor da embalagem.
+            </p>
+          </div>
         </section>
 
         {/* ======== DADOS COMPLEMENTARES ======== */}
