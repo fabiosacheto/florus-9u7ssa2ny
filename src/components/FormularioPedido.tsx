@@ -16,6 +16,36 @@ import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
 import TabelaProdutos, { ItemProduto, novaLinha } from './TabelaProdutos'
 
+// ---------- Util: cálculo de tempo restante ----------
+// Calcula o tempo que falta até a data de conclusão, em meses (inteiros e meios)
+function calcularTempoRestante(dataConclusao: string): string {
+  if (!dataConclusao) return ''
+  const alvo = new Date(dataConclusao + 'T00:00:00')
+  if (isNaN(alvo.getTime())) return ''
+
+  // Data de entrada do pedido = hoje (momento da criação)
+  const hoje = new Date()
+  hoje.setHours(0, 0, 0, 0)
+
+  if (alvo <= hoje) return 'prazo vencido'
+
+  const diffMs = alvo.getTime() - hoje.getTime()
+  const dias = Math.floor(diffMs / (1000 * 60 * 60 * 24))
+
+  if (dias < 30) {
+    return `${dias} ${dias === 1 ? 'dia' : 'dias'}`
+  }
+
+  // Converter dias em meses (aprox. 30 dias/mês)
+  let meses = dias / 30
+  const mesesInt = Math.floor(meses)
+  const resto = meses - mesesInt
+
+  if (resto >= 0.75) return `${mesesInt + 1} meses`
+  if (resto >= 0.25) return `${mesesInt} meses e meio`
+  return `${mesesInt} ${mesesInt === 1 ? 'mês' : 'meses'}`
+}
+
 // ---------- Util: parse de valor monetário brasileiro ----------
 // Aceita "90", "90,00", "1.500,00", "R$ 1.500,00"
 function parseValor(valor: string): number {
@@ -91,9 +121,9 @@ interface Pedido {
   endereco_estado: string
   // Tabela de produtos
   produtos: ItemProduto[]
-  // Dados do pedido
-  prazo: string
-  origem: string
+  // Dados complementares
+  data_pronto: string
+  origem_contato: string
   site: string
   redes_sociais: string
   // Meta
@@ -170,8 +200,8 @@ function novoPedidoVazio(pedidoId: string): Pedido {
     volumetria: '',
     quantidade: null,
     orcamento: null,
-    prazo: '',
-    origem: '',
+    data_pronto: '',
+    origem_contato: '',
     site: '',
     redes_sociais: '',
     estado: 'rascunho',
@@ -572,8 +602,26 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
         <section className="space-y-4">
           <h3 className="text-base font-semibold border-b pb-1">Dados Complementares</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {campo('prazo', 'Prazo', 'prazo', 'Ex: 30 dias')}
-            {campo('origem', 'Origem', 'origem', 'Ex: Indicação')}
+            <div className="space-y-2">
+              <Label htmlFor="data_pronto">Data para o projeto estar pronto</Label>
+              <Input
+                id="data_pronto"
+                type="date"
+                value={pedido.data_pronto}
+                onChange={(e) => set('data_pronto', e.target.value)}
+              />
+              {pedido.data_pronto && (
+                <p className="text-sm text-muted-foreground">
+                  Tempo restante: {calcularTempoRestante(pedido.data_pronto)}
+                </p>
+              )}
+            </div>
+            {campo(
+              'origem_contato',
+              'Como você chegou até a Florus?',
+              'origem_contato',
+              'Ex: Indicação, Google, Instagram...',
+            )}
           </div>
         </section>
 
