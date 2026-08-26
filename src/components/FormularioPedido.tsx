@@ -37,13 +37,16 @@ function calcularTempoRestante(dataConclusao: string): string {
   }
 
   // Converter dias em meses (aprox. 30 dias/mês)
-  let meses = dias / 30
-  const mesesInt = Math.floor(meses)
-  const resto = meses - mesesInt
+  const mesesInt = Math.floor(dias / 30)
+  const extraDias = dias - mesesInt * 30
 
-  if (resto >= 0.75) return `${mesesInt + 1} meses`
-  if (resto >= 0.25) return `${mesesInt} meses e meio`
-  return `${mesesInt} ${mesesInt === 1 ? 'mês' : 'meses'}`
+  // Até 15 dias além do mês: mostra só o número de meses
+  if (extraDias <= 15) {
+    return `${mesesInt} ${mesesInt === 1 ? 'mês' : 'meses'}`
+  }
+
+  // Mais de 15 dias além do mês: mostra "menos que X meses"
+  return `menos que ${mesesInt + 1} meses`
 }
 
 // ---------- Util: parse de valor monetário brasileiro ----------
