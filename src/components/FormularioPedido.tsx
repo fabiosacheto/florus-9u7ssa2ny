@@ -485,7 +485,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           </p>
           <TabelaProdutos
             itens={pedido.produtos}
-            onChange={(novosItens) => set('produtos', novosItens as unknown as null)}
+            onChange={(novosItens) => setPedido((p) => ({ ...p, produtos: novosItens }))}
           />
           {erros.produtos && <p className="text-sm text-red-500">{erros.produtos}</p>}
 
