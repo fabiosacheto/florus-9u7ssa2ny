@@ -16,6 +16,18 @@ import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
 import TabelaProdutos, { ItemProduto, novaLinha } from './TabelaProdutos'
 
+// ---------- Util: parse de valor monetário brasileiro ----------
+// Aceita "90", "90,00", "1.500,00", "R$ 1.500,00"
+function parseValor(valor: string): number {
+  if (!valor) return NaN
+  let s = valor.trim()
+  s = s.replace(/[R$\s]/g, '') // remove R$, espaços
+  s = s.replace(/\./g, '') // remove separador de milhar
+  s = s.replace(',', '.') // vírgula vira ponto decimal
+  const n = parseFloat(s)
+  return isNaN(n) ? NaN : n
+}
+
 // ---------- Número do pedido: AAAAMMDD-SEQUÊNCIA ----------
 
 function formatarDataPedido(d: Date): string {
@@ -507,7 +519,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                   {pedido.produtos
                     .filter((p) => p.objetivo_custo && p.quantidade)
                     .map((p) => {
-                      const custo = parseFloat(p.objetivo_custo.replace(',', '.'))
+                      const custo = parseValor(p.objetivo_custo)
                       const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
                       const subtotal = isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd
                       return (
@@ -540,7 +552,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                       {pedido.produtos
                         .filter((p) => p.objetivo_custo && p.quantidade)
                         .reduce((acc, p) => {
-                          const custo = parseFloat(p.objetivo_custo.replace(',', '.'))
+                          const custo = parseValor(p.objetivo_custo)
                           const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
                           return acc + (isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd)
                         }, 0)
