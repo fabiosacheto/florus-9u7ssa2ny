@@ -336,7 +336,15 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     if (!verificarSessao()) return
     setSalvando(true)
     try {
-      const dados = { ...pedido, estado: 'rascunho' as const }
+      // Mapeia campos legados obrigatórios da coleção a partir dos campos novos
+      const dados = {
+        ...pedido,
+        intencao: 'pedido de orçamento',
+        empresa: pedido.razao_social || pedido.nome_fantasia || '',
+        contato: pedido.contato_nome || '',
+        produto: pedido.produtos[0]?.produto || '',
+        estado: 'rascunho' as const,
+      }
       if (pedido.id) {
         await pb.collection('pedidos').update(pedido.id, dados)
       } else {
@@ -390,7 +398,15 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     setSalvando(true)
     try {
       const estadoFinal = determinarEstado()
-      const dados = { ...pedido, estado: estadoFinal }
+      // Mapeia campos legados obrigatórios da coleção a partir dos campos novos
+      const dados = {
+        ...pedido,
+        intencao: 'pedido de orçamento',
+        empresa: pedido.razao_social || pedido.nome_fantasia || '',
+        contato: pedido.contato_nome || '',
+        produto: pedido.produtos[0]?.produto || '',
+        estado: estadoFinal,
+      }
       if (pedido.id) {
         await pb.collection('pedidos').update(pedido.id, dados)
       } else {
