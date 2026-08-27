@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import FormularioPedido from '@/components/FormularioPedido'
 import ListaPedidos from '@/components/ListaPedidos'
+import DetalhePedido from '@/components/DetalhePedido'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft } from 'lucide-react'
 
@@ -28,7 +29,7 @@ interface Pedido {
   vendedor_id: string
 }
 
-type Exibicao = 'lista' | 'formulario'
+type Exibicao = 'lista' | 'formulario' | 'detalhe'
 
 export default function Index() {
   const [exibicao, setExibicao] = useState<Exibicao>('lista')
@@ -41,6 +42,10 @@ export default function Index() {
 
   function handleSelecionarPedido(pedido: any) {
     setPedidoSelecionado(pedido as Pedido)
+    setExibicao('detalhe')
+  }
+
+  function handleVerFormulario() {
     setExibicao('formulario')
   }
 
@@ -59,6 +64,14 @@ export default function Index() {
     <div className="container mx-auto py-8 px-4">
       {exibicao === 'lista' ? (
         <ListaPedidos onSelecionarPedido={handleSelecionarPedido} onNovoPedido={handleNovoPedido} />
+      ) : exibicao === 'detalhe' && pedidoSelecionado ? (
+        <div className="space-y-4">
+          <Button variant="ghost" onClick={handleVoltar} className="mb-4">
+            <ArrowLeft className="mr-2 h-4 w-4" />
+            Voltar para Lista
+          </Button>
+          <DetalhePedido pedido={pedidoSelecionado} onEditar={handleVerFormulario} />
+        </div>
       ) : (
         <div className="space-y-4">
           <Button variant="ghost" onClick={handleVoltar} className="mb-4">

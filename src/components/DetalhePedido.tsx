@@ -1,0 +1,289 @@
+/* Detalhe do Pedido — Visão de leitura do vendedor
+   - Mostra o pedido recebido sem solicitar novamente os dados já registrados
+   - Distingue campos presentes de campos ausentes/inválidos (pendência/revisão)
+   - Exibe a próxima ação sugerida (handoff) */
+
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Pencil } from 'lucide-react'
+
+interface ItemProduto {
+  id: string
+  produto: string
+  tamanho: string
+  objetivo_custo: string
+  quantidade: string
+  referencia: string
+}
+
+interface Pedido {
+  id?: string
+  pedido_id: string
+  razao_social: string
+  nome_fantasia: string
+  cnpj: string
+  inscricao_estadual: string
+  contato_nome: string
+  contato_cargo: string
+  contato_celular: string
+  contato_email: string
+  eh_decisor: 'sim' | 'nao' | ''
+  decisor_nome: string
+  endereco_rua: string
+  endereco_numero: string
+  endereco_complemento: string
+  endereco_bairro: string
+  endereco_cidade: string
+  endereco_estado: string
+  produtos: ItemProduto[]
+  data_pronto: string
+  origem_contato: string
+  site: string
+  redes_sociais: string
+  estado: 'rascunho' | 'pendente' | 'revisao_necessaria' | 'pronto_para_atendimento'
+  vendedor_id: string
+}
+
+const estadoLabels: Record<Pedido['estado'], string> = {
+  rascunho: 'Rascunho',
+  pendente: 'Pendente',
+  revisao_necessaria: 'Revisão Necessária',
+  pronto_para_atendimento: 'Pronto para Atendimento',
+}
+
+const estadoColors: Record<Pedido['estado'], string> = {
+  rascunho: 'bg-gray-100 text-gray-800',
+  pendente: 'bg-yellow-100 text-yellow-800',
+  revisao_necessaria: 'bg-orange-100 text-orange-800',
+  pronto_para_atendimento: 'bg-green-100 text-green-800',
+}
+
+function formatarData(data?: string): string {
+  if (!data) return '—'
+  const d = new Date(data)
+  if (isNaN(d.getTime())) return data
+  return d.toLocaleDateString('pt-BR')
+}
+
+function validarCnpj(cnpj: string): boolean {
+  return cnpj.replace(/\D/g, '').length === 14
+}
+
+function validarEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+}
+
+function validarCelular(celular: string): boolean {
+  if (!celular.trim() || celular === '+55 ') return false
+  const digits = celular.replace(/\D/g, '')
+  return digits.length === 12 || digits.length === 13
+}
+
+interface DetalhePedidoProps {
+  pedido: Pedido
+  onEditar: () => void
+}
+
+export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) {
+  // Campos obrigatórios da entrada e o que falta (pendência) ou precisa revisão (formato)
+  const pendencias: string[] = []
+  const revisoes: string[] = []
+
+  if (!pedido.razao_social?.trim()) pendencias.push('Razão Social')
+  if (!pedido.contato_nome?.trim()) pendencias.push('Nome do contato')
+  if (!validarCelular(pedido.contato_celular || '')) {
+    if (!pedido.contato_celular?.trim() || pedido.contato_celular === '+55 ')
+      pendencias.push('Celular')
+    else revisoes.push('Celular (formato; use +55 DDD número)')
+  }
+  const comProduto = (pedido.produtos || []).filter((p) => p.produto?.trim())
+  if (comProduto.length === 0) pendencias.push('Produto')
+
+  if (pedido.cnpj?.trim() && !validarCnpj(pedido.cnpj)) revisoes.push('CNPJ (formato; 14 dígitos)')
+  if (pedido.contato_email?.trim() && !validarEmail(pedido.contato_email))
+    revisoes.push('E-mail (formato)')
+  if (pedido.eh_decisor === 'nao' && !pedido.decisor_nome?.trim())
+    pendencias.push('Quem é o decisor?')
+
+  const tudoOk = pendencias.length === 0 && revisoes.length === 0
+
+  function proximaAcao(): string {
+    if (pedido.estado === 'pronto_para_atendimento' || tudoOk)
+      return 'Pedido completo — encaminhar para a pipe/atendimento (próxima etapa: SPEC-1-002).'
+    if (revisoes.length > 0)
+      return 'Há campos com formato inválido — revisar antes de encaminhar. Nenhuma desqualificação automática.'
+    return 'Há campos ausentes — complementar o pedido antes de encaminhar.'
+  }
+
+  return (
+    <Card className="w-full max-w-3xl mx-auto">
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle>Pedido {pedido.pedido_id}</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              {pedido.nome_fantasia || pedido.razao_social || 'Sem cliente'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge className={estadoColors[pedido.estado]}>{estadoLabels[pedido.estado]}</Badge>
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-6">
+        {/* Resumo do handoff */}
+        <div
+          className={`rounded-lg border px-4 py-3 text-sm ${
+            tudoOk
+              ? 'bg-green-50 border-green-200 text-green-800'
+              : revisoes.length > 0
+                ? 'bg-orange-50 border-orange-200 text-orange-800'
+                : 'bg-yellow-50 border-yellow-200 text-yellow-800'
+          }`}
+        >
+          <div className="font-medium">
+            {tudoOk ? '✓ Pedido completo para atendimento' : 'Campos a tratar:'}
+          </div>
+          {pendencias.length > 0 && <div>• Ausentes (pendência): {pendencias.join(', ')}</div>}
+          {revisoes.length > 0 && <div>• A revisar (formato): {revisoes.join(', ')}</div>}
+          <div className="mt-1">{proximaAcao()}</div>
+        </div>
+
+        {/* Dados do cliente */}
+        <section className="space-y-2">
+          <h3 className="text-base font-semibold border-b pb-1">Dados do Cliente</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+            <p>
+              <span className="text-muted-foreground">Razão Social:</span>{' '}
+              {pedido.razao_social || '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Nome Fantasia:</span>{' '}
+              {pedido.nome_fantasia || '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">CNPJ:</span> {pedido.cnpj || '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Inscrição Estadual:</span>{' '}
+              {pedido.inscricao_estadual || '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Site:</span> {pedido.site || '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Redes Sociais:</span>{' '}
+              {pedido.redes_sociais || '—'}
+            </p>
+          </div>
+        </section>
+
+        {/* Endereço */}
+        <section className="space-y-2">
+          <h3 className="text-base font-semibold border-b pb-1">Endereço</h3>
+          <p className="text-sm">
+            {[pedido.endereco_rua, pedido.endereco_numero, pedido.endereco_complemento]
+              .filter(Boolean)
+              .join(', ') || '—'}
+            {[pedido.endereco_bairro, pedido.endereco_cidade, pedido.endereco_estado]
+              .filter(Boolean)
+              .join(' / ') && (
+              <>
+                {' '}
+                —{' '}
+                {[pedido.endereco_bairro, pedido.endereco_cidade, pedido.endereco_estado]
+                  .filter(Boolean)
+                  .join(' / ')}
+              </>
+            )}
+          </p>
+        </section>
+
+        {/* Contato */}
+        <section className="space-y-2">
+          <h3 className="text-base font-semibold border-b pb-1">Dados do Contato</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+            <p>
+              <span className="text-muted-foreground">Nome:</span> {pedido.contato_nome || '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Cargo:</span> {pedido.contato_cargo || '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Celular:</span>{' '}
+              {pedido.contato_celular || '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">E-mail:</span> {pedido.contato_email || '—'}
+            </p>
+            <p>
+              <span className="text-muted-foreground">É o decisor?:</span>{' '}
+              {pedido.eh_decisor === 'sim' ? 'Sim' : pedido.eh_decisor === 'nao' ? 'Não' : '—'}
+              {pedido.eh_decisor === 'nao' && pedido.decisor_nome
+                ? ` (${pedido.decisor_nome})`
+                : ''}
+            </p>
+          </div>
+        </section>
+
+        {/* Produtos / Avaliação */}
+        <section className="space-y-2">
+          <h3 className="text-base font-semibold border-b pb-1">Avaliação do Pedido</h3>
+          {comProduto.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Nenhum produto informado.</p>
+          ) : (
+            <div className="border rounded-lg overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-muted/50">
+                    <th className="text-left px-3 py-2 font-medium">Produto</th>
+                    <th className="text-left px-3 py-2 font-medium">Tamanho</th>
+                    <th className="text-right px-3 py-2 font-medium">Obj. Custo</th>
+                    <th className="text-right px-3 py-2 font-medium">Qtd.</th>
+                    <th className="text-left px-3 py-2 font-medium">Referência</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {comProduto.map((p) => (
+                    <tr key={p.id} className="border-t">
+                      <td className="px-3 py-2">{p.produto}</td>
+                      <td className="px-3 py-2">{p.tamanho || '—'}</td>
+                      <td className="px-3 py-2 text-right">{p.objetivo_custo || '—'}</td>
+                      <td className="px-3 py-2 text-right">{p.quantidade || '—'}</td>
+                      <td className="px-3 py-2">{p.referencia || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* Complementares */}
+        <section className="space-y-2">
+          <h3 className="text-base font-semibold border-b pb-1">Dados Complementares</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+            <p>
+              <span className="text-muted-foreground">Data para o projeto estar pronto:</span>{' '}
+              {formatarData(pedido.data_pronto)}
+            </p>
+            <p>
+              <span className="text-muted-foreground">Como chegou até a Florus?:</span>{' '}
+              {pedido.origem_contato || '—'}
+            </p>
+          </div>
+        </section>
+
+        {/* Ação */}
+        <div className="flex gap-3 pt-2 border-t">
+          <Button variant="outline" onClick={onEditar}>
+            <Pencil className="h-4 w-4 mr-1" />
+            Complementar / Editar pedido
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
