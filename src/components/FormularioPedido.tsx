@@ -236,28 +236,104 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
 
   // ---------- Validação ----------
 
-  function validarCampos(): Record<string, string> {
-    const e: Record<string, string> = {}
-    if (!pedido.razao_social.trim()) e.razao_social = 'Razão Social é obrigatória'
-    if (!pedido.contato_nome.trim()) e.contato_nome = 'Nome do contato é obrigatório'
+  // Valida formato de CNPJ (14 dígitos) — aceita com ou sem máscara
+  function cnpjValido(cnpj: string): boolean {
+    const digits = cnpj.replace(/\D/g, '')
+    return digits.length === 14
+  }
+
+  // Valida e-mail simples
+  function emailValido(email: string): boolean {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  }
+
+  // Valida celular brasileiro com +55 (ex.: +55 11 99999-9999) — 11 dígitos (DDD + número)
+  function celularValido(celular: string): boolean {
+    const digits = celular.replace(/\D/g, '')
+    // +55 (2) + DDD (2) + número (8 ou 9) = 12 ou 13 dígitos
+    return digits.length === 12 || digits.length === 13
+  }
+
+  // Separa pendências (ausência) de revisões (formato inválido)
+  // - pendencia: campo ausente -> estado `pendente`
+  // - revisao: campo com formato inválido -> estado `revisao_necessaria`
+  function validarCampos(): { pendencia: Record<string, string>; revisao: Record<string, string> } {
+    const pendencia: Record<string, string> = {}
+    const revisao: Record<string, string> = {}
+
+    // Ausência (pendência)
+    if (!pedido.razao_social.trim()) pendencia.razao_social = 'Razão Social é obrigatória'
+    if (!pedido.contato_nome.trim()) pendencia.contato_nome = 'Nome do contato é obrigatório'
     if (!pedido.contato_celular.trim() || pedido.contato_celular === '+55 ')
-      e.contato_celular = 'Celular é obrigatório'
+      pendencia.contato_celular = 'Celular é obrigatório'
     if (pedido.eh_decisor === 'nao' && !pedido.decisor_nome.trim())
-      e.decisor_nome = 'Informe quem é o decisor'
+      pendencia.decisor_nome = 'Informe quem é o decisor'
     // Pelo menos um produto com nome preenchido
     const comProduto = pedido.produtos.filter((p) => p.produto.trim())
-    if (comProduto.length === 0) e.produtos = 'Adicione pelo menos um produto'
-    return e
+    if (comProduto.length === 0) pendencia.produtos = 'Adicione pelo menos um produto'
+
+    // Formato inválido (revisão necessária) — nunca desqualifica
+    if (pedido.cnpj.trim() && !cnpjValido(pedido.cnpj))
+      revisao.cnpj = 'CNPJ inválido — informe 14 dígitos (ex.: 00.000.000/0001-00)'
+    if (pedido.contato_email.trim() && !emailValido(pedido.contato_email))
+      revisao.contato_email = 'E-mail inválido — verifique o formato'
+    if (
+      pedido.contato_celular.trim() &&
+      pedido.contato_celular !== '+55 ' &&
+      !celularValido(pedido.contato_celular)
+    )
+      revisao.contato_celular = 'Celular inválido — use +55 DDD número (ex.: +55 11 99999-9999)'
+
+    return { pendencia, revisao }
   }
 
   function determinarEstado(): EstadoPedido {
-    const e = validarCampos()
-    return Object.keys(e).length === 0 ? 'pronto_para_atendimento' : 'pendente'
+    const { pendencia, revisao } = validarCampos()
+    if (Object.keys(pendencia).length > 0) return 'pendente'
+    if (Object.keys(revisao).length > 0) return 'revisao_necessaria'
+    return 'pronto_para_atendimento'
+  }
+
+  // Detecta possível duplicidade por CNPJ ou razão social, antes de criar um novo pedido.
+  // Retorna o primeiro registro semelhante encontrado, ou null. Nunca cria segundo cadastro automaticamente.
+  async function detectarDuplicidade(): Promise<{ id: string; pedido_id: string } | null> {
+    const cnpj = pedido.cnpj.replace(/\D/g, '')
+    const razao = pedido.razao_social.trim().toLowerCase()
+    if (!cnpj && !razao) return null
+
+    try {
+      const todos = await pb.collection('pedidos').getFullList({
+        filter: `estado != "rascunho"`,
+        sort: '-created',
+      })
+      // Ignora o próprio registro em edição
+      const semelhante = todos.find((r) => {
+        if (pedido.id && r.id === pedido.id) return false
+        const rCnpj = (r.cnpj || '').replace(/\D/g, '')
+        const rRazao = (r.razao_social || '').trim().toLowerCase()
+        return (cnpj && rCnpj && rCnpj === cnpj) || (razao && rRazao && rRazao === razao)
+      })
+      return semelhante ? { id: semelhante.id, pedido_id: semelhante.pedido_id } : null
+    } catch {
+      return null
+    }
+  }
+
+  // Detecta sessão expirada/autenticação perdida antes de qualquer escrita
+  function verificarSessao(): boolean {
+    if (pb.authStore.isValid) return true
+    toast({
+      title: 'Sessão expirada',
+      description: 'Sua sessão expirou. Entre novamente — seu rascunho está preservado.',
+      variant: 'destructive',
+    })
+    return false
   }
 
   // ---------- Ações ----------
 
   async function salvarRascunho() {
+    if (!verificarSessao()) return
     setSalvando(true)
     try {
       const dados = { ...pedido, estado: 'rascunho' as const }
@@ -280,9 +356,14 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   }
 
   async function enviarPedido() {
-    const errosValidacao = validarCampos()
-    setErros(errosValidacao)
-    if (Object.keys(errosValidacao).length > 0) {
+    // 1. Sessão válida?
+    if (!verificarSessao()) return
+
+    // 2. Valida presença (pendência) e formato (revisão)
+    const { pendencia, revisao } = validarCampos()
+    const todosErros = { ...pendencia, ...revisao }
+    setErros(todosErros)
+    if (Object.keys(pendencia).length > 0) {
       toast({
         title: 'Campos obrigatórios faltando',
         description: 'Preencha os campos destacados',
@@ -290,6 +371,22 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       })
       return
     }
+
+    // 3. Verifica possível duplicidade antes de criar um novo pedido
+    const duplicado = await detectarDuplicidade()
+    if (duplicado && !pedido.id) {
+      setErros((prev) => ({
+        ...prev,
+        duplicidade: `Já existe um pedido semelhante (${duplicado.pedido_id}). Revise antes de enviar — não criamos um segundo cadastro automaticamente.`,
+      }))
+      toast({
+        title: 'Possível duplicidade detectada',
+        description: `Pedido ${duplicado.pedido_id} já existe com dados semelhantes. Revise antes de enviar.`,
+        variant: 'destructive',
+      })
+      return
+    }
+
     setSalvando(true)
     try {
       const estadoFinal = determinarEstado()
@@ -627,6 +724,15 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
             )}
           </div>
         </section>
+
+        {/* ======== AVISO DE DUPLICIDADE ======== */}
+        {erros.duplicidade && (
+          <div className="pt-1">
+            <p className="text-sm text-red-500 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+              {erros.duplicidade}
+            </p>
+          </div>
+        )}
 
         {/* ======== AÇÕES ======== */}
         <div className="flex gap-3 pt-2 border-t">
