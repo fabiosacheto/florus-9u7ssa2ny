@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
 import TabelaProdutos, { ItemProduto, novaLinha } from './TabelaProdutos'
+import Cotacao from './Cotacao'
 
 // ---------- Util: cálculo de tempo restante ----------
 // Calcula o tempo que falta até a data de conclusão, em meses (inteiros e meios)
@@ -713,6 +714,9 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
             </p>
           </div>
         </section>
+
+        {/* ======== COTAÇÃO ======== */}
+        <Cotacao produtos={pedido.produtos} />
 
         {/* ======== DADOS COMPLEMENTARES ======== */}
         <section className="space-y-4">
