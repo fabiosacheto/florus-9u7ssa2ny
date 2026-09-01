@@ -1,12 +1,22 @@
 /* Cotação — Tabela derivada da Avaliação do Pedido
-   - Para cada linha de produto da Avaliação, busca o produto na tabela de custos
-   - Calcula o custo unitário:
+   - Para cada linha de produto da Avaliação, SUGERE produtos da tabela de custos
+     compatíveis com a descrição digitada, ordenados pela proximidade do objetivo
+     de custo do cliente (usando o cálculo aprovado pelo champion).
+   - O vendedor seleciona o produto mais próximo; a linha da cotação é calculada
+     com o produto selecionado.
+   - Cálculo do custo unitário:
        custo_unitario = (valor_kg / 1000) * tamanho_embalagem + mao_de_obra
-       onde mao_de_obra = coluna G (até 300 mL) ou coluna H (mais que 300 mL)
-   - Colunas: ID | Descrição | mL/g | Valor unitário | Quantidade | Total produção | Anvisa | Subtotal
-   - Fonte: src/data/tabela-custos.json (Tabela de Preços jan-2025, fornecida pelo champion) */
+       mao_de_obra = coluna G (até 300 mL) ou coluna H (mais que 300 mL)
+   - Fonte: src/data/tabela-custos.json (Tabela de Preços jan-2025) */
 
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import tabelaCustos from '@/data/tabela-custos.json'
 
 interface ItemProduto {
@@ -18,23 +28,23 @@ interface ItemProduto {
   referencia: string
 }
 
-interface LinhaCotacao {
+interface ProdutoTabela {
   id: string
-  produtoId: string
   descricao: string
-  tamanho: string
-  tamanhoNumero: number | null
-  valor_kg: number | null
-  mao_obra: number | null
-  custo_unitario: number | null
-  quantidade: number | null
-  total_producao: number | null
-  anvisa: number | null
-  subtotal: number | null
-  encontrado: boolean
+  valor_kg: number
+  anvisa: number
+  mao_obra_ate_300ml: number
+  mao_obra_mais_300ml: number
 }
 
-// Extrai o número do tamanho: "30g" -> 30, "500mL" -> 500, "1L" -> 1000, "barra 90g" -> 90
+interface Sugestao {
+  idx: string
+  produto: ProdutoTabela
+  score: number
+  custoUnitario: number | null
+}
+
+// Extrai o número do tamanho: "30g" -> 30, "500mL" -> 500, "1L" -> 1000
 function extrairTamanho(tamanho: string): { numero: number | null; rotulo: string } {
   if (!tamanho || !tamanho.trim()) return { numero: null, rotulo: '' }
   const s = tamanho.trim().toLowerCase()
@@ -58,7 +68,16 @@ function extrairTamanho(tamanho: string): { numero: number | null; rotulo: strin
   return { numero: isNaN(num) ? null : num, rotulo }
 }
 
-// Normaliza para comparação de nomes (remove acentos, caixa baixa, espaços)
+// Parse de valor monetário brasileiro ("1.500,00" -> 1500)
+function parseValor(valor: string): number {
+  if (!valor) return NaN
+  let s = valor.trim().replace(/[R$\s]/g, '')
+  s = s.replace(/\./g, '').replace(',', '.')
+  const n = parseFloat(s)
+  return isNaN(n) ? NaN : n
+}
+
+// Normaliza para comparação de nomes (remove acentos, caixa baixa)
 function normalizar(s: string): string {
   return s
     .toLowerCase()
@@ -73,88 +92,85 @@ function formatarMoeda(v: number | null): string {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
+// Tabela indexada com chave única (IDs podem se repetir na planilha)
+const TABELA: (ProdutoTabela & { idx: string })[] = tabelaCustos.produtos.map((p, i) => ({
+  ...p,
+  idx: `t-${i}`,
+}))
+
 interface CotacaoProps {
   produtos: ItemProduto[]
 }
 
 export default function Cotacao({ produtos }: CotacaoProps) {
-  const [linhas, setLinhas] = useState<LinhaCotacao[]>([])
-  const [naoEncontrados, setNaoEncontrados] = useState<string[]>([])
+  // Seleção do vendedor por linha: item.id -> idx do produto na tabela
+  const [selecoes, setSelecoes] = useState<Record<string, string>>({})
 
-  useEffect(() => {
-    const tabelaPorNome = new Map<string, (typeof tabelaCustos.produtos)[number]>()
-    tabelaCustos.produtos.forEach((p) => tabelaPorNome.set(normalizar(p.descricao), p))
-
-    const novas: LinhaCotacao[] = []
-    const faltantes: string[] = []
-    produtos.forEach((item) => {
-      const nome = item.produto.trim()
-      if (!nome) return
-      const chave = normalizar(nome)
-      const produtoTabela = chave ? tabelaPorNome.get(chave) : undefined
-
-      if (!produtoTabela) {
-        faltantes.push(nome)
-        novas.push({
-          id: item.id,
-          produtoId: '—',
-          descricao: nome,
-          tamanho: item.tamanho || '',
-          tamanhoNumero: null,
-          valor_kg: null,
-          mao_obra: null,
-          custo_unitario: null,
-          quantidade: item.quantidade
-            ? parseInt(item.quantidade.replace(/\D/g, ''), 10) || null
-            : null,
-          total_producao: null,
-          anvisa: null,
-          subtotal: null,
-          encontrado: false,
-        })
-        return
-      }
-
-      const { numero, rotulo } = extrairTamanho(item.tamanho || '')
-      const quantidade = item.quantidade
-        ? parseInt(item.quantidade.replace(/\D/g, ''), 10) || null
-        : null
-      const maoObra =
-        numero !== null
-          ? numero <= 300
-            ? produtoTabela.mao_obra_ate_300ml
-            : produtoTabela.mao_obra_mais_300ml
+  const linhas = useMemo(() => {
+    return produtos
+      .filter((item) => item.produto.trim())
+      .map((item) => {
+        const { numero, rotulo } = extrairTamanho(item.tamanho || '')
+        const objetivo = parseValor(item.objetivo_custo || '')
+        const quantidade = item.quantidade
+          ? parseInt(item.quantidade.replace(/\D/g, ''), 10) || null
           : null
-      const custoUnitario =
-        numero !== null && produtoTabela.valor_kg !== null
-          ? (produtoTabela.valor_kg / 1000) * numero + (maoObra ?? 0)
-          : null
-      const totalProducao =
-        custoUnitario !== null && quantidade !== null ? custoUnitario * quantidade : null
-      const subtotal =
-        totalProducao !== null && produtoTabela.anvisa != null
-          ? totalProducao + produtoTabela.anvisa
-          : totalProducao
 
-      novas.push({
-        id: item.id,
-        produtoId: produtoTabela.id,
-        descricao: produtoTabela.descricao,
-        tamanho: rotulo,
-        tamanhoNumero: numero,
-        valor_kg: produtoTabela.valor_kg,
-        mao_obra: maoObra,
-        custo_unitario: custoUnitario,
-        quantidade,
-        total_producao: totalProducao,
-        anvisa: produtoTabela.anvisa,
-        subtotal,
-        encontrado: true,
+        // Sugestões: produtos da tabela compatíveis com a descrição digitada
+        const palavras = normalizar(item.produto)
+          .split(' ')
+          .filter((w) => w.length > 2)
+        const sugestoes: Sugestao[] = TABELA.map((p) => {
+          const desc = normalizar(p.descricao)
+          const score = palavras.filter((w) => desc.includes(w)).length
+          const maoObra =
+            numero !== null ? (numero <= 300 ? p.mao_obra_ate_300ml : p.mao_obra_mais_300ml) : null
+          const custoUnitario =
+            numero !== null ? (p.valor_kg / 1000) * numero + (maoObra ?? 0) : null
+          return { idx: p.idx, produto: p, score, custoUnitario }
+        }).filter((s) => s.score > 0)
+
+        // Ordenação: mais próximo do objetivo de custo; sem objetivo, melhor score
+        if (!isNaN(objetivo) && objetivo > 0) {
+          sugestoes.sort((a, b) => {
+            const da = a.custoUnitario !== null ? Math.abs(a.custoUnitario - objetivo) : Infinity
+            const db = b.custoUnitario !== null ? Math.abs(b.custoUnitario - objetivo) : Infinity
+            return da - db || b.score - a.score
+          })
+        } else {
+          sugestoes.sort((a, b) => b.score - a.score)
+        }
+
+        const selecionadoIdx = selecoes[item.id] ?? sugestoes[0]?.idx ?? ''
+        const selecionado = sugestoes.find((s) => s.idx === selecionadoIdx) ?? null
+
+        const maoObra =
+          selecionado && numero !== null
+            ? numero <= 300
+              ? selecionado.produto.mao_obra_ate_300ml
+              : selecionado.produto.mao_obra_mais_300ml
+            : null
+        const custoUnitario =
+          selecionado && numero !== null
+            ? (selecionado.produto.valor_kg / 1000) * numero + (maoObra ?? 0)
+            : null
+        const totalProducao =
+          custoUnitario !== null && quantidade !== null ? custoUnitario * quantidade : null
+        const subtotal =
+          totalProducao !== null && selecionado ? totalProducao + selecionado.produto.anvisa : null
+
+        return {
+          item,
+          sugestoes,
+          selecionado,
+          tamanho: rotulo,
+          quantidade,
+          custoUnitario,
+          totalProducao,
+          subtotal,
+        }
       })
-    })
-    setLinhas(novas)
-    setNaoEncontrados(faltantes)
-  }, [produtos])
+  }, [produtos, selecoes])
 
   const totalGeral = linhas.reduce((acc, l) => acc + (l.subtotal ?? 0), 0)
 
@@ -164,18 +180,14 @@ export default function Cotacao({ produtos }: CotacaoProps) {
       <p className="text-sm text-muted-foreground">
         Agora vamos fazer o projeto para o cliente, conforme a solicitação acima.
       </p>
-      {naoEncontrados.length > 0 && (
-        <div className="rounded-md bg-yellow-50 border border-yellow-200 px-3 py-2 text-sm text-yellow-800">
-          <strong>Produto(s) não encontrado(s) na tabela de custos:</strong>{' '}
-          {naoEncontrados.join(', ')}
-        </div>
-      )}
-      <div className="border rounded-lg overflow-hidden">
+      <div className="border rounded-lg overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="bg-muted/50">
               <th className="text-left px-3 py-2 font-medium">ID</th>
-              <th className="text-left px-3 py-2 font-medium">Descrição do produto</th>
+              <th className="text-left px-3 py-2 font-medium min-w-[280px]">
+                Produto (sugestões da tabela)
+              </th>
               <th className="text-left px-3 py-2 font-medium">mL ou gramas</th>
               <th className="text-right px-3 py-2 font-medium">Valor unitário</th>
               <th className="text-right px-3 py-2 font-medium">Qtd. a produzir</th>
@@ -193,14 +205,45 @@ export default function Cotacao({ produtos }: CotacaoProps) {
               </tr>
             ) : (
               linhas.map((l) => (
-                <tr key={l.id} className="border-t">
-                  <td className="px-3 py-2 font-mono text-xs">{l.produtoId || '—'}</td>
-                  <td className="px-3 py-2">{l.descricao}</td>
+                <tr key={l.item.id} className="border-t align-top">
+                  <td className="px-3 py-2 font-mono text-xs">
+                    {l.selecionado?.produto.id || '—'}
+                  </td>
+                  <td className="px-3 py-2">
+                    {l.sugestoes.length === 0 ? (
+                      <span className="text-xs text-yellow-800 bg-yellow-50 border border-yellow-200 rounded px-2 py-1">
+                        Nenhum produto compatível — revise a descrição na Avaliação do Pedido
+                      </span>
+                    ) : (
+                      <Select
+                        value={l.selecionado?.idx ?? ''}
+                        onValueChange={(idx) =>
+                          setSelecoes((prev) => ({ ...prev, [l.item.id]: idx }))
+                        }
+                      >
+                        <SelectTrigger className="w-full min-w-[260px]">
+                          <SelectValue placeholder="Selecione o produto" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {l.sugestoes.map((s) => (
+                            <SelectItem key={s.idx} value={s.idx}>
+                              {s.produto.descricao}
+                              {s.custoUnitario !== null
+                                ? ` — ${formatarMoeda(s.custoUnitario)}/un`
+                                : ''}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </td>
                   <td className="px-3 py-2">{l.tamanho || '—'}</td>
-                  <td className="px-3 py-2 text-right">{formatarMoeda(l.custo_unitario)}</td>
+                  <td className="px-3 py-2 text-right">{formatarMoeda(l.custoUnitario)}</td>
                   <td className="px-3 py-2 text-right">{l.quantidade ?? '—'}</td>
-                  <td className="px-3 py-2 text-right">{formatarMoeda(l.total_producao)}</td>
-                  <td className="px-3 py-2 text-right">{formatarMoeda(l.anvisa)}</td>
+                  <td className="px-3 py-2 text-right">{formatarMoeda(l.totalProducao)}</td>
+                  <td className="px-3 py-2 text-right">
+                    {formatarMoeda(l.selecionado ? l.selecionado.produto.anvisa : null)}
+                  </td>
                   <td className="px-3 py-2 text-right font-medium">{formatarMoeda(l.subtotal)}</td>
                 </tr>
               ))
