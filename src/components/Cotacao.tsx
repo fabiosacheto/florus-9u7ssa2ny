@@ -162,8 +162,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
     <section className="space-y-4">
       <h3 className="text-base font-semibold border-b pb-1">Cotação</h3>
       <p className="text-sm text-muted-foreground">
-        Cálculo do custo unitário: (valor do kg ÷ 1000) × tamanho da embalagem + mão de obra (coluna
-        G para até 300 mL; coluna H para mais de 300 mL).
+        Agora vamos fazer o projeto para o cliente, conforme a solicitação acima.
       </p>
       {naoEncontrados.length > 0 && (
         <div className="rounded-md bg-yellow-50 border border-yellow-200 px-3 py-2 text-sm text-yellow-800">
