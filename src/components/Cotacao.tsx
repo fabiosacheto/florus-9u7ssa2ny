@@ -1,7 +1,8 @@
 /* Cotação — Tabela derivada da Avaliação do Pedido
-   - Para cada linha de produto da Avaliação, SUGERE produtos da tabela de custos
-     compatíveis com a descrição digitada, ordenados pela proximidade do objetivo
-     de custo do cliente (usando o cálculo aprovado pelo champion).
+   - Para cada linha de produto da Avaliação, mostra ANTES a linha do cliente
+     (o que ele pediu: descrição, tamanho, objetivo de custo, quantidade)
+     e, embaixo, a SUGESTÃO de produtos da tabela de custos compatíveis com a
+     descrição digitada, ordenados pela proximidade do objetivo de custo.
    - O vendedor seleciona o produto mais próximo; a linha da cotação é calculada
      com o produto selecionado.
    - Cálculo do custo unitário:
@@ -165,6 +166,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           selecionado,
           tamanho: rotulo,
           quantidade,
+          objetivo,
           custoUnitario,
           totalProducao,
           subtotal,
@@ -180,85 +182,119 @@ export default function Cotacao({ produtos }: CotacaoProps) {
       <p className="text-sm text-muted-foreground">
         Agora vamos fazer o projeto para o cliente, conforme a solicitação acima.
       </p>
-      <div className="border rounded-lg overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="bg-muted/50">
-              <th className="text-left px-3 py-2 font-medium">ID</th>
-              <th className="text-left px-3 py-2 font-medium min-w-[280px]">
-                Produto (sugestões da tabela)
-              </th>
-              <th className="text-left px-3 py-2 font-medium">mL ou gramas</th>
-              <th className="text-right px-3 py-2 font-medium">Valor unitário</th>
-              <th className="text-right px-3 py-2 font-medium">Qtd. a produzir</th>
-              <th className="text-right px-3 py-2 font-medium">Total da produção</th>
-              <th className="text-right px-3 py-2 font-medium">Valor da Anvisa</th>
-              <th className="text-right px-3 py-2 font-medium">Subtotal</th>
-            </tr>
-          </thead>
-          <tbody>
-            {linhas.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="px-3 py-4 text-center text-muted-foreground">
-                  Adicione produto(s) na Avaliação do Pedido para gerar a cotação.
-                </td>
-              </tr>
-            ) : (
-              linhas.map((l) => (
-                <tr key={l.item.id} className="border-t align-top">
-                  <td className="px-3 py-2 font-mono text-xs">
-                    {l.selecionado?.produto.id || '—'}
-                  </td>
-                  <td className="px-3 py-2">
-                    {l.sugestoes.length === 0 ? (
-                      <span className="text-xs text-yellow-800 bg-yellow-50 border border-yellow-200 rounded px-2 py-1">
-                        Nenhum produto compatível — revise a descrição na Avaliação do Pedido
-                      </span>
-                    ) : (
-                      <Select
-                        value={l.selecionado?.idx ?? ''}
-                        onValueChange={(idx) =>
-                          setSelecoes((prev) => ({ ...prev, [l.item.id]: idx }))
-                        }
-                      >
-                        <SelectTrigger className="w-full min-w-[260px]">
-                          <SelectValue placeholder="Selecione o produto" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {l.sugestoes.map((s) => (
-                            <SelectItem key={s.idx} value={s.idx}>
-                              {s.produto.descricao}
-                              {s.custoUnitario !== null
-                                ? ` — ${formatarMoeda(s.custoUnitario)}/un`
-                                : ''}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  </td>
-                  <td className="px-3 py-2">{l.tamanho || '—'}</td>
-                  <td className="px-3 py-2 text-right">{formatarMoeda(l.custoUnitario)}</td>
-                  <td className="px-3 py-2 text-right">{l.quantidade ?? '—'}</td>
-                  <td className="px-3 py-2 text-right">{formatarMoeda(l.totalProducao)}</td>
-                  <td className="px-3 py-2 text-right">
-                    {formatarMoeda(l.selecionado ? l.selecionado.produto.anvisa : null)}
-                  </td>
-                  <td className="px-3 py-2 text-right font-medium">{formatarMoeda(l.subtotal)}</td>
+      {linhas.length === 0 ? (
+        <div className="border rounded-lg px-3 py-4 text-center text-sm text-muted-foreground">
+          Adicione produto(s) na Avaliação do Pedido para gerar a cotação.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {linhas.map((l) => (
+            <div key={l.item.id} className="border rounded-lg overflow-hidden">
+              {/* Linha do CLIENTE — o que foi pedido na Avaliação do Pedido */}
+              <div className="bg-muted/40 px-3 py-2 text-sm flex flex-wrap gap-x-6 gap-y-1">
+                <span className="font-medium text-muted-foreground">Pedido do cliente:</span>
+                <span>
+                  <strong>{l.item.produto}</strong>
+                </span>
+                <span>
+                  Tamanho: <strong>{l.item.tamanho || '—'}</strong>
+                </span>
+                <span>
+                  Objetivo de custo:{' '}
+                  <strong>
+                    {l.item.objetivo_custo ? formatarMoeda(parseValor(l.item.objetivo_custo)) : '—'}
+                  </strong>
+                </span>
+                <span>
+                  Quantidade: <strong>{l.item.quantidade || '—'}</strong>
+                </span>
+                {l.item.referencia && (
+                  <span>
+                    Referência: <strong>{l.item.referencia}</strong>
+                  </span>
+                )}
+              </div>
+
+              {/* Sugestão de produto da tabela (o vendedor seleciona) */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-muted/50">
+                      <th className="text-left px-3 py-2 font-medium">ID</th>
+                      <th className="text-left px-3 py-2 font-medium min-w-[280px]">
+                        Produto (sugestões da tabela)
+                      </th>
+                      <th className="text-left px-3 py-2 font-medium">mL ou gramas</th>
+                      <th className="text-right px-3 py-2 font-medium">Valor unitário</th>
+                      <th className="text-right px-3 py-2 font-medium">Qtd. a produzir</th>
+                      <th className="text-right px-3 py-2 font-medium">Total da produção</th>
+                      <th className="text-right px-3 py-2 font-medium">Valor da Anvisa</th>
+                      <th className="text-right px-3 py-2 font-medium">Subtotal</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-t align-top">
+                      <td className="px-3 py-2 font-mono text-xs">
+                        {l.selecionado?.produto.id || '—'}
+                      </td>
+                      <td className="px-3 py-2">
+                        {l.sugestoes.length === 0 ? (
+                          <span className="text-xs text-yellow-800 bg-yellow-50 border border-yellow-200 rounded px-2 py-1">
+                            Nenhum produto compatível — revise a descrição na Avaliação do Pedido
+                          </span>
+                        ) : (
+                          <Select
+                            value={l.selecionado?.idx ?? ''}
+                            onValueChange={(idx) =>
+                              setSelecoes((prev) => ({ ...prev, [l.item.id]: idx }))
+                            }
+                          >
+                            <SelectTrigger className="w-full min-w-[260px]">
+                              <SelectValue placeholder="Selecione o produto" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {l.sugestoes.map((s) => (
+                                <SelectItem key={s.idx} value={s.idx}>
+                                  {s.produto.descricao}
+                                  {s.custoUnitario !== null
+                                    ? ` — ${formatarMoeda(s.custoUnitario)}/un`
+                                    : ''}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">{l.tamanho || '—'}</td>
+                      <td className="px-3 py-2 text-right">{formatarMoeda(l.custoUnitario)}</td>
+                      <td className="px-3 py-2 text-right">{l.quantidade ?? '—'}</td>
+                      <td className="px-3 py-2 text-right">{formatarMoeda(l.totalProducao)}</td>
+                      <td className="px-3 py-2 text-right">
+                        {formatarMoeda(l.selecionado ? l.selecionado.produto.anvisa : null)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-medium">
+                        {formatarMoeda(l.subtotal)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+
+          {/* Total Geral */}
+          <div className="border rounded-lg">
+            <table className="w-full text-sm">
+              <tfoot>
+                <tr className="border-t bg-muted/50 font-semibold">
+                  <td className="px-3 py-2 text-right">Total Geral</td>
+                  <td className="px-3 py-2 text-right">{formatarMoeda(totalGeral)}</td>
                 </tr>
-              ))
-            )}
-          </tbody>
-          <tfoot>
-            <tr className="border-t bg-muted/50 font-semibold">
-              <td colSpan={7} className="px-3 py-2 text-right">
-                Total Geral
-              </td>
-              <td className="px-3 py-2 text-right">{formatarMoeda(totalGeral)}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      )}
     </section>
   )
 }

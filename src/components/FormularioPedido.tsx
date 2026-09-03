@@ -123,6 +123,8 @@ interface Pedido {
   endereco_bairro: string
   endereco_cidade: string
   endereco_estado: string
+  // Sobre o projeto
+  sobre_projeto: string
   // Tabela de produtos
   produtos: ItemProduto[]
   // Dados complementares
@@ -192,6 +194,7 @@ function novoPedidoVazio(pedidoId: string): Pedido {
     contato_email: '',
     eh_decisor: '',
     decisor_nome: '',
+    sobre_projeto: '',
     produtos: [novaLinha()],
     endereco_rua: '',
     endereco_numero: '',
@@ -628,6 +631,42 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                 {erros.decisor_nome && <p className="text-sm text-red-500">{erros.decisor_nome}</p>}
               </div>
             )}
+          </div>
+        </section>
+
+        {/* ======== SOBRE O PROJETO ======== */}
+        <section className="space-y-4">
+          <h3 className="text-base font-semibold border-b pb-1">Sobre o projeto</h3>
+          <div className="text-sm text-muted-foreground space-y-2">
+            <p>Peça para o cliente explicar sobre o projeto dele. Exemplos de perguntas:</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Por que ele está lançando esse projeto?</li>
+              <li>Qual perfil de cliente você deseja atender?</li>
+              <li>Serão produtos mais premium ou mais populares?</li>
+              <li>
+                Que impacto você espera causar nos seus clientes quando eles usarem seus produtos
+                pela primeira vez?
+              </li>
+              <li>
+                O que fará com que seus clientes voltem a comprar de você depois de experimentarem
+                seus produtos?
+              </li>
+              <li>Qual a linha de produtos inicial?</li>
+              <li>O que essa linha de produtos pretende fazer pelo cliente?</li>
+              <li>Qual a rotina para usar os produtos?</li>
+              <li>Quais as marcas que serão seus principais concorrentes?</li>
+              <li>Quais serão seus diferenciais em relação a seus principais concorrentes?</li>
+            </ul>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="sobre_projeto">Detalhes e objetivos do projeto</Label>
+            <Textarea
+              id="sobre_projeto"
+              value={pedido.sobre_projeto}
+              onChange={(e) => set('sobre_projeto', e.target.value)}
+              placeholder="Descreva aqui os detalhes e objetivos do projeto do cliente..."
+              rows={6}
+            />
           </div>
         </section>
 
