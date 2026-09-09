@@ -14,29 +14,38 @@ export default function Layout({ onLogout }: LayoutProps) {
 
   return (
     <div className="flex flex-col min-h-screen">
-      {/* Header */}
-      <header className="border-b bg-white">
-        <div className="container mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <LogoFlorus className="h-10 w-auto" />
-            <span className="text-sm text-muted-foreground">Pedidos</span>
+      {/* Header Trello / Florus */}
+      <header className="border-b bg-[#005a8f] dark:bg-neutral-900 text-white select-none">
+        <div className="px-4 py-2 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="bg-white/95 px-2 py-1 rounded-md shadow-sm">
+              <LogoFlorus className="h-7 w-auto" />
+            </div>
+            <span className="text-xs font-semibold uppercase tracking-wider text-white/80 bg-white/10 px-2 py-0.5 rounded">
+              Pipeline & Pedidos
+            </span>
           </div>
 
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2 text-sm">
-              <User className="h-4 w-4" />
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 text-xs text-white/90 bg-white/15 px-2.5 py-1.5 rounded-full font-medium">
+              <User className="h-3.5 w-3.5" />
               <span>{usuario?.name || usuario?.email || 'Vendedor'}</span>
             </div>
-            <Button variant="outline" size="sm" onClick={onLogout}>
-              <LogOut className="h-4 w-4 mr-1" />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onLogout}
+              className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+            >
+              <LogOut className="h-3.5 w-3.5 mr-1" />
               Sair
             </Button>
           </div>
         </div>
       </header>
 
-      {/* Conteúdo principal */}
-      <main className="flex-1">
+      {/* Conteúdo principal sem scroll global interferindo */}
+      <main className="flex-1 overflow-hidden flex flex-col">
         <Outlet />
       </main>
     </div>

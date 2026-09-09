@@ -57,7 +57,7 @@ export default function ListaPedidos({
       if (filtroEstado !== 'todos') filtro += ` && estado = "${filtroEstado}"`
       const registros = await pb
         .collection('pedidos')
-        .getFullList({ filter: filtro, sort: '-updated' })
+        .getFullList<Pedido>({ filter: filtro, sort: '-updated' })
       setPedidos(registros)
     } catch {
       toast({
@@ -90,8 +90,12 @@ export default function ListaPedidos({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle>Meus Pedidos</CardTitle>
           <div className="flex flex-wrap items-center gap-3">
-            <Button variant="outline" onClick={onAbrirPipe}>
-              Abrir Pipe / Dashboard
+            <Button
+              variant="default"
+              onClick={onAbrirPipe}
+              className="bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              Abrir Quadro Trello (Pipeline)
             </Button>
             <Select value={filtroEstado} onValueChange={setFiltroEstado}>
               <SelectTrigger className="w-[180px]">

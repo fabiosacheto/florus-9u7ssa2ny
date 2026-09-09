@@ -7,36 +7,21 @@ import PipeDashboard from '@/components/PipeDashboard'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft } from 'lucide-react'
 
-type Pedido = {
-  id?: string
-  pedido_id: string
-  intencao: string
-  empresa: string
-  contato: string
-  prazo: string
-  produto: string
-  sku: string
-  volumetria: string
-  quantidade: number | null
-  orcamento: number | null
-  decisor: string
-  origem: string
-  estado: 'rascunho' | 'pendente' | 'revisao_necessaria' | 'pronto_para_atendimento'
-  vendedor_id: string
-}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type PedidoGenerico = any
 
 type Exibicao = 'lista' | 'formulario' | 'detalhe' | 'pipe'
 
 export default function Index() {
-  const [exibicao, setExibicao] = useState<Exibicao>('lista')
-  const [pedidoSelecionado, setPedidoSelecionado] = useState<Pedido | null>(null)
+  const [exibicao, setExibicao] = useState<Exibicao>('pipe')
+  const [pedidoSelecionado, setPedidoSelecionado] = useState<PedidoGenerico | null>(null)
 
   function handleNovoPedido() {
     setPedidoSelecionado(null)
     setExibicao('formulario')
   }
 
-  function handleSelecionarPedido(pedido: Pedido) {
+  function handleSelecionarPedido(pedido: PedidoGenerico) {
     setPedidoSelecionado(pedido)
     setExibicao('detalhe')
   }
@@ -46,49 +31,55 @@ export default function Index() {
   }
   function handleVoltar() {
     setPedidoSelecionado(null)
-    setExibicao('lista')
+    setExibicao('pipe')
   }
   function handleSalvar() {
-    setExibicao('lista')
+    setExibicao('pipe')
     setPedidoSelecionado(null)
   }
 
   if (exibicao === 'pipe') {
     return (
-      <div className="container mx-auto px-4 py-8">
-        <PipeDashboard onVoltar={handleVoltar} />
-      </div>
+      <PipeDashboard
+        onVoltar={() => setExibicao('lista')}
+        onAbrirFormularioCompleto={(p) => {
+          setPedidoSelecionado(p || null)
+          setExibicao('formulario')
+        }}
+      />
     )
   }
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      {exibicao === 'lista' ? (
-        <ListaPedidos
-          onSelecionarPedido={handleSelecionarPedido}
-          onNovoPedido={handleNovoPedido}
-          onAbrirPipe={() => setExibicao('pipe')}
-        />
-      ) : exibicao === 'detalhe' && pedidoSelecionado ? (
-        <div className="space-y-4">
-          <Button variant="ghost" onClick={handleVoltar} className="mb-4">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Voltar para Lista
-          </Button>
-          <DetalhePedido pedido={pedidoSelecionado} onEditar={handleVerFormulario} />
-        </div>
-      ) : (
-        <div className="space-y-4">
-          <Button variant="ghost" onClick={handleVoltar} className="mb-4">
-            <ArrowLeft className="mr-2 h-4 w-4" />
-            Voltar para Lista
-          </Button>
-          <FormularioPedido
-            pedidoExistente={pedidoSelecionado || undefined}
-            onSalvar={handleSalvar}
+    <div className="flex-1 overflow-y-auto bg-neutral-50 dark:bg-neutral-950 p-4 sm:p-6">
+      <div className="container mx-auto max-w-6xl">
+        {exibicao === 'lista' ? (
+          <ListaPedidos
+            onSelecionarPedido={handleSelecionarPedido}
+            onNovoPedido={handleNovoPedido}
+            onAbrirPipe={() => setExibicao('pipe')}
           />
-        </div>
-      )}
+        ) : exibicao === 'detalhe' && pedidoSelecionado ? (
+          <div className="space-y-4">
+            <Button variant="ghost" onClick={handleVoltar} className="mb-4">
+              <ArrowLeft className="mr-2 h-4 w-4" />
+              Voltar para a Pipeline
+            </Button>
+            <DetalhePedido pedido={pedidoSelecionado} onEditar={handleVerFormulario} />
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <Button variant="ghost" onClick={handleVoltar} className="mb-4">
+              <ArrowLeft className="mr-2 h-4 w-4" />
+              Voltar para a Pipeline
+            </Button>
+            <FormularioPedido
+              pedidoExistente={pedidoSelecionado || undefined}
+              onSalvar={handleSalvar}
+            />
+          </div>
+        )}
+      </div>
     </div>
   )
 }
