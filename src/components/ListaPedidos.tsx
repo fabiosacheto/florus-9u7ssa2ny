@@ -1,8 +1,4 @@
-/* Lista de Pedidos — Vendedor
-   - Lista todos os pedidos do vendedor logado
-   - Filtra por estado
-   - Mostra número do pedido, razão social, estado e data */
-
+/* Lista de Pedidos — Vendedor */
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -18,7 +14,6 @@ import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
 
 type EstadoPedido = 'rascunho' | 'pendente' | 'revisao_necessaria' | 'pronto_para_atendimento'
-
 interface Pedido {
   id: string
   pedido_id: string
@@ -28,46 +23,41 @@ interface Pedido {
   created: string
   updated: string
 }
-
 const estadoLabels: Record<EstadoPedido, string> = {
   rascunho: 'Rascunho',
   pendente: 'Pendente',
   revisao_necessaria: 'Revisão Necessária',
   pronto_para_atendimento: 'Pronto para Atendimento',
 }
-
 const estadoColors: Record<EstadoPedido, string> = {
   rascunho: 'bg-gray-100 text-gray-800',
   pendente: 'bg-yellow-100 text-yellow-800',
   revisao_necessaria: 'bg-orange-100 text-orange-800',
   pronto_para_atendimento: 'bg-green-100 text-green-800',
 }
-
 interface ListaPedidosProps {
   onSelecionarPedido: (pedido: Pedido) => void
   onNovoPedido: () => void
+  onAbrirPipe: () => void
 }
-
-export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: ListaPedidosProps) {
+export default function ListaPedidos({
+  onSelecionarPedido,
+  onNovoPedido,
+  onAbrirPipe,
+}: ListaPedidosProps) {
   const [pedidos, setPedidos] = useState<Pedido[]>([])
   const [filtroEstado, setFiltroEstado] = useState<string>('todos')
   const [carregando, setCarregando] = useState(true)
-
   async function carregarPedidos() {
     setCarregando(true)
     try {
       const vendedorId = pb.authStore.model?.id
       if (!vendedorId) return
-
       let filtro = `vendedor_id = "${vendedorId}"`
-      if (filtroEstado !== 'todos') {
-        filtro += ` && estado = "${filtroEstado}"`
-      }
-
-      const registros = await pb.collection('pedidos').getFullList({
-        filter: filtro,
-        sort: '-updated',
-      })
+      if (filtroEstado !== 'todos') filtro += ` && estado = "${filtroEstado}"`
+      const registros = await pb
+        .collection('pedidos')
+        .getFullList({ filter: filtro, sort: '-updated' })
       setPedidos(registros)
     } catch {
       toast({
@@ -79,12 +69,10 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
       setCarregando(false)
     }
   }
-
   useEffect(() => {
     carregarPedidos()
   }, [filtroEstado])
-
-  function formatarData(data: string): string {
+  function formatarData(data: string) {
     return new Date(data).toLocaleDateString('pt-BR', {
       day: '2-digit',
       month: '2-digit',
@@ -93,17 +81,18 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
       minute: '2-digit',
     })
   }
-
-  function nomeCliente(p: Pedido): string {
+  function nomeCliente(p: Pedido) {
     return p.razao_social || p.nome_fantasia || 'Sem cliente'
   }
-
   return (
     <Card className="w-full">
       <CardHeader>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <CardTitle>Meus Pedidos</CardTitle>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" onClick={onAbrirPipe}>
+              Abrir Pipe / Dashboard
+            </Button>
             <Select value={filtroEstado} onValueChange={setFiltroEstado}>
               <SelectTrigger className="w-[180px]">
                 <SelectValue placeholder="Filtrar por estado" />
@@ -122,9 +111,9 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
       </CardHeader>
       <CardContent>
         {carregando ? (
-          <div className="text-center py-8 text-muted-foreground">Carregando pedidos...</div>
+          <div className="py-8 text-center text-muted-foreground">Carregando pedidos...</div>
         ) : pedidos.length === 0 ? (
-          <div className="text-center py-8">
+          <div className="py-8 text-center">
             <p className="text-muted-foreground">Nenhum pedido encontrado</p>
           </div>
         ) : (
@@ -132,11 +121,11 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
             {pedidos.map((p) => (
               <div
                 key={p.id}
-                className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50 cursor-pointer transition-colors"
+                className="flex cursor-pointer items-center justify-between rounded-lg border p-4 transition-colors hover:bg-muted/50"
                 onClick={() => onSelecionarPedido(p)}
               >
                 <div className="flex-1">
-                  <div className="flex items-center gap-2 mb-1">
+                  <div className="mb-1 flex items-center gap-2">
                     <span className="font-mono text-sm text-muted-foreground">{p.pedido_id}</span>
                     <Badge className={estadoColors[p.estado]}>{estadoLabels[p.estado]}</Badge>
                   </div>
@@ -146,7 +135,7 @@ export default function ListaPedidos({ onSelecionarPedido, onNovoPedido }: Lista
                   </p>
                 </div>
                 <Button variant="ghost" size="sm">
-                  Editar
+                  Abrir
                 </Button>
               </div>
             ))}

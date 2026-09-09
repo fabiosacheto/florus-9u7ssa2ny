@@ -1,17 +1,13 @@
-/* Página Principal — Gestão de Pedidos
-   - Tela inicial do vendedor
-   - Lista de pedidos existentes
-   - Formulário para novo pedido ou edição
-   - Gerencia estados de exibição */
-
+/* Página Principal — Gestão de Pedidos e Pipe */
 import { useState } from 'react'
 import FormularioPedido from '@/components/FormularioPedido'
 import ListaPedidos from '@/components/ListaPedidos'
 import DetalhePedido from '@/components/DetalhePedido'
+import PipeDashboard from '@/components/PipeDashboard'
 import { Button } from '@/components/ui/button'
 import { ArrowLeft } from 'lucide-react'
 
-interface Pedido {
+type Pedido = {
   id?: string
   pedido_id: string
   intencao: string
@@ -29,7 +25,7 @@ interface Pedido {
   vendedor_id: string
 }
 
-type Exibicao = 'lista' | 'formulario' | 'detalhe'
+type Exibicao = 'lista' | 'formulario' | 'detalhe' | 'pipe'
 
 export default function Index() {
   const [exibicao, setExibicao] = useState<Exibicao>('lista')
@@ -40,30 +36,39 @@ export default function Index() {
     setExibicao('formulario')
   }
 
-  function handleSelecionarPedido(pedido: any) {
-    setPedidoSelecionado(pedido as Pedido)
+  function handleSelecionarPedido(pedido: Pedido) {
+    setPedidoSelecionado(pedido)
     setExibicao('detalhe')
   }
 
   function handleVerFormulario() {
     setExibicao('formulario')
   }
-
   function handleVoltar() {
     setPedidoSelecionado(null)
     setExibicao('lista')
   }
-
-  function handleSalvar(pedido: Pedido) {
-    // Após salvar, volta para a lista
+  function handleSalvar() {
     setExibicao('lista')
     setPedidoSelecionado(null)
   }
 
+  if (exibicao === 'pipe') {
+    return (
+      <div className="container mx-auto px-4 py-8">
+        <PipeDashboard onVoltar={handleVoltar} />
+      </div>
+    )
+  }
+
   return (
-    <div className="container mx-auto py-8 px-4">
+    <div className="container mx-auto px-4 py-8">
       {exibicao === 'lista' ? (
-        <ListaPedidos onSelecionarPedido={handleSelecionarPedido} onNovoPedido={handleNovoPedido} />
+        <ListaPedidos
+          onSelecionarPedido={handleSelecionarPedido}
+          onNovoPedido={handleNovoPedido}
+          onAbrirPipe={() => setExibicao('pipe')}
+        />
       ) : exibicao === 'detalhe' && pedidoSelecionado ? (
         <div className="space-y-4">
           <Button variant="ghost" onClick={handleVoltar} className="mb-4">
