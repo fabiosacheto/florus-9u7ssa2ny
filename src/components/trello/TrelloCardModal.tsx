@@ -37,6 +37,7 @@ import {
   PrioridadePedido,
   TAG_CORES,
 } from '@/types/trello'
+import { IntegracaoSimulada } from './IntegracaoSimulada'
 
 interface TrelloCardModalProps {
   pedido: PedidoTrello | null
@@ -462,6 +463,8 @@ export function TrelloCardModal({
                 </Button>
               </div>
             </div>
+
+            <IntegracaoSimulada pedido={pedido} onSalvar={onSalvar} />
 
             {/* Informações do Cliente & Pedido */}
             <div className="space-y-3 pt-2 border-t border-neutral-200 dark:border-neutral-700/60">
