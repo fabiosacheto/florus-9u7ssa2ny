@@ -28,30 +28,26 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
     setCarregando(true)
 
     try {
-      await pb.collection('users').authWithPassword(email, senha)
-      toast({
-        title: 'Login realizado',
-        description: 'Bem-vindo!',
-      })
+      await pb.collection('users').authWithPassword(email.trim(), senha)
+      toast({ title: 'Login realizado', description: 'Bem-vindo!' })
       onLoginSuccess()
+      // Garante que o App seja montado com o authStore persistido mesmo quando
+      // a atualização do estado global não ocorrer no mesmo ciclo do PocketBase.
+      window.location.assign('/')
     } catch (error: any) {
       const mensagem = error?.message || 'Falha ao autenticar'
       setErro(mensagem)
-      toast({
-        title: 'Erro no login',
-        description: mensagem,
-        variant: 'destructive',
-      })
+      toast({ title: 'Erro no login', description: mensagem, variant: 'destructive' })
     } finally {
       setCarregando(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+    <div className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
-          <div className="flex justify-center mb-2">
+          <div className="mb-2 flex justify-center">
             <LogoFlorus className="h-14 w-auto" />
           </div>
           <CardDescription>Acesse o sistema de pedidos</CardDescription>
@@ -69,7 +65,6 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                 required
               />
             </div>
-
             <div className="space-y-2">
               <Label htmlFor="senha">Senha</Label>
               <Input
@@ -81,9 +76,7 @@ export default function LoginPage({ onLoginSuccess }: LoginPageProps) {
                 required
               />
             </div>
-
-            {erro && <p className="text-sm text-red-500 text-center">{erro}</p>}
-
+            {erro && <p className="text-center text-sm text-red-500">{erro}</p>}
             <Button type="submit" className="w-full" disabled={carregando}>
               {carregando ? 'Entrando...' : 'Entrar'}
             </Button>
