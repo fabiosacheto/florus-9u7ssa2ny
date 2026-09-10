@@ -629,6 +629,33 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           </div>
         </section>
 
+        {/* ======== DADOS COMPLEMENTARES ======== */}
+        <section className="space-y-4">
+          <h3 className="text-base font-semibold border-b pb-1">Dados Complementares</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="data_pronto">Data para o projeto estar pronto</Label>
+              <Input
+                id="data_pronto"
+                type="date"
+                value={pedido.data_pronto}
+                onChange={(e) => set('data_pronto', e.target.value)}
+              />
+              {pedido.data_pronto && (
+                <p className="text-sm text-muted-foreground">
+                  Tempo restante: {calcularTempoRestante(pedido.data_pronto)}
+                </p>
+              )}
+            </div>
+            {campo(
+              'origem_contato',
+              'Como você chegou até a Florus?',
+              'origem_contato',
+              'Ex: Indicação, Google, Instagram...',
+            )}
+          </div>
+        </section>
+
         {/* ======== SOBRE O PROJETO ======== */}
         <section className="space-y-4">
           <h3 className="text-base font-semibold border-b pb-1">Sobre o projeto</h3>
@@ -751,33 +778,6 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
 
         {/* ======== COTAÇÃO ======== */}
         <Cotacao produtos={pedido.produtos} />
-
-        {/* ======== DADOS COMPLEMENTARES ======== */}
-        <section className="space-y-4">
-          <h3 className="text-base font-semibold border-b pb-1">Dados Complementares</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="data_pronto">Data para o projeto estar pronto</Label>
-              <Input
-                id="data_pronto"
-                type="date"
-                value={pedido.data_pronto}
-                onChange={(e) => set('data_pronto', e.target.value)}
-              />
-              {pedido.data_pronto && (
-                <p className="text-sm text-muted-foreground">
-                  Tempo restante: {calcularTempoRestante(pedido.data_pronto)}
-                </p>
-              )}
-            </div>
-            {campo(
-              'origem_contato',
-              'Como você chegou até a Florus?',
-              'origem_contato',
-              'Ex: Indicação, Google, Instagram...',
-            )}
-          </div>
-        </section>
 
         {/* ======== AVISO DE DUPLICIDADE ======== */}
         {erros.duplicidade && (
