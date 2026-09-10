@@ -117,6 +117,7 @@ interface Pedido {
   eh_decisor: 'sim' | 'nao' | ''
   decisor_nome: string
   // Endereço
+  endereco_cep: string
   endereco_rua: string
   endereco_numero: string
   endereco_complemento: string
@@ -196,6 +197,7 @@ function novoPedidoVazio(pedidoId: string): Pedido {
     decisor_nome: '',
     sobre_projeto: '',
     produtos: [novaLinha()],
+    endereco_cep: '',
     endereco_rua: '',
     endereco_numero: '',
     endereco_complemento: '',
@@ -542,7 +544,23 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
         {/* ======== ENDEREÇO ======== */}
         <section className="space-y-4">
           <h3 className="text-base font-semibold border-b pb-1">Endereço</h3>
-          <div className="grid grid-cols-[1fr_120px] gap-4">
+          <div className="grid grid-cols-[160px_1fr_120px] gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="endereco_cep">CEP</Label>
+              <Input
+                id="endereco_cep"
+                value={pedido.endereco_cep}
+                onChange={(e) => {
+                  // Máscara 00000-000: mantém só dígitos, no máx. 8
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 8)
+                  const formatado =
+                    digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits
+                  set('endereco_cep', formatado)
+                }}
+                placeholder="00000-000"
+                inputMode="numeric"
+              />
+            </div>
             {campo('endereco_rua', 'Rua / Av.', 'endereco_rua', 'Rua Exemplo')}
             {campo('endereco_numero', 'Número', 'endereco_numero', '123')}
           </div>
