@@ -140,14 +140,16 @@ function categoriaDe(descricao: string): { noun: string; qual: string } | null {
   return { noun, qual }
 }
 
-// Compatibilidade: mesma categoria; se o pedido tem qualificador (ex.: capilar),
-// o candidato precisa ter o mesmo — nunca mistura facial com capilar/corporal.
+// Compatibilidade: mesma categoria; qualificadores conflitantes bloqueiam
+// (máscara capilar NUNCA casa com máscara facial/corporal; sérum facial nunca
+// com sérum corporal/de olhos/íntimo). Candidato sem qualificador (ex. "Shampoo
+// Hidratante") é aceito, mas o de mesmo qualificador ordena primeiro.
 function mesmaCategoria(pedido: string, candidato: string): boolean {
   const a = categoriaDe(pedido)
   const b = categoriaDe(candidato)
   if (!a || !b) return false
   if (a.noun !== b.noun) return false
-  if (a.qual && a.qual !== b.qual) return false
+  if (a.qual && b.qual && a.qual !== b.qual) return false
   return true
 }
 
@@ -197,15 +199,21 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           return { idx: p.idx, produto: p, score, custoUnitario }
         }).filter((s) => mesmaCategoria(item.produto, s.produto.descricao))
 
-        // Ordenação: mais próximo do objetivo de custo; sem objetivo, melhor score
+        // Ordenação: mais próximo do objetivo de custo; sem objetivo, melhor score.
+        // Empate: candidato com o MESMO qualificador (ex.: capilar) vem antes.
+        const qualPedido = categoriaDe(item.produto)?.qual ?? ''
+        const rank = (s: Sugestao): number => {
+          const q = categoriaDe(s.produto.descricao)?.qual ?? ''
+          return q && q === qualPedido ? 0 : 1
+        }
         if (!isNaN(objetivo) && objetivo > 0) {
           sugestoes.sort((a, b) => {
             const da = a.custoUnitario !== null ? Math.abs(a.custoUnitario - objetivo) : Infinity
             const db = b.custoUnitario !== null ? Math.abs(b.custoUnitario - objetivo) : Infinity
-            return da - db || b.score - a.score
+            return da - db || rank(a) - rank(b) || b.score - a.score
           })
         } else {
-          sugestoes.sort((a, b) => b.score - a.score)
+          sugestoes.sort((a, b) => rank(a) - rank(b) || b.score - a.score)
         }
 
         const selecionadoIdx = selecoes[item.id] ?? sugestoes[0]?.idx ?? ''
