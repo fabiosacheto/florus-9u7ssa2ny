@@ -250,13 +250,16 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           ),
         )
         let alerta: string | null = null
+        let bloqueioAmbiguo = false
         if (!catPedido) {
           alerta =
             'Não foi possível identificar a categoria do produto. Revise a descrição na Avaliação do Pedido (ex.: shampoo, condicionador, máscara capilar, perfume, soro facial).'
           sugestoes.length = 0
         } else if (!catPedido.qual && qualsCandidatos.length > 1) {
-          const usos = qualsCandidatos.map((q) => ROTULO_QUAL[q] ?? q).join(', ')
-          alerta = `Existem ${ROTULO_NOUN[catPedido.noun] ?? catPedido.noun} para mais de um uso (${usos}). Especifique o uso na Avaliação do Pedido (ex.: ${ROTULO_NOUN[catPedido.noun] ?? catPedido.noun} capilar, ${ROTULO_NOUN[catPedido.noun] ?? catPedido.noun} facial) para a cotação correta.`
+          const usos = qualsCandidatos.map((q) => ROTULO_QUAL[q] ?? q).join(' ou ')
+          const noun = ROTULO_NOUN[catPedido.noun] ?? catPedido.noun
+          alerta = `Existem ${noun} para mais de uma linha de produtos (${usos}). Escolha a linha na Avaliação do Pedido (ex.: ${noun} ${qualsCandidatos[0]} ou ${noun} ${qualsCandidatos[qualsCandidatos.length - 1]}). Depois de escolher, as opções serão apresentadas aqui.`
+          bloqueioAmbiguo = true
           sugestoes.length = 0
         } else if (!catPedido.qual && qualsCandidatos.length === 1) {
           alerta = `As sugestões abaixo são para uso ${ROTULO_QUAL[qualsCandidatos[0]] ?? qualsCandidatos[0]}. Confirme se é esse o produto que o cliente pediu.`
@@ -302,6 +305,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           sugestoes,
           selecionado,
           alerta,
+          bloqueioAmbiguo,
           tamanho: rotulo,
           quantidade,
           objetivo,
@@ -385,7 +389,9 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                       <td className="px-3 py-2">
                         {l.sugestoes.length === 0 ? (
                           <span className="text-xs text-yellow-800 bg-yellow-50 border border-yellow-200 rounded px-2 py-1">
-                            Nenhum produto compatível — revise a descrição na Avaliação do Pedido
+                            {l.bloqueioAmbiguo
+                              ? 'Escolha a linha de produtos acima para ver as opções'
+                              : 'Nenhum produto compatível — revise a descrição na Avaliação do Pedido'}
                           </span>
                         ) : (
                           <Select
