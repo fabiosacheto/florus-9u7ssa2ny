@@ -256,9 +256,18 @@ export default function Cotacao({ produtos }: CotacaoProps) {
             'Não foi possível identificar a categoria do produto. Revise a descrição na Avaliação do Pedido (ex.: shampoo, condicionador, máscara capilar, perfume, soro facial).'
           sugestoes.length = 0
         } else if (!catPedido.qual && qualsCandidatos.length > 1) {
-          const usos = qualsCandidatos.map((q) => ROTULO_QUAL[q] ?? q).join(' ou ')
+          const usos = qualsCandidatos.map((q) => ROTULO_QUAL[q] ?? q).join(', ')
           const noun = ROTULO_NOUN[catPedido.noun] ?? catPedido.noun
-          alerta = `Existem ${noun} para mais de uma linha de produtos (${usos}). Escolha a linha na Avaliação do Pedido (ex.: ${noun} ${qualsCandidatos[0]} ou ${noun} ${qualsCandidatos[qualsCandidatos.length - 1]}). Depois de escolher, as opções serão apresentadas aqui.`
+          // Exemplos: prioriza facial e capilar (linhas mais comuns), senão as duas primeiras
+          const pref = ['facial', 'capilar'].filter((q) => qualsCandidatos.includes(q))
+          const exemplos =
+            pref.length >= 2
+              ? pref
+              : (pref.length === 1
+                  ? [pref[0], qualsCandidatos.find((q) => q !== pref[0]) ?? pref[0]]
+                  : [qualsCandidatos[0], qualsCandidatos[1] ?? qualsCandidatos[0]]
+                ).filter((v, i, a) => a.indexOf(v) === i)
+          alerta = `Existem ${noun} para mais de uma linha de produtos (${usos}). Escolha a linha na Avaliação do Pedido — ex.: ${noun} ${ROTULO_QUAL[exemplos[0]] ?? exemplos[0]} ou ${noun} ${ROTULO_QUAL[exemplos[1]] ?? exemplos[1]}. Depois de escolher, as opções serão apresentadas aqui.`
           bloqueioAmbiguo = true
           sugestoes.length = 0
         } else if (!catPedido.qual && qualsCandidatos.length === 1) {
