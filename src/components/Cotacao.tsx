@@ -140,6 +140,43 @@ function categoriaDe(descricao: string): { noun: string; qual: string } | null {
   return { noun, qual }
 }
 
+// Rótulo legível do substantivo da categoria (para alertas ao vendedor)
+const ROTULO_NOUN: Record<string, string> = {
+  mascara: 'máscara',
+  shampoo: 'shampoo',
+  condicionador: 'condicionador',
+  body_splash: 'body splash',
+  aromatizador: 'aromatizador',
+  colonia: 'colônia',
+  perfume: 'perfume',
+  serum: 'soro/sérum',
+  leave_in: 'leave-in',
+  esfoliante: 'esfoliante',
+  protetor: 'protetor',
+  tonico: 'tônico',
+  sabonete: 'sabonete',
+  desodorante: 'desodorante',
+  ampola: 'ampola',
+  manteiga: 'manteiga',
+  oleo: 'óleo',
+  gel: 'gel',
+  locacao: 'loção',
+  creme: 'creme',
+  hidratante: 'hidratante',
+}
+
+// Rótulo legível do qualificador (para alertas ao vendedor)
+const ROTULO_QUAL: Record<string, string> = {
+  capilar: 'capilar',
+  facial: 'facial',
+  corporal: 'corporal',
+  intimo: 'íntimo',
+  olhos: 'para os olhos',
+  maos: 'para as mãos',
+  pes: 'para os pés',
+  solar: 'solar',
+}
+
 // Compatibilidade: mesma categoria; qualificadores conflitantes bloqueiam
 // (máscara capilar NUNCA casa com máscara facial/corporal; sérum facial nunca
 // com sérum corporal/de olhos/íntimo). Candidato sem qualificador (ex. "Shampoo
@@ -199,6 +236,32 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           return { idx: p.idx, produto: p, score, custoUnitario }
         }).filter((s) => mesmaCategoria(item.produto, s.produto.descricao))
 
+        // Alertas ao vendedor (regra do champion):
+        // 1) categoria não identificada → alerta e sem sugestões;
+        // 2) pedido sem uso definido (ex.: só "soro" ou só "perfume") e a tabela
+        //    tem a mesma categoria em MAIS DE UM uso (capilar/facial/corporal...)
+        //    → alerta pedindo para especificar; sem sugestões (não mistura);
+        // 3) pedido sem uso definido mas todos os candidatos são do mesmo uso
+        //    → mostra as sugestões com alerta para confirmar.
+        const catPedido = categoriaDe(item.produto)
+        const qualsCandidatos = Array.from(
+          new Set(
+            sugestoes.map((s) => categoriaDe(s.produto.descricao)?.qual ?? '').filter(Boolean),
+          ),
+        )
+        let alerta: string | null = null
+        if (!catPedido) {
+          alerta =
+            'Não foi possível identificar a categoria do produto. Revise a descrição na Avaliação do Pedido (ex.: shampoo, condicionador, máscara capilar, perfume, soro facial).'
+          sugestoes.length = 0
+        } else if (!catPedido.qual && qualsCandidatos.length > 1) {
+          const usos = qualsCandidatos.map((q) => ROTULO_QUAL[q] ?? q).join(', ')
+          alerta = `Existem ${ROTULO_NOUN[catPedido.noun] ?? catPedido.noun} para mais de um uso (${usos}). Especifique o uso na Avaliação do Pedido (ex.: ${ROTULO_NOUN[catPedido.noun] ?? catPedido.noun} capilar, ${ROTULO_NOUN[catPedido.noun] ?? catPedido.noun} facial) para a cotação correta.`
+          sugestoes.length = 0
+        } else if (!catPedido.qual && qualsCandidatos.length === 1) {
+          alerta = `As sugestões abaixo são para uso ${ROTULO_QUAL[qualsCandidatos[0]] ?? qualsCandidatos[0]}. Confirme se é esse o produto que o cliente pediu.`
+        }
+
         // Ordenação: mais próximo do objetivo de custo; sem objetivo, melhor score.
         // Empate: candidato com o MESMO qualificador (ex.: capilar) vem antes.
         const qualPedido = categoriaDe(item.produto)?.qual ?? ''
@@ -238,6 +301,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           item,
           sugestoes,
           selecionado,
+          alerta,
           tamanho: rotulo,
           quantidade,
           objetivo,
@@ -264,6 +328,13 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         <div className="space-y-4">
           {linhas.map((l) => (
             <div key={l.item.id} className="border rounded-lg overflow-hidden">
+              {/* Alerta ao vendedor (categoria ambígua ou uso não especificado) */}
+              {l.alerta && (
+                <div className="bg-amber-50 border border-amber-300 text-amber-900 text-sm px-3 py-2 m-3 rounded">
+                  ⚠️ {l.alerta}
+                </div>
+              )}
+
               {/* Linha do CLIENTE — o que foi pedido na Avaliação do Pedido */}
               <div className="bg-muted/40 px-3 py-2 text-sm flex flex-wrap gap-x-6 gap-y-1">
                 <span className="font-medium text-muted-foreground">Pedido do cliente:</span>
