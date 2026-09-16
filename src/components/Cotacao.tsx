@@ -88,6 +88,69 @@ function normalizar(s: string): string {
     .trim()
 }
 
+// ---------- Categoria do produto (regra do champion) ----------
+// Só se pode sugerir produtos da MESMA categoria do que foi pedido na Avaliação:
+// shampoo → só shampoo; máscara capilar → só máscara capilar (nunca facial/corporal);
+// soro/sérum facial → só facial; perfume NUNCA se mistura com body splash,
+// colônia ou aromatizador de ambientes.
+// A categoria é o substantivo principal + qualificador (capilar/facial/corporal/...).
+function categoriaDe(descricao: string): { noun: string; qual: string } | null {
+  const s = normalizar(descricao)
+  // Ordem importa: termos mais específicos primeiro
+  const substantivos: [RegExp, string][] = [
+    [/mascara/, 'mascara'],
+    [/shampoo/, 'shampoo'],
+    [/condicionador/, 'condicionador'],
+    [/body splash/, 'body_splash'],
+    [/aromatizador/, 'aromatizador'],
+    [/colonia/, 'colonia'],
+    [/perfume/, 'perfume'],
+    [/(serum|soro)/, 'serum'],
+    [/leave ?-?in/, 'leave_in'],
+    [/esfoliante/, 'esfoliante'],
+    [/protetor/, 'protetor'],
+    [/tonico/, 'tonico'],
+    [/sabonete/, 'sabonete'],
+    [/desodorante/, 'desodorante'],
+    [/ampola/, 'ampola'],
+    [/manteiga/, 'manteiga'],
+    [/oleo/, 'oleo'],
+    [/gel/, 'gel'],
+    [/locacao/, 'locacao'],
+    [/creme/, 'creme'],
+    [/hidratante/, 'hidratante'],
+  ]
+  let noun: string | null = null
+  for (const [re, id] of substantivos) {
+    if (re.test(s)) {
+      noun = id
+      break
+    }
+  }
+  if (!noun) return null
+  let qual = ''
+  if (/\b(capilar|cabelo)\b/.test(s)) qual = 'capilar'
+  else if (/\b(facial|rosto|face)\b/.test(s)) qual = 'facial'
+  else if (/\b(corporal|corpo)\b/.test(s)) qual = 'corporal'
+  else if (/\bintimo\b/.test(s)) qual = 'intimo'
+  else if (/\bolhos\b/.test(s)) qual = 'olhos'
+  else if (/\bmaos\b/.test(s)) qual = 'maos'
+  else if (/\bpes\b/.test(s)) qual = 'pes'
+  else if (/\bsolar\b/.test(s)) qual = 'solar'
+  return { noun, qual }
+}
+
+// Compatibilidade: mesma categoria; se o pedido tem qualificador (ex.: capilar),
+// o candidato precisa ter o mesmo — nunca mistura facial com capilar/corporal.
+function mesmaCategoria(pedido: string, candidato: string): boolean {
+  const a = categoriaDe(pedido)
+  const b = categoriaDe(candidato)
+  if (!a || !b) return false
+  if (a.noun !== b.noun) return false
+  if (a.qual && a.qual !== b.qual) return false
+  return true
+}
+
 function formatarMoeda(v: number | null): string {
   if (v === null || isNaN(v)) return '—'
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -117,19 +180,22 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           ? parseInt(item.quantidade.replace(/\D/g, ''), 10) || null
           : null
 
-        // Sugestões: produtos da tabela compatíveis com a descrição digitada
+        // Sugestões: SOMENTE produtos da mesma categoria do que foi pedido
+        // (regra do champion: shampoo → shampoo; máscara capilar → máscara capilar;
+        // perfume nunca se mistura com body splash/colônia/aromatizador).
         const palavras = normalizar(item.produto)
           .split(' ')
           .filter((w) => w.length > 2)
         const sugestoes: Sugestao[] = TABELA.map((p) => {
           const desc = normalizar(p.descricao)
+          // score só ordena DENTRO da categoria (afinidade de palavras)
           const score = palavras.filter((w) => desc.includes(w)).length
           const maoObra =
             numero !== null ? (numero <= 300 ? p.mao_obra_ate_300ml : p.mao_obra_mais_300ml) : null
           const custoUnitario =
             numero !== null ? (p.valor_kg / 1000) * numero + (maoObra ?? 0) : null
           return { idx: p.idx, produto: p, score, custoUnitario }
-        }).filter((s) => s.score > 0)
+        }).filter((s) => mesmaCategoria(item.produto, s.produto.descricao))
 
         // Ordenação: mais próximo do objetivo de custo; sem objetivo, melhor score
         if (!isNaN(objetivo) && objetivo > 0) {
