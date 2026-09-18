@@ -3,7 +3,9 @@
    - Número do pedido: AAAAMMDD-SEQUÊNCIA (ex: 20260824-0001)
    - Seções: Dados do Cliente, Dados do Contato, Endereço, Dados do Pedido
    - Campo "É o decisor?" condicional: se Não, mostra "Quem é o decisor?"
-   - Salva rascunho, valida campos obrigatórios, suporta retomada */
+   - Salva rascunho, valida campos obrigatórios, suporta retomada
+   - T-F1-002: recuperação de tentativa, pendência explícita, retry controlado
+     e proteção do pedido_id em falha de consulta */
 
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
@@ -16,6 +18,13 @@ import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
 import TabelaProdutos, { ItemProduto, novaLinha } from './TabelaProdutos'
 import Cotacao from './Cotacao'
+import {
+  carregarTentativa,
+  limparTentativa,
+  salvarTentativa,
+  StatusTentativa,
+  TentativaRecuperacao,
+} from '@/lib/pedidoRecovery'
 
 // ---------- Util: cálculo de tempo restante ----------
 // Calcula o tempo que falta até a data de conclusão, em meses (inteiros e meios)
@@ -71,7 +80,7 @@ function formatarDataPedido(d: Date): string {
   return `${y}${m}${dia}`
 }
 
-async function gerarProximoNumero(): Promise<string> {
+async function gerarProximoNumero(): Promise<string | null> {
   const hoje = formatarDataPedido(new Date())
   const prefixo = `${hoje}-`
 
@@ -93,7 +102,8 @@ async function gerarProximoNumero(): Promise<string> {
     const proxima = maxSeq + 1
     return `${prefixo}${String(proxima).padStart(4, '0')}`
   } catch {
-    return `${prefixo}0001`
+    // Não reutiliza 0001 quando a consulta falha: isso poderia criar duplicidade.
+    return null
   }
 }
 
@@ -151,6 +161,10 @@ const estadoColors: Record<EstadoPedido, string> = {
   revisao_necessaria: 'bg-orange-100 text-orange-800',
   pronto_para_atendimento: 'bg-green-100 text-green-800',
 }
+
+// Marcador para campos legados obrigatórios da coleção quando o dado real ainda
+// não foi preenchido — permite salvar o pedido pendente sem falha silenciosa.
+const MARCADOR_PENDENTE = 'Pendente de preenchimento'
 
 const ESTADOS_BR = [
   'AC',
@@ -221,19 +235,58 @@ interface FormularioPedidoProps {
 }
 
 export default function FormularioPedido({ pedidoExistente, onSalvar }: FormularioPedidoProps) {
-  const [pedido, setPedido] = useState<Pedido>(() => pedidoExistente || novoPedidoVazio(''))
-  const [numeroGerado, setNumeroGerado] = useState(!!pedidoExistente)
+  const vendedorId = pb.authStore.model?.id || pedidoExistente?.vendedor_id || ''
+  const [recuperacaoInicial] = useState<TentativaRecuperacao<Pedido> | null>(() =>
+    !pedidoExistente ? carregarTentativa<Pedido>(vendedorId) : null,
+  )
+  const [pedido, setPedido] = useState<Pedido>(
+    () => pedidoExistente || recuperacaoInicial?.pedido || novoPedidoVazio(''),
+  )
+  const [numeroGerado, setNumeroGerado] = useState(
+    Boolean(pedidoExistente || recuperacaoInicial?.pedido.pedido_id),
+  )
   const [salvando, setSalvando] = useState(false)
   const [erros, setErros] = useState<Record<string, string>>({})
+  const [statusTentativa, setStatusTentativa] = useState<StatusTentativa>(
+    recuperacaoInicial?.status || 'rascunho',
+  )
+  const [proximaAcaoTentativa, setProximaAcaoTentativa] = useState(
+    recuperacaoInicial?.proxima_acao || 'Continuar o preenchimento do pedido',
+  )
+  const [tentativas, setTentativas] = useState(recuperacaoInicial?.tentativas || 0)
+
+  async function solicitarNumeroPedido() {
+    const num = await gerarProximoNumero()
+    if (num) {
+      setPedido((prev) => ({ ...prev, pedido_id: num }))
+      setNumeroGerado(true)
+      return
+    }
+
+    const mensagem = 'Não foi possível gerar um número seguro para o pedido. Tente novamente.'
+    setErros((prev) => ({ ...prev, pedido_id: mensagem }))
+    toast({ title: 'Número do pedido indisponível', description: mensagem, variant: 'destructive' })
+  }
 
   useEffect(() => {
-    if (!pedidoExistente && !numeroGerado) {
-      gerarProximoNumero().then((num) => {
-        setPedido((prev) => ({ ...prev, pedido_id: num }))
-        setNumeroGerado(true)
+    if (!pedidoExistente && !numeroGerado) solicitarNumeroPedido()
+  }, [pedidoExistente, numeroGerado])
+
+  useEffect(() => {
+    if (recuperacaoInicial && !pedidoExistente) {
+      toast({
+        title: 'Tentativa recuperada',
+        description: recuperacaoInicial.proxima_acao,
       })
     }
-  }, [pedidoExistente, numeroGerado])
+  }, [recuperacaoInicial, pedidoExistente])
+
+  // Preserva a tentativa atual na sessão enquanto não houver registro gravado.
+  useEffect(() => {
+    if (!pedidoExistente && !pedido.id && pedido.pedido_id && vendedorId) {
+      salvarTentativa(vendedorId, pedido, statusTentativa, proximaAcaoTentativa, tentativas)
+    }
+  }, [pedido, pedidoExistente, vendedorId, statusTentativa, proximaAcaoTentativa, tentativas])
 
   // ---------- Validação ----------
 
@@ -272,6 +325,11 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     // Pelo menos um produto com nome preenchido
     const comProduto = pedido.produtos.filter((p) => p.produto.trim())
     if (comProduto.length === 0) pendencia.produtos = 'Adicione pelo menos um produto'
+    if (!pedido.data_pronto.trim())
+      pendencia.data_pronto = 'Informe a data para o projeto estar pronto'
+    if (comProduto.length > 0 && comProduto.some((p) => !p.objetivo_custo.trim())) {
+      pendencia.objetivo_custo = 'Informe o objetivo de custo de cada produto'
+    }
 
     // Formato inválido (revisão necessária) — nunca desqualifica
     if (pedido.cnpj.trim() && !cnpjValido(pedido.cnpj))
@@ -295,68 +353,95 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     return 'pronto_para_atendimento'
   }
 
-  // Detecta possível duplicidade por CNPJ ou razão social, antes de criar um novo pedido.
-  // Retorna o primeiro registro semelhante encontrado, ou null. Nunca cria segundo cadastro automaticamente.
-  async function detectarDuplicidade(): Promise<{ id: string; pedido_id: string } | null> {
+  // Detecta possível duplicidade por pedido_id, CNPJ ou razão social, antes de criar um novo pedido.
+  // Retorna o primeiro registro semelhante encontrado, 'indisponivel' em falha de consulta
+  // ou null. Nunca cria segundo cadastro automaticamente.
+  async function detectarDuplicidade(): Promise<
+    { id: string; pedido_id: string } | 'indisponivel' | null
+  > {
+    const pedidoId = pedido.pedido_id.trim()
     const cnpj = pedido.cnpj.replace(/\D/g, '')
     const razao = pedido.razao_social.trim().toLowerCase()
-    if (!cnpj && !razao) return null
+    if (!pedidoId && !cnpj && !razao) return null
 
     try {
-      const todos = await pb.collection('pedidos').getFullList({
-        filter: `estado != "rascunho"`,
-        sort: '-created',
-      })
+      const todos = await pb.collection('pedidos').getFullList({ sort: '-created' })
       // Ignora o próprio registro em edição
       const semelhante = todos.find((r) => {
         if (pedido.id && r.id === pedido.id) return false
+        if (pedidoId && r.pedido_id === pedidoId) return true
         const rCnpj = (r.cnpj || '').replace(/\D/g, '')
         const rRazao = (r.razao_social || '').trim().toLowerCase()
         return (cnpj && rCnpj && rCnpj === cnpj) || (razao && rRazao && rRazao === razao)
       })
       return semelhante ? { id: semelhante.id, pedido_id: semelhante.pedido_id } : null
     } catch {
-      return null
+      return 'indisponivel'
     }
+  }
+
+  function registrarTentativa(status: StatusTentativa, proximaAcao: string, incrementar = false) {
+    const novasTentativas = incrementar ? tentativas + 1 : tentativas
+    setStatusTentativa(status)
+    setProximaAcaoTentativa(proximaAcao)
+    if (incrementar) setTentativas(novasTentativas)
+    salvarTentativa(vendedorId, pedido, status, proximaAcao, novasTentativas)
   }
 
   // Detecta sessão expirada/autenticação perdida antes de qualquer escrita
   function verificarSessao(): boolean {
     if (pb.authStore.isValid) return true
+    registrarTentativa('falha_gravacao', 'Entrar novamente para tentar salvar o pedido', true)
     toast({
       title: 'Sessão expirada',
-      description: 'Sua sessão expirou. Entre novamente — seu rascunho está preservado.',
+      description:
+        'Entre novamente para tentar salvar. Seu rascunho permanece preservado nesta sessão.',
       variant: 'destructive',
     })
     return false
+  }
+
+  function dadosParaSalvar(estado: EstadoPedido) {
+    return {
+      ...pedido,
+      intencao: 'pedido de orçamento',
+      empresa: pedido.razao_social || pedido.nome_fantasia || MARCADOR_PENDENTE,
+      contato: pedido.contato_nome || MARCADOR_PENDENTE,
+      produto: pedido.produtos[0]?.produto || MARCADOR_PENDENTE,
+      estado,
+    }
   }
 
   // ---------- Ações ----------
 
   async function salvarRascunho() {
     if (!verificarSessao()) return
+    if (!pedido.pedido_id) {
+      registrarTentativa('falha_gravacao', 'Gerar um número de pedido antes de salvar', true)
+      return
+    }
     setSalvando(true)
     try {
-      // Mapeia campos legados obrigatórios da coleção a partir dos campos novos
-      const dados = {
-        ...pedido,
-        intencao: 'pedido de orçamento',
-        empresa: pedido.razao_social || pedido.nome_fantasia || '',
-        contato: pedido.contato_nome || '',
-        produto: pedido.produtos[0]?.produto || '',
-        estado: 'rascunho' as const,
-      }
-      if (pedido.id) {
-        await pb.collection('pedidos').update(pedido.id, dados)
+      const dados = dadosParaSalvar('rascunho')
+      let id = pedido.id
+      if (id) {
+        await pb.collection('pedidos').update(id, dados)
       } else {
         const reg = await pb.collection('pedidos').create(dados)
-        setPedido((prev) => ({ ...prev, id: reg.id }))
+        id = reg.id
       }
+      const atualizado = { ...pedido, id, estado: 'rascunho' as const }
+      setPedido(atualizado)
+      setStatusTentativa('rascunho')
+      setProximaAcaoTentativa('Retomar ou complementar o pedido salvo')
+      limparTentativa(vendedorId)
       toast({ title: 'Rascunho salvo', description: `Pedido ${pedido.pedido_id} salvo` })
     } catch {
+      registrarTentativa('falha_gravacao', 'Tentar salvar o rascunho novamente', true)
       toast({
         title: 'Erro ao salvar',
-        description: 'Não foi possível salvar o rascunho',
+        description:
+          'A tentativa foi preservada. Clique novamente em Salvar Rascunho para tentar de novo.',
         variant: 'destructive',
       })
     } finally {
@@ -365,64 +450,85 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   }
 
   async function enviarPedido() {
-    // 1. Sessão válida?
     if (!verificarSessao()) return
+    if (!pedido.pedido_id) {
+      registrarTentativa('falha_gravacao', 'Gerar um número de pedido antes de enviar', true)
+      return
+    }
 
-    // 2. Valida presença (pendência) e formato (revisão)
+    // 1. Valida presença (pendência) e formato (revisão) — pendência não bloqueia
+    //    o envio: o pedido é gravado como `pendente` para não perder a tentativa.
     const { pendencia, revisao } = validarCampos()
-    const todosErros = { ...pendencia, ...revisao }
-    setErros(todosErros)
-    if (Object.keys(pendencia).length > 0) {
+    setErros({ ...pendencia, ...revisao })
+
+    // 2. Verifica possível duplicidade antes de criar um novo pedido
+    const duplicado = await detectarDuplicidade()
+    if (duplicado === 'indisponivel') {
+      registrarTentativa('falha_gravacao', 'Verificar duplicidade novamente antes de enviar', true)
       toast({
-        title: 'Campos obrigatórios faltando',
-        description: 'Preencha os campos destacados',
+        title: 'Não foi possível verificar duplicidade',
+        description:
+          'A tentativa foi preservada; tente novamente quando a consulta estiver disponível.',
         variant: 'destructive',
       })
       return
     }
-
-    // 3. Verifica possível duplicidade antes de criar um novo pedido
-    const duplicado = await detectarDuplicidade()
     if (duplicado && !pedido.id) {
       setErros((prev) => ({
         ...prev,
         duplicidade: `Já existe um pedido semelhante (${duplicado.pedido_id}). Revise antes de enviar — não criamos um segundo cadastro automaticamente.`,
       }))
+      registrarTentativa('pendente', `Revisar possível duplicidade ${duplicado.pedido_id}`)
       toast({
         title: 'Possível duplicidade detectada',
-        description: `Pedido ${duplicado.pedido_id} já existe com dados semelhantes. Revise antes de enviar.`,
+        description: `Pedido ${duplicado.pedido_id} já existe com dados semelhantes.`,
         variant: 'destructive',
       })
       return
     }
 
+    const estadoFinal: EstadoPedido =
+      Object.keys(pendencia).length > 0
+        ? 'pendente'
+        : Object.keys(revisao).length > 0
+          ? 'revisao_necessaria'
+          : 'pronto_para_atendimento'
+    if (estadoFinal === 'pendente') {
+      registrarTentativa('pendente', 'Completar os campos ausentes e reenviar o mesmo pedido')
+    } else if (estadoFinal === 'revisao_necessaria') {
+      registrarTentativa(
+        'revisao_necessaria',
+        'Corrigir os campos destacados e reenviar o mesmo pedido',
+      )
+    }
+
     setSalvando(true)
     try {
-      const estadoFinal = determinarEstado()
-      // Mapeia campos legados obrigatórios da coleção a partir dos campos novos
-      const dados = {
-        ...pedido,
-        intencao: 'pedido de orçamento',
-        empresa: pedido.razao_social || pedido.nome_fantasia || '',
-        contato: pedido.contato_nome || '',
-        produto: pedido.produtos[0]?.produto || '',
-        estado: estadoFinal,
-      }
-      if (pedido.id) {
-        await pb.collection('pedidos').update(pedido.id, dados)
+      const dados = dadosParaSalvar(estadoFinal)
+      let id = pedido.id
+      if (id) {
+        await pb.collection('pedidos').update(id, dados)
       } else {
         const reg = await pb.collection('pedidos').create(dados)
-        setPedido((prev) => ({ ...prev, id: reg.id }))
+        id = reg.id
       }
+      const atualizado = { ...pedido, id, estado: estadoFinal }
+      setPedido(atualizado)
+      limparTentativa(vendedorId)
       toast({
         title: 'Pedido enviado',
         description: `Pedido ${pedido.pedido_id} — ${estadoLabels[estadoFinal]}`,
       })
-      onSalvar?.({ ...pedido, estado: estadoFinal })
+      onSalvar?.(atualizado)
     } catch {
+      registrarTentativa(
+        'falha_gravacao',
+        'Tentar enviar novamente; o mesmo pedido_id será reutilizado',
+        true,
+      )
       toast({
         title: 'Erro ao enviar',
-        description: 'Não foi possível enviar o pedido',
+        description: 'A tentativa foi preservada. Tente enviar novamente sem criar outro pedido.',
         variant: 'destructive',
       })
     } finally {
@@ -508,6 +614,13 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
             </span>
           </div>
         </div>
+        {erros.pedido_id && <p className="mt-2 text-sm text-red-500">{erros.pedido_id}</p>}
+        {statusTentativa !== 'rascunho' && (
+          <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Recuperação: {proximaAcaoTentativa}{' '}
+            {tentativas > 0 ? `(tentativas: ${tentativas})` : ''}
+          </p>
+        )}
       </CardHeader>
 
       <CardContent className="space-y-8">
@@ -664,6 +777,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                   Tempo restante: {calcularTempoRestante(pedido.data_pronto)}
                 </p>
               )}
+              {erros.data_pronto && <p className="text-sm text-red-500">{erros.data_pronto}</p>}
             </div>
             {campo(
               'origem_contato',
@@ -726,6 +840,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
             onChange={(novosItens) => setPedido((p) => ({ ...p, produtos: novosItens }))}
           />
           {erros.produtos && <p className="text-sm text-red-500">{erros.produtos}</p>}
+          {erros.objetivo_custo && <p className="text-sm text-red-500">{erros.objetivo_custo}</p>}
 
           {/* Resumo de investimento */}
           <div className="mt-4 space-y-2">
