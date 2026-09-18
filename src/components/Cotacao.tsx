@@ -88,56 +88,145 @@ function normalizar(s: string): string {
     .trim()
 }
 
+// ---------- Tolerância a erros de digitação, sinônimos e hífens ----------
+// O vendedor pode digitar errado ("áuga micealr", "bronzeador", "enxuaguante"),
+// omitir acentos ("pos barba") ou variar hífens ("pós-barba"/"pósbarba").
+
+// Distância Damerau-Levenshtein (cobre inserção, remoção, substituição e
+// transposição de adjacentes — ex.: "micealr" vs "micelar").
+function distanciaEdicao(a: string, b: string): number {
+  const m = a.length
+  const n = b.length
+  const d: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0))
+  for (let i = 0; i <= m; i++) d[i][0] = i
+  for (let j = 0; j <= n; j++) d[0][j] = j
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const custo = a[i - 1] === b[j - 1] ? 0 : 1
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + custo)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+      }
+    }
+  }
+  return d[m][n]
+}
+
+// Singularização simples ("hidratantes" -> "hidratante")
+function singular(w: string): string {
+  return w.replace(/es$/, '').replace(/s$/, '')
+}
+
+// Duas palavras são "a mesma" com tolerância: igual, plural, substring longa
+// (bronzeador em autobronzeador) ou 1-2 erros de digitação conforme o tamanho.
+function palavraParecida(a: string, b: string): boolean {
+  if (a === b) return true
+  const sa = singular(a)
+  const sb = singular(b)
+  if (sa === sb) return true
+  const n = Math.min(a.length, b.length)
+  if (n >= 5 && (b.includes(a) || a.includes(b))) return true
+  if (n < 4) return false
+  const tol = n >= 8 ? 2 : 1
+  return distanciaEdicao(sa, sb) <= tol
+}
+
+// Janela multi-palavra: fuzzy só com tamanhos próximos
+// (evita "gel de" casar com "gel dental")
+function janelaCasa(janela: string, alvo: string): boolean {
+  if (janela === alvo) return true
+  if (Math.abs(janela.length - alvo.length) > 2) return false
+  return palavraParecida(janela, alvo)
+}
+
 // ---------- Categoria do produto (regra do champion) ----------
 // Só se pode sugerir produtos da MESMA categoria do que foi pedido na Avaliação:
 // shampoo → só shampoo; máscara capilar → só máscara capilar (nunca facial/corporal);
 // soro/sérum facial → só facial; perfume NUNCA se mistura com body splash,
 // colônia ou aromatizador de ambientes.
 // A categoria é o substantivo principal + qualificador (capilar/facial/corporal/...).
+// Cada categoria aceita variantes/sinônimos; normalização já remove acentos e hífens.
+const CATEGORIAS: [string[], string, RegExp | null][] = [
+  [['mascara'], 'mascara', null],
+  [['shampoo', 'xampu'], 'shampoo', null],
+  [['condicionador'], 'condicionador', null],
+  [['body splash'], 'body_splash', null],
+  [['aromatizador'], 'aromatizador', null],
+  [['colonia'], 'colonia', null],
+  [['perfume'], 'perfume', null],
+  [['serum', 'soro'], 'serum', null],
+  [['leave in'], 'leave_in', null],
+  [['esfoliante'], 'esfoliante', null],
+  [['protetor'], 'protetor', null],
+  [['tonico'], 'tonico', null],
+  [['sabonete'], 'sabonete', null],
+  [['desodorante'], 'desodorante', null],
+  [['ampola'], 'ampola', null],
+  [['manteiga'], 'manteiga', null],
+  [['agua micelar', 'micelar'], 'agua_micelar', null],
+  [['cleansing oil', 'cleansing'], 'cleansing_oil', null],
+  [['autobronzeador', 'bronzeador'], 'autobronzeador', null],
+  [['enxaguatorio', 'enxaguante'], 'enxaguatorio', null],
+  [['gel dental'], 'gel_dental', null],
+  [['espuma'], 'espuma', null],
+  [['oleo'], 'oleo', /^olh/],
+  [['gel'], 'gel', null],
+  [['locao', 'locacao'], 'locacao', null],
+  [['creme'], 'creme', null],
+  [['hidratante'], 'hidratante', null],
+]
+
+// Qualificador de uso (linha de produtos), com as mesmas tolerâncias
+function qualificadorDe(s: string): string {
+  // pós-barba em qualquer grafia: "pós-barba", "pos barba", "posbarba"
+  if (/pos ?barba|posbarba/.test(s)) return 'barba'
+  const palavras = s.split(' ')
+  const tem = (variantes: string[], excluir?: RegExp): boolean =>
+    palavras.some(
+      (w) =>
+        w.length >= 3 &&
+        !(excluir && excluir.test(w)) &&
+        variantes.some((v) => palavraParecida(w, v)),
+    )
+  if (tem(['capilar', 'cabelo'])) return 'capilar'
+  if (tem(['facial', 'face', 'rosto'])) return 'facial'
+  if (tem(['corporal', 'corpo'])) return 'corporal'
+  if (tem(['intimo'])) return 'intimo'
+  if (tem(['olhos', 'olho', 'olheiras'], /^oleo/)) return 'olhos'
+  if (tem(['maos', 'mao'])) return 'maos'
+  if (tem(['pes'])) return 'pes'
+  if (tem(['solar'])) return 'solar'
+  if (tem(['bucal'])) return 'bucal'
+  if (tem(['barba'])) return 'barba'
+  if (tem(['cilios'])) return 'cilios'
+  if (tem(['ambiente'])) return 'ambiente'
+  return ''
+}
+
 function categoriaDe(descricao: string): { noun: string; qual: string } | null {
   const s = normalizar(descricao)
-  // Ordem importa: termos mais específicos primeiro
-  const substantivos: [RegExp, string][] = [
-    [/mascara/, 'mascara'],
-    [/shampoo/, 'shampoo'],
-    [/condicionador/, 'condicionador'],
-    [/body splash/, 'body_splash'],
-    [/aromatizador/, 'aromatizador'],
-    [/colonia/, 'colonia'],
-    [/perfume/, 'perfume'],
-    [/(serum|soro)/, 'serum'],
-    [/leave ?-?in/, 'leave_in'],
-    [/esfoliante/, 'esfoliante'],
-    [/protetor/, 'protetor'],
-    [/tonico/, 'tonico'],
-    [/sabonete/, 'sabonete'],
-    [/desodorante/, 'desodorante'],
-    [/ampola/, 'ampola'],
-    [/manteiga/, 'manteiga'],
-    [/oleo/, 'oleo'],
-    [/gel/, 'gel'],
-    [/locacao/, 'locacao'],
-    [/creme/, 'creme'],
-    [/hidratante/, 'hidratante'],
-  ]
-  let noun: string | null = null
-  for (const [re, id] of substantivos) {
-    if (re.test(s)) {
-      noun = id
-      break
+  if (!s) return null
+  const palavras = s.split(' ')
+  const juncao = palavras.join('')
+  for (const [variantes, id, excluir] of CATEGORIAS) {
+    for (const variante of variantes) {
+      const v = normalizar(variante)
+      const vPalavras = v.split(' ')
+      let achou = false
+      if (vPalavras.length === 1) {
+        achou = palavras.some((w) => !(excluir && excluir.test(w)) && palavraParecida(w, v))
+      } else {
+        const vJoin = vPalavras.join('')
+        achou =
+          juncao.includes(vJoin) ||
+          palavras.some((_, i) =>
+            janelaCasa(palavras.slice(i, i + vPalavras.length).join(''), vJoin),
+          )
+      }
+      if (achou) return { noun: id, qual: qualificadorDe(s) }
     }
   }
-  if (!noun) return null
-  let qual = ''
-  if (/\b(capilar|cabelo)\b/.test(s)) qual = 'capilar'
-  else if (/\b(facial|rosto|face)\b/.test(s)) qual = 'facial'
-  else if (/\b(corporal|corpo)\b/.test(s)) qual = 'corporal'
-  else if (/\bintimo\b/.test(s)) qual = 'intimo'
-  else if (/\bolhos\b/.test(s)) qual = 'olhos'
-  else if (/\bmaos\b/.test(s)) qual = 'maos'
-  else if (/\bpes\b/.test(s)) qual = 'pes'
-  else if (/\bsolar\b/.test(s)) qual = 'solar'
-  return { noun, qual }
+  return null
 }
 
 // Rótulo legível do substantivo da categoria (para alertas ao vendedor)
@@ -163,6 +252,12 @@ const ROTULO_NOUN: Record<string, string> = {
   locacao: 'loção',
   creme: 'creme',
   hidratante: 'hidratante',
+  espuma: 'espuma',
+  agua_micelar: 'água micelar',
+  cleansing_oil: 'cleansing oil',
+  autobronzeador: 'autobronzeador',
+  enxaguatorio: 'enxaguatório',
+  gel_dental: 'gel dental',
 }
 
 // Rótulo legível do qualificador (para alertas ao vendedor)
@@ -175,6 +270,10 @@ const ROTULO_QUAL: Record<string, string> = {
   maos: 'para as mãos',
   pes: 'para os pés',
   solar: 'solar',
+  bucal: 'bucal',
+  barba: 'para barba',
+  cilios: 'para cílios',
+  ambiente: 'de ambiente',
 }
 
 // Compatibilidade: mesma categoria; qualificadores conflitantes bloqueiam
