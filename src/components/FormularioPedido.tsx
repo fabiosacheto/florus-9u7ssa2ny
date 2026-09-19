@@ -254,6 +254,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     recuperacaoInicial?.proxima_acao || 'Continuar o preenchimento do pedido',
   )
   const [tentativas, setTentativas] = useState(recuperacaoInicial?.tentativas || 0)
+  const [duplicidadeAviso, setDuplicidadeAviso] = useState<string | null>(null)
 
   async function solicitarNumeroPedido() {
     const num = await gerarProximoNumero()
@@ -449,7 +450,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     }
   }
 
-  async function enviarPedido() {
+  async function enviarPedido(confirmarNovoPedido = false) {
     if (!verificarSessao()) return
     if (!pedido.pedido_id) {
       registrarTentativa('falha_gravacao', 'Gerar um número de pedido antes de enviar', true)
@@ -461,7 +462,10 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     const { pendencia, revisao } = validarCampos()
     setErros({ ...pendencia, ...revisao })
 
-    // 2. Verifica possível duplicidade antes de criar um novo pedido
+    // 2. Verifica possível duplicidade antes de criar um novo pedido.
+    //    Regra do champion (2026-09-18): o mesmo cliente pode ter vários pedidos —
+    //    cliente repetido gera APENAS um alerta com confirmação, nunca um bloqueio.
+    //    A proteção real contra duplicação continua no pedido_id único.
     const duplicado = await detectarDuplicidade()
     if (duplicado === 'indisponivel') {
       registrarTentativa('falha_gravacao', 'Verificar duplicidade novamente antes de enviar', true)
@@ -473,19 +477,14 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       })
       return
     }
-    if (duplicado && !pedido.id) {
-      setErros((prev) => ({
-        ...prev,
-        duplicidade: `Já existe um pedido semelhante (${duplicado.pedido_id}). Revise antes de enviar — não criamos um segundo cadastro automaticamente.`,
-      }))
-      registrarTentativa('pendente', `Revisar possível duplicidade ${duplicado.pedido_id}`)
-      toast({
-        title: 'Possível duplicidade detectada',
-        description: `Pedido ${duplicado.pedido_id} já existe com dados semelhantes.`,
-        variant: 'destructive',
-      })
+    if (duplicado && !pedido.id && !confirmarNovoPedido) {
+      setDuplicidadeAviso(
+        `Este cliente já tem o pedido ${duplicado.pedido_id}. É um novo pedido deste cliente?`,
+      )
+      setSalvando(false)
       return
     }
+    setDuplicidadeAviso(null)
 
     const estadoFinal: EstadoPedido =
       Object.keys(pendencia).length > 0
@@ -921,12 +920,39 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           </div>
         )}
 
+        {/* ======== AVISO DE DUPLICIDADE COM CONFIRMAÇÃO ======== */}
+        {duplicidadeAviso && (
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p className="font-medium">{duplicidadeAviso}</p>
+            <div className="mt-2 flex gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setDuplicidadeAviso(null)
+                  enviarPedido(true)
+                }}
+                disabled={salvando}
+              >
+                Sim, é um novo pedido
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setDuplicidadeAviso(null)}
+                disabled={salvando}
+              >
+                Não, revisar
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* ======== AÇÕES ======== */}
         <div className="flex gap-3 pt-2 border-t">
           <Button variant="outline" onClick={salvarRascunho} disabled={salvando}>
             {salvando ? 'Salvando...' : 'Salvar Rascunho'}
           </Button>
-          <Button onClick={enviarPedido} disabled={salvando}>
+          <Button onClick={() => enviarPedido(false)} disabled={salvando}>
             {salvando ? 'Enviando...' : 'Enviar Pedido'}
           </Button>
         </div>
