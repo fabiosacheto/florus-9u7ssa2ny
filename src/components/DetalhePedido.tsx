@@ -125,6 +125,20 @@ export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) 
             <p className="text-sm text-muted-foreground">
               {pedido.nome_fantasia || pedido.razao_social || 'Sem cliente'}
             </p>
+            {pedido.pedido_origem && (
+              <p className="text-xs text-muted-foreground">
+                Versão {pedido.versao ?? 1} do pedido{' '}
+                <span className="font-mono">{pedido.pedido_origem}</span> —{' '}
+                {pedido.versao && pedido.versao > 2
+                  ? `o pedido original já foi alterado ${pedido.versao - 1} vezes`
+                  : 'primeira alteração do pedido original'}
+              </p>
+            )}
+            {pedido.substituido_por && (
+              <p className="text-xs text-amber-700">
+                Substituído pelo pedido <span className="font-mono">{pedido.substituido_por}</span>
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <Badge className={estadoColors[pedido.estado]}>{estadoLabels[pedido.estado]}</Badge>

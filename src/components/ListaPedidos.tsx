@@ -22,6 +22,9 @@ interface Pedido {
   estado: EstadoPedido
   created: string
   updated: string
+  substituido_por?: string
+  pedido_origem?: string
+  versao?: number
 }
 const estadoLabels: Record<EstadoPedido, string> = {
   rascunho: 'Rascunho',
@@ -132,8 +135,20 @@ export default function ListaPedidos({
                   <div className="mb-1 flex items-center gap-2">
                     <span className="font-mono text-sm text-muted-foreground">{p.pedido_id}</span>
                     <Badge className={estadoColors[p.estado]}>{estadoLabels[p.estado]}</Badge>
+                    {p.substituido_por && (
+                      <Badge variant="outline" className="text-xs">
+                        Substituído pelo pedido {p.substituido_por}
+                      </Badge>
+                    )}
                   </div>
                   <p className="font-medium">{nomeCliente(p)}</p>
+                  {p.pedido_origem && (
+                    <p className="text-xs text-muted-foreground">
+                      Versão {p.versao ?? 1} do pedido{' '}
+                      <span className="font-mono">{p.pedido_origem}</span>
+                      {(p.versao ?? 1) > 2 ? ` — original já alterado ${(p.versao ?? 1) - 1}x` : ''}
+                    </p>
+                  )}
                   <p className="text-sm text-muted-foreground">
                     Atualizado: {formatarData(p.updated)}
                   </p>

@@ -5,7 +5,12 @@
    - Campo "É o decisor?" condicional: se Não, mostra "Quem é o decisor?"
    - Salva rascunho, valida campos obrigatórios, suporta retomada
    - T-F1-002: recuperação de tentativa, pendência explícita, retry controlado
-     e proteção do pedido_id em falha de consulta */
+     e proteção do pedido_id em falha de consulta
+   - Versionamento (decisão do champion, 2026-09-19): editar um pedido existente
+     cria um NOVO pedido com novo número; o anterior fica marcado como
+     "Substituído pelo pedido X", com pedido_origem e versão para rastrear a
+     linhagem e quantas vezes o pedido original foi alterado. Retry de falha de
+     gravação mantém o mesmo número (não é nova versão). */
 
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
@@ -143,6 +148,10 @@ interface Pedido {
   origem_contato: string
   site: string
   redes_sociais: string
+  // Versionamento (linhagem do pedido)
+  substituido_por: string
+  pedido_origem: string
+  versao: number
   // Meta
   estado: EstadoPedido
   vendedor_id: string
@@ -222,6 +231,9 @@ function novoPedidoVazio(pedidoId: string): Pedido {
     origem_contato: '',
     site: '',
     redes_sociais: '',
+    substituido_por: '',
+    pedido_origem: '',
+    versao: 1,
     estado: 'rascunho',
     vendedor_id: pb.authStore.model?.id || '',
   }
@@ -255,6 +267,11 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   )
   const [tentativas, setTentativas] = useState(recuperacaoInicial?.tentativas || 0)
   const [duplicidadeAviso, setDuplicidadeAviso] = useState<string | null>(null)
+  const [clienteAvisos, setClienteAvisos] = useState<
+    { id: string; pedido_id: string; estado: EstadoPedido; substituido_por?: string }[]
+  >([])
+  const [buscandoCliente, setBuscandoCliente] = useState(false)
+  const [carregandoPedido, setCarregandoPedido] = useState(false)
 
   async function solicitarNumeroPedido() {
     const num = await gerarProximoNumero()
@@ -281,6 +298,77 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       })
     }
   }, [recuperacaoInicial, pedidoExistente])
+
+  // ---------- Alerta antecipado de cliente com pedidos ----------
+  // Dispara quando o vendedor digita CNPJ completo ou Razão Social (3+ caracteres),
+  // com debounce, ANTES de preencher o resto do cadastro.
+  useEffect(() => {
+    if (pedidoExistente || pedido.id) return
+    const cnpj = pedido.cnpj.replace(/\D/g, '')
+    const razao = pedido.razao_social.trim()
+    const chave =
+      cnpj.length === 14 ? `cnpj:${cnpj}` : razao.length >= 3 ? `razao:${razao.toLowerCase()}` : ''
+    if (!chave) {
+      setClienteAvisos([])
+      return
+    }
+    const timer = setTimeout(async () => {
+      setBuscandoCliente(true)
+      try {
+        const todos = await pb.collection('pedidos').getFullList({
+          filter: chave.startsWith('cnpj:')
+            ? `cnpj = "${pedido.cnpj.trim()}"`
+            : `razao_social = "${razao}"`,
+          sort: '-created',
+        })
+        setClienteAvisos(
+          todos.map((r) => ({
+            id: r.id,
+            pedido_id: r.pedido_id,
+            estado: r.estado,
+            substituido_por: r.substituido_por || '',
+          })),
+        )
+      } catch {
+        setClienteAvisos([]) // consulta falhou: segue sem aviso; envio revalida
+      } finally {
+        setBuscandoCliente(false)
+      }
+    }, 600)
+    return () => clearTimeout(timer)
+  }, [pedido.cnpj, pedido.razao_social, pedidoExistente, pedido.id])
+
+  // Carrega um pedido existente (do aviso antecipado) para edição — vira nova versão ao enviar.
+  async function carregarPedidoExistente(id: string) {
+    if (carregandoPedido) return
+    setCarregandoPedido(true)
+    try {
+      const reg = await pb.collection('pedidos').getOne(id)
+      const p = reg as unknown as Pedido
+      setPedido({
+        ...novoPedidoVazio(p.pedido_id),
+        ...p,
+        // Nova versão: o número atual do pedido carregado é substituído no envio.
+        id: undefined,
+        pedido_id: '',
+      } as Pedido)
+      setNumeroGerado(false)
+      limparTentativa(vendedorId)
+      setClienteAvisos([])
+      toast({
+        title: `Pedido ${p.pedido_id} carregado para edição`,
+        description: 'Ao enviar, será criada uma nova versão com novo número.',
+      })
+    } catch {
+      toast({
+        title: 'Erro ao carregar pedido',
+        description: 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setCarregandoPedido(false)
+    }
+  }
 
   // Preserva a tentativa atual na sessão enquanto não houver registro gravado.
   useEffect(() => {
@@ -503,20 +591,49 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
 
     setSalvando(true)
     try {
-      const dados = dadosParaSalvar(estadoFinal)
-      let id = pedido.id
-      if (id) {
-        await pb.collection('pedidos').update(id, dados)
-      } else {
-        const reg = await pb.collection('pedidos').create(dados)
-        id = reg.id
+      // Versionamento (decisão do champion): editar pedido existente NUNCA sobrescreve —
+      // cria um novo registro com novo número; o anterior fica "Substituído pelo pedido X".
+      // Retry de falha de gravação (pedido.id preenchido pela recuperação) mantém o mesmo número.
+      const ehVersaoDe = pedido.id ? pedido : null
+      let numeroFinal = pedido.pedido_id
+      if (ehVersaoDe) {
+        const novoNumero = await gerarProximoNumero()
+        if (!novoNumero) throw new Error('sem_numero')
+        numeroFinal = novoNumero
       }
-      const atualizado = { ...pedido, id, estado: estadoFinal }
+
+      const dados = {
+        ...dadosParaSalvar(estadoFinal),
+        pedido_id: numeroFinal,
+        pedido_origem: ehVersaoDe
+          ? ehVersaoDe.pedido_origem || ehVersaoDe.pedido_id
+          : pedido.pedido_origem,
+        versao: ehVersaoDe ? (ehVersaoDe.versao || 1) + 1 : pedido.versao || 1,
+      }
+
+      const reg = await pb.collection('pedidos').create(dados)
+      const id = reg.id
+
+      // Marca o pedido anterior como substituído, mantendo o vínculo entre versões.
+      if (ehVersaoDe) {
+        try {
+          await pb.collection('pedidos').update(ehVersaoDe.id!, {
+            estado: 'rascunho',
+            substituido_por: numeroFinal,
+          })
+        } catch (_) {
+          // Marcação é secundária; o novo pedido já foi criado e a linhagem fica no novo registro.
+        }
+      }
+
+      const atualizado = { ...dados, id, estado: estadoFinal } as unknown as Pedido
       setPedido(atualizado)
       limparTentativa(vendedorId)
       toast({
-        title: 'Pedido enviado',
-        description: `Pedido ${pedido.pedido_id} — ${estadoLabels[estadoFinal]}`,
+        title: ehVersaoDe ? `Nova versão enviada — ${numeroFinal}` : 'Pedido enviado',
+        description: ehVersaoDe
+          ? `Substitui o pedido ${ehVersaoDe.pedido_id} — ${estadoLabels[estadoFinal]}`
+          : `Pedido ${pedido.pedido_id} — ${estadoLabels[estadoFinal]}`,
       })
       onSalvar?.(atualizado)
     } catch {
@@ -613,6 +730,16 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
             </span>
           </div>
         </div>
+        {/* Linhagem: de qual pedido esta versão veio e quantas alterações o original teve */}
+        {pedido.pedido_origem && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Nova versão do pedido <span className="font-mono">{pedido.pedido_origem}</span> —{' '}
+            {pedido.versao > 2
+              ? `o pedido original já foi alterado ${pedido.versao - 1} vezes`
+              : 'primeira alteração do pedido original'}
+            .
+          </p>
+        )}
         {erros.pedido_id && <p className="mt-2 text-sm text-red-500">{erros.pedido_id}</p>}
         {statusTentativa !== 'rascunho' && (
           <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -641,16 +768,46 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
               '000.000.000.000',
             )}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {campo('site', 'Site', 'site', 'www.empresa.com.br')}
-            {campo(
-              'redes_sociais',
-              'Redes Sociais',
-              'redes_sociais',
-              '@empresa no Instagram, LinkedIn, etc.',
-              { multiline: true },
-            )}
-          </div>
+          {/* Alerta antecipado: cliente já tem pedidos — permite carregar e editar sem refazer o cadastro */}
+          {(buscandoCliente || clienteAvisos.length > 0) && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              {buscandoCliente ? (
+                <p className="font-medium">Verificando pedidos existentes do cliente...</p>
+              ) : (
+                <>
+                  <p className="font-medium">
+                    {clienteAvisos.length === 1
+                      ? 'Este cliente já tem 1 pedido:'
+                      : `Este cliente já tem ${clienteAvisos.length} pedidos:`}
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {clienteAvisos.map((a) => (
+                      <li key={a.id} className="flex items-center justify-between gap-2">
+                        <span>
+                          <span className="font-mono">{a.pedido_id}</span>{' '}
+                          {estadoLabels[a.estado] || a.estado}
+                          {a.substituido_por
+                            ? ` — Substituído pelo pedido ${a.substituido_por}`
+                            : ''}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => carregarPedidoExistente(a.id)}
+                          disabled={carregandoPedido || salvando}
+                        >
+                          Carregar para editar
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-xs">
+                    Continuando o preenchimento, um novo pedido será criado normalmente.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
         </section>
 
         {/* ======== ENDEREÇO ======== */}

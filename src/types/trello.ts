@@ -74,6 +74,9 @@ export interface PedidoTrello {
   tags?: string[]
   condicoes?: CondicoesMeta
   eventos_integracao?: unknown
+  substituido_por?: string
+  pedido_origem?: string
+  versao?: number
 }
 
 export interface TrelloColuna {
