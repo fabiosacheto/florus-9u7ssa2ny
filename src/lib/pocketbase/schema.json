@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-20T11:34:53.827Z",
+  "generatedAt": "2026-09-21T17:46:52.160Z",
   "collections": [
     {
       "name": "users",
@@ -387,6 +387,24 @@
         {
           "name": "versao",
           "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sobre_projeto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_pronto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "origem_contato",
+          "type": "text",
           "required": false,
           "system": false
         }
