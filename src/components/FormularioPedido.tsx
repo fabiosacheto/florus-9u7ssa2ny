@@ -267,6 +267,9 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   )
   const [tentativas, setTentativas] = useState(recuperacaoInicial?.tentativas || 0)
   const [duplicidadeAviso, setDuplicidadeAviso] = useState<string | null>(null)
+  // Registro original carregado para edição — a versão nova NUNCA é um "novo pedido":
+  // não passa pelo alerta de duplicidade e marca o original como substituído ao enviar.
+  const [versaoDe, setVersaoDe] = useState<Pedido | null>(null)
   const [clienteAvisos, setClienteAvisos] = useState<
     { id: string; pedido_id: string; estado: EstadoPedido; substituido_por?: string }[]
   >([])
@@ -346,12 +349,15 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       const reg = await pb.collection('pedidos').getOne(id)
       const p = reg as unknown as Pedido
       setPedido({
-        ...novoPedidoVazio(p.pedido_id),
+        ...novoPedidoVazio(''),
         ...p,
-        // Nova versão: o número atual do pedido carregado é substituído no envio.
+        // Nova versão: novo número será gerado; linhagem herdada do original.
         id: undefined,
         pedido_id: '',
+        pedido_origem: p.pedido_origem || p.pedido_id,
+        versao: (p.versao || 1) + 1,
       } as Pedido)
+      setVersaoDe(p)
       setNumeroGerado(false)
       limparTentativa(vendedorId)
       setClienteAvisos([])
@@ -565,7 +571,9 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       })
       return
     }
-    if (duplicado && !pedido.id && !confirmarNovoPedido) {
+    // Pedido carregado para edição (versaoDe) NÃO passa pelo alerta: é a evolução
+    // do mesmo pedido, não um novo pedido — o alerta vale só para pedido novo.
+    if (duplicado && !pedido.id && !confirmarNovoPedido && !versaoDe) {
       setDuplicidadeAviso(
         `Este cliente já tem o pedido ${duplicado.pedido_id}. É um novo pedido deste cliente?`,
       )
@@ -592,34 +600,31 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     setSalvando(true)
     try {
       // Versionamento (decisão do champion): editar pedido existente NUNCA sobrescreve —
-      // cria um novo registro com novo número; o anterior fica "Substituído pelo pedido X".
-      // Retry de falha de gravação (pedido.id preenchido pela recuperação) mantém o mesmo número.
-      const ehVersaoDe = pedido.id ? pedido : null
-      let numeroFinal = pedido.pedido_id
-      if (ehVersaoDe) {
-        const novoNumero = await gerarProximoNumero()
-        if (!novoNumero) throw new Error('sem_numero')
-        numeroFinal = novoNumero
-      }
-
+      // grava um NOVO registro com novo número; o original fica "Substituído pelo pedido X".
+      // O número novo já foi gerado ao carregar o pedido para edição; rascunho já gravado
+      // (pedido.id definido) e retry de falha mantêm o mesmo número.
       const dados = {
         ...dadosParaSalvar(estadoFinal),
-        pedido_id: numeroFinal,
-        pedido_origem: ehVersaoDe
-          ? ehVersaoDe.pedido_origem || ehVersaoDe.pedido_id
-          : pedido.pedido_origem,
-        versao: ehVersaoDe ? (ehVersaoDe.versao || 1) + 1 : pedido.versao || 1,
+        pedido_id: pedido.pedido_id,
+        pedido_origem: pedido.pedido_origem || '',
+        versao: pedido.versao || 1,
       }
 
-      const reg = await pb.collection('pedidos').create(dados)
-      const id = reg.id
+      let id: string
+      if (pedido.id) {
+        await pb.collection('pedidos').update(pedido.id, dados)
+        id = pedido.id
+      } else {
+        const reg = await pb.collection('pedidos').create(dados)
+        id = reg.id
+      }
 
-      // Marca o pedido anterior como substituído, mantendo o vínculo entre versões.
-      if (ehVersaoDe) {
+      // Marca o pedido original como substituído quando a nova versão é gravada.
+      if (versaoDe && !versaoDe.substituido_por) {
         try {
-          await pb.collection('pedidos').update(ehVersaoDe.id!, {
+          await pb.collection('pedidos').update(versaoDe.id!, {
             estado: 'rascunho',
-            substituido_por: numeroFinal,
+            substituido_por: pedido.pedido_id,
           })
         } catch (_) {
           // Marcação é secundária; o novo pedido já foi criado e a linhagem fica no novo registro.
@@ -628,11 +633,12 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
 
       const atualizado = { ...dados, id, estado: estadoFinal } as unknown as Pedido
       setPedido(atualizado)
+      setVersaoDe(null)
       limparTentativa(vendedorId)
       toast({
-        title: ehVersaoDe ? `Nova versão enviada — ${numeroFinal}` : 'Pedido enviado',
-        description: ehVersaoDe
-          ? `Substitui o pedido ${ehVersaoDe.pedido_id} — ${estadoLabels[estadoFinal]}`
+        title: versaoDe ? `Nova versão enviada — ${pedido.pedido_id}` : 'Pedido enviado',
+        description: versaoDe
+          ? `Substitui o pedido ${versaoDe.pedido_id} — ${estadoLabels[estadoFinal]}`
           : `Pedido ${pedido.pedido_id} — ${estadoLabels[estadoFinal]}`,
       })
       onSalvar?.(atualizado)
