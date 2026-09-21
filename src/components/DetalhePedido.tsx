@@ -122,6 +122,9 @@ export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) 
         <div className="flex items-center justify-between">
           <div>
             <CardTitle>Pedido {pedido.pedido_id}</CardTitle>
+            <p className="text-sm font-medium">
+              {pedido.nome_projeto?.trim() || 'Projeto sem nome'}
+            </p>
             <p className="text-sm text-muted-foreground">
               {pedido.nome_fantasia || pedido.razao_social || 'Sem cliente'}
             </p>

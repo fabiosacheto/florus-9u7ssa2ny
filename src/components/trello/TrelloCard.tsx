@@ -71,18 +71,14 @@ export function TrelloCard({
         </div>
       )}
 
-      {/* Título do Card (Cliente / Pedido) */}
+      {/* Título do Card: Nome do projeto (fallback "Projeto sem nome") + cliente */}
       <div className="mb-1">
         <h3 className="text-sm font-medium text-neutral-800 dark:text-neutral-100 leading-snug line-clamp-2 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-          {nomeCliente}
+          {pedido.nome_projeto?.trim() || 'Projeto sem nome'}
         </h3>
-        {pedido.nome_fantasia &&
-          pedido.razao_social &&
-          pedido.nome_fantasia !== pedido.razao_social && (
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 line-clamp-1 mt-0.5">
-              {pedido.nome_fantasia}
-            </p>
-          )}
+        <p className="text-xs text-neutral-500 dark:text-neutral-400 line-clamp-1 mt-0.5">
+          {nomeCliente}
+        </p>
       </div>
 
       {/* Identificador do Pedido e Badge de Prioridade */}

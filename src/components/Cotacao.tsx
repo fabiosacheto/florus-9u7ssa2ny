@@ -348,8 +348,10 @@ export default function Cotacao({ produtos }: CotacaoProps) {
             sugestoes.map((s) => categoriaDe(s.produto.descricao)?.qual ?? '').filter(Boolean),
           ),
         )
+        // Regra do champion (2026-09-21): sugerir pela categoria/descrição SEMPRE que
+        // o tipo do produto for identificável — mesmo sem linha (uso) definida.
+        // Pedir correção ao vendedor SOMENTE quando a categoria não é identificável.
         let alerta: string | null = null
-        let bloqueioAmbiguo = false
         if (!catPedido) {
           alerta =
             'Não foi possível identificar a categoria do produto. Revise a descrição na Avaliação do Pedido (ex.: shampoo, condicionador, máscara capilar, perfume, soro facial).'
@@ -357,18 +359,10 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         } else if (!catPedido.qual && qualsCandidatos.length > 1) {
           const usos = qualsCandidatos.map((q) => ROTULO_QUAL[q] ?? q).join(', ')
           const noun = ROTULO_NOUN[catPedido.noun] ?? catPedido.noun
-          // Exemplos: prioriza facial e capilar (linhas mais comuns), senão as duas primeiras
-          const pref = ['facial', 'capilar'].filter((q) => qualsCandidatos.includes(q))
-          const exemplos =
-            pref.length >= 2
-              ? pref
-              : (pref.length === 1
-                  ? [pref[0], qualsCandidatos.find((q) => q !== pref[0]) ?? pref[0]]
-                  : [qualsCandidatos[0], qualsCandidatos[1] ?? qualsCandidatos[0]]
-                ).filter((v, i, a) => a.indexOf(v) === i)
-          alerta = `Existem ${noun} para mais de uma linha de produtos (${usos}). Escolha a linha na Avaliação do Pedido — ex.: ${noun} ${ROTULO_QUAL[exemplos[0]] ?? exemplos[0]} ou ${noun} ${ROTULO_QUAL[exemplos[1]] ?? exemplos[1]}. Depois de escolher, as opções serão apresentadas aqui.`
-          bloqueioAmbiguo = true
-          sugestoes.length = 0
+          // Categoria identificável, linha (uso) não especificada: mostra TODAS as
+          // sugestões da categoria (ordenadas por proximidade do objetivo de custo)
+          // e apenas informa as linhas disponíveis — sem bloquear.
+          alerta = `Existem ${noun} para mais de uma linha (${usos}). As sugestões abaixo cobrem todas as linhas — escolha a mais próxima do pedido ou especifique a linha na Avaliação do Pedido para refinar.`
         } else if (!catPedido.qual && qualsCandidatos.length === 1) {
           alerta = `As sugestões abaixo são para uso ${ROTULO_QUAL[qualsCandidatos[0]] ?? qualsCandidatos[0]}. Confirme se é esse o produto que o cliente pediu.`
         }
@@ -413,7 +407,6 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           sugestoes,
           selecionado,
           alerta,
-          bloqueioAmbiguo,
           tamanho: rotulo,
           quantidade,
           objetivo,
@@ -497,9 +490,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                       <td className="px-3 py-2">
                         {l.sugestoes.length === 0 ? (
                           <span className="text-xs text-yellow-800 bg-yellow-50 border border-yellow-200 rounded px-2 py-1">
-                            {l.bloqueioAmbiguo
-                              ? 'Escolha a linha de produtos acima para ver as opções'
-                              : 'Nenhum produto compatível — revise a descrição na Avaliação do Pedido'}
+                            Nenhum produto compatível — revise a descrição na Avaliação do Pedido
                           </span>
                         ) : (
                           <Select

@@ -22,6 +22,7 @@ interface Pedido {
   estado: EstadoPedido
   created: string
   updated: string
+  nome_projeto?: string
   substituido_por?: string
   pedido_origem?: string
   versao?: number
@@ -142,6 +143,9 @@ export default function ListaPedidos({
                     )}
                   </div>
                   <p className="font-medium">{nomeCliente(p)}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {p.nome_projeto?.trim() || 'Projeto sem nome'}
+                  </p>
                   {p.pedido_origem && (
                     <p className="text-xs text-muted-foreground">
                       Versão {p.versao ?? 1} do pedido{' '}

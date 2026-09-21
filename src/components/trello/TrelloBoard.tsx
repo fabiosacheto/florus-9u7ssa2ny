@@ -159,6 +159,7 @@ export function TrelloBoard({
         const matchFantasia = p.nome_fantasia?.toLowerCase().includes(termo)
         const matchEmpresa = p.empresa?.toLowerCase().includes(termo)
         const matchContato = p.contato_nome?.toLowerCase().includes(termo)
+        const matchProjeto = p.nome_projeto?.toLowerCase().includes(termo)
         const matchTags =
           Array.isArray(p.tags) && p.tags.some((t) => t.toLowerCase().includes(termo))
         if (
@@ -167,6 +168,7 @@ export function TrelloBoard({
           !matchFantasia &&
           !matchEmpresa &&
           !matchContato &&
+          !matchProjeto &&
           !matchTags
         ) {
           return false

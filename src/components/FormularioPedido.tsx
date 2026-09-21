@@ -139,6 +139,8 @@ interface Pedido {
   endereco_bairro: string
   endereco_cidade: string
   endereco_estado: string
+  // Nome do projeto (identificação do pedido)
+  nome_projeto: string
   // Sobre o projeto
   sobre_projeto: string
   // Tabela de produtos
@@ -218,6 +220,7 @@ function novoPedidoVazio(pedidoId: string): Pedido {
     contato_email: '',
     eh_decisor: '',
     decisor_nome: '',
+    nome_projeto: '',
     sobre_projeto: '',
     produtos: [novaLinha()],
     endereco_cep: '',
@@ -251,12 +254,10 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   const [recuperacaoInicial] = useState<TentativaRecuperacao<Pedido> | null>(() =>
     !pedidoExistente ? carregarTentativa<Pedido>(vendedorId) : null,
   )
-  const [pedido, setPedido] = useState<Pedido>(
-    () => pedidoExistente || recuperacaoInicial?.pedido || novoPedidoVazio(''),
+  const [pedido, setPedido] = useState<Pedido>(() =>
+    pedidoExistente || recuperacaoInicial ? novoPedidoVazio('') : novoPedidoVazio(''),
   )
-  const [numeroGerado, setNumeroGerado] = useState(
-    Boolean(pedidoExistente || recuperacaoInicial?.pedido.pedido_id),
-  )
+  const [numeroGerado, setNumeroGerado] = useState(Boolean(pedidoExistente))
   const [salvando, setSalvando] = useState(false)
   const [erros, setErros] = useState<Record<string, string>>({})
   const [statusTentativa, setStatusTentativa] = useState<StatusTentativa>(
@@ -275,7 +276,10 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   >([])
   const [buscandoCliente, setBuscandoCliente] = useState(false)
   const [carregandoPedido, setCarregandoPedido] = useState(false)
-
+  // Tentativa pendente recuperada: o vendedor decide entre continuar ou começar em branco.
+  const [tentativaPendente, setTentativaPendente] = useState<TentativaRecuperacao<Pedido> | null>(
+    recuperacaoInicial,
+  )
   async function solicitarNumeroPedido() {
     const num = await gerarProximoNumero()
     if (num) {
@@ -293,14 +297,28 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     if (!pedidoExistente && !numeroGerado) solicitarNumeroPedido()
   }, [pedidoExistente, numeroGerado])
 
-  useEffect(() => {
-    if (recuperacaoInicial && !pedidoExistente) {
-      toast({
-        title: 'Tentativa recuperada',
-        description: recuperacaoInicial.proxima_acao,
-      })
-    }
-  }, [recuperacaoInicial, pedidoExistente])
+  // Continua uma tentativa pendente (escolha do vendedor no aviso do Novo Pedido).
+  function continuarTentativa() {
+    if (!tentativaPendente) return
+    setPedido(tentativaPendente.pedido)
+    setStatusTentativa(tentativaPendente.status)
+    setProximaAcaoTentativa(tentativaPendente.proxima_acao)
+    setTentativas(tentativaPendente.tentativas)
+    setNumeroGerado(Boolean(tentativaPendente.pedido.pedido_id))
+    setTentativaPendente(null)
+    toast({
+      title: 'Tentativa recuperada',
+      description: tentativaPendente.proxima_acao,
+    })
+  }
+
+  // Descarta a tentativa pendente e abre o formulário em branco.
+  function descartarTentativa() {
+    if (vendedorId) limparTentativa(vendedorId)
+    setTentativaPendente(null)
+    setNumeroGerado(false)
+    toast({ title: 'Tentativa descartada', description: 'Novo pedido iniciado em branco.' })
+  }
 
   // ---------- Alerta antecipado de cliente com pedidos ----------
   // Dispara quando o vendedor digita CNPJ completo ou Razão Social (3+ caracteres),
@@ -377,11 +395,21 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   }
 
   // Preserva a tentativa atual na sessão enquanto não houver registro gravado.
+  // Não roda enquanto houver tentativa pendente aguardando decisão do vendedor,
+  // para não sobrescrever a tentativa guardada com o formulário em branco.
   useEffect(() => {
-    if (!pedidoExistente && !pedido.id && pedido.pedido_id && vendedorId) {
+    if (!tentativaPendente && !pedidoExistente && !pedido.id && pedido.pedido_id && vendedorId) {
       salvarTentativa(vendedorId, pedido, statusTentativa, proximaAcaoTentativa, tentativas)
     }
-  }, [pedido, pedidoExistente, vendedorId, statusTentativa, proximaAcaoTentativa, tentativas])
+  }, [
+    pedido,
+    pedidoExistente,
+    vendedorId,
+    statusTentativa,
+    proximaAcaoTentativa,
+    tentativas,
+    tentativaPendente,
+  ])
 
   // ---------- Validação ----------
 
@@ -739,7 +767,8 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
         {/* Linhagem: de qual pedido esta versão veio e quantas alterações o original teve */}
         {pedido.pedido_origem && (
           <p className="mt-2 text-sm text-muted-foreground">
-            Nova versão do pedido <span className="font-mono">{pedido.pedido_origem}</span> —{' '}
+            Nova versão do pedido <span className="font-mono">{pedido.pedido_origem}</span>
+            {pedido.nome_projeto?.trim() ? ` — ${pedido.nome_projeto.trim()}` : ''} —{' '}
             {pedido.versao > 2
               ? `o pedido original já foi alterado ${pedido.versao - 1} vezes`
               : 'primeira alteração do pedido original'}
@@ -754,6 +783,35 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           </p>
         )}
       </CardHeader>
+
+      {/* Tentativa pendente: o vendedor decide entre continuar ou começar em branco */}
+      {tentativaPendente && !pedidoExistente && (
+        <div className="rounded-lg border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          <p className="font-medium">
+            Há um pedido em andamento —{' '}
+            {tentativaPendente.pedido.nome_projeto?.trim() ||
+              tentativaPendente.pedido.razao_social?.trim() ||
+              'sem cliente identificado'}
+            {tentativaPendente.pedido.pedido_id
+              ? ` (pedido ${tentativaPendente.pedido.pedido_id})`
+              : ''}
+            .
+          </p>
+          <div className="mt-2 flex gap-2">
+            <Button size="sm" onClick={continuarTentativa} disabled={salvando || carregandoPedido}>
+              Continuar essa tentativa
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={descartarTentativa}
+              disabled={salvando || carregandoPedido}
+            >
+              Descartar e começar em branco
+            </Button>
+          </div>
+        </div>
+      )}
 
       <CardContent className="space-y-8">
         {/* ======== DADOS DO CLIENTE ======== */}
@@ -973,6 +1031,16 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
               <li>Quais as marcas que serão seus principais concorrentes?</li>
               <li>Quais serão seus diferenciais em relação a seus principais concorrentes?</li>
             </ul>
+          </div>
+          {/* Nome do projeto — identifica o pedido (decisão do champion, 2026-09-21) */}
+          <div className="space-y-2">
+            <Label htmlFor="nome_projeto">Nome do Projeto</Label>
+            <Input
+              id="nome_projeto"
+              value={pedido.nome_projeto}
+              onChange={(e) => set('nome_projeto', e.target.value)}
+              placeholder="Ex.: Linha facial — Coleção verão"
+            />
           </div>
           <div className="space-y-2">
             <Label htmlFor="sobre_projeto">Detalhes e objetivos do projeto</Label>
