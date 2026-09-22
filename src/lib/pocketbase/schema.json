@@ -1,15 +1,15 @@
 {
-  "generatedAt": "2026-09-21T21:40:38.262Z",
+  "generatedAt": "2026-09-22T01:22:50.877Z",
   "collections": [
     {
       "name": "users",
       "type": "auth",
       "apiRules": {
-        "list": "id = @request.auth.id",
-        "view": "id = @request.auth.id",
-        "create": "",
-        "update": "id = @request.auth.id",
-        "delete": "id = @request.auth.id"
+        "list": "id = @request.auth.id || @request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "view": "id = @request.auth.id || @request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "create": "@request.auth.role = 'admin' || @request.auth.role = 'gestor'",
+        "update": "id = @request.auth.id || @request.auth.role = 'admin'",
+        "delete": null
       },
       "fields": [
         {
@@ -29,14 +29,31 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        },
+        {
+          "name": "role",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "lead",
+            "vendedor",
+            "gestor",
+            "admin"
+          ]
         }
       ],
       "indexes": [
@@ -48,11 +65,11 @@
       "name": "pedidos",
       "type": "base",
       "apiRules": {
-        "list": "@request.auth.id != ''",
-        "view": "@request.auth.id != ''",
-        "create": "@request.auth.id != ''",
-        "update": "@request.auth.id != ''",
-        "delete": "@request.auth.id != ''"
+        "list": "(vendedor_id = @request.auth.id || @request.auth.role = 'gestor' || @request.auth.role = 'admin' || acesso_extra ?= @request.auth.id)",
+        "view": "(vendedor_id = @request.auth.id || @request.auth.role = 'gestor' || @request.auth.role = 'admin' || acesso_extra ?= @request.auth.id)",
+        "create": "(@request.auth.role = 'vendedor' && vendedor_id = @request.auth.id) || @request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "update": "(vendedor_id = @request.auth.id || @request.auth.role = 'gestor' || @request.auth.role = 'admin' || acesso_extra ?= @request.auth.id)",
+        "delete": null
       },
       "fields": [
         {
@@ -132,7 +149,12 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["rascunho", "pendente", "revisao_necessaria", "pronto_para_atendimento"]
+          "selectValues": [
+            "rascunho",
+            "pendente",
+            "revisao_necessaria",
+            "pronto_para_atendimento"
+          ]
         },
         {
           "name": "vendedor_id",
@@ -146,14 +168,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "razao_social",
@@ -256,7 +283,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["sim", "nao"]
+          "selectValues": [
+            "sim",
+            "nao"
+          ]
         },
         {
           "name": "decisor_nome",
@@ -293,7 +323,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["baixa", "normal", "alta", "urgente"]
+          "selectValues": [
+            "baixa",
+            "normal",
+            "alta",
+            "urgente"
+          ]
         },
         {
           "name": "proxima_acao",
@@ -312,7 +347,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["nao_enviado", "pendente", "sincronizado", "erro"]
+          "selectValues": [
+            "nao_enviado",
+            "pendente",
+            "sincronizado",
+            "erro"
+          ]
         },
         {
           "name": "integracao_external_id",
@@ -385,8 +425,28 @@
           "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "acesso_extra",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         }
       ],
+      "indexes": []
+    },
+    {
+      "name": "auditoria",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [],
       "indexes": []
     }
   ]

@@ -1,15 +1,17 @@
-/* Layout Component - Header with user info and logout */
+/* Layout Component - Header with user info, role badge, admin access and logout */
 import { Outlet } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { LogOut, User } from 'lucide-react'
+import { LogOut, ShieldCheck, User } from 'lucide-react'
 import LogoFlorus from './LogoFlorus'
 import pb from '@/lib/pocketbase/client'
+import { papelAtual, podeGerenciarUsuarios, ROTULO_PAPEL } from '@/lib/papeis'
 
 interface LayoutProps {
   onLogout: () => void
+  onAbrirUsuarios?: () => void
 }
 
-export default function Layout({ onLogout }: LayoutProps) {
+export default function Layout({ onLogout, onAbrirUsuarios }: LayoutProps) {
   const usuario = pb.authStore.model
 
   return (
@@ -27,9 +29,21 @@ export default function Layout({ onLogout }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-3">
+            {podeGerenciarUsuarios() && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAbrirUsuarios}
+                className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 mr-1" />
+                Usuários e Acessos
+              </Button>
+            )}
             <div className="flex items-center gap-2 text-xs text-white/90 bg-white/15 px-2.5 py-1.5 rounded-full font-medium">
               <User className="h-3.5 w-3.5" />
-              <span>{usuario?.name || usuario?.email || 'Vendedor'}</span>
+              <span>{usuario?.name || usuario?.email || 'Usuário'}</span>
+              <span className="text-white/70">· {ROTULO_PAPEL[papelAtual()] || 'Sem papel'}</span>
             </div>
             <Button
               variant="ghost"

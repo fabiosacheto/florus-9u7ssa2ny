@@ -6,7 +6,12 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Pencil } from 'lucide-react'
+import { Pencil, UserPlus, Share2 } from 'lucide-react'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { toast } from '@/components/ui/use-toast'
+import pb from '@/lib/pocketbase/client'
+import { podeTrocarResponsavel, papelAtual } from '@/lib/papeis'
 
 interface ItemProduto {
   id: string
@@ -43,6 +48,11 @@ interface Pedido {
   redes_sociais: string
   estado: 'rascunho' | 'pendente' | 'revisao_necessaria' | 'pronto_para_atendimento'
   vendedor_id: string
+  nome_projeto?: string
+  substituido_por?: string
+  pedido_origem?: string
+  versao?: number
+  acesso_extra?: string[]
 }
 
 const estadoLabels: Record<Pedido['estado'], string> = {
@@ -86,6 +96,7 @@ interface DetalhePedidoProps {
 }
 
 export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) {
+  const podeGovernar = podeTrocarResponsavel()
   // Campos obrigatórios da entrada e o que falta (pendência) ou precisa revisão (formato)
   const pendencias: string[] = []
   const revisoes: string[] = []

@@ -8,25 +8,31 @@ import LoginPage from './pages/Login'
 import Index from './pages/Index'
 import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
+import UsuariosAcessos from './components/UsuariosAcessos'
 import pb from '@/lib/pocketbase/client'
+import { podeGerenciarUsuarios } from '@/lib/papeis'
 
 const App = () => {
   const [autenticado, setAutenticado] = useState(pb.authStore.isValid)
+  const [verUsuarios, setVerUsuarios] = useState(false)
 
   useEffect(() => {
     const unsubscribe = pb.authStore.onChange(() => {
       setAutenticado(pb.authStore.isValid)
+      setVerUsuarios(false)
     })
     return () => unsubscribe()
   }, [])
 
   function handleLoginSuccess() {
     setAutenticado(true)
+    setVerUsuarios(false)
   }
 
   function handleLogout() {
     pb.authStore.clear()
     setAutenticado(false)
+    setVerUsuarios(false)
   }
 
   return (
@@ -39,8 +45,21 @@ const App = () => {
             <Route path="*" element={<LoginPage onLoginSuccess={handleLoginSuccess} />} />
           ) : (
             <>
-              <Route element={<Layout onLogout={handleLogout} />}>
-                <Route path="/" element={<Index />} />
+              <Route
+                element={
+                  <Layout onLogout={handleLogout} onAbrirUsuarios={() => setVerUsuarios(true)} />
+                }
+              >
+                <Route
+                  path="/"
+                  element={
+                    verUsuarios && podeGerenciarUsuarios() ? (
+                      <UsuariosAcessos onVoltar={() => setVerUsuarios(false)} />
+                    ) : (
+                      <Index />
+                    )
+                  }
+                />
               </Route>
               <Route path="*" element={<NotFound />} />
             </>
