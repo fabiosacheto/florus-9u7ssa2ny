@@ -343,6 +343,11 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         // 3) pedido sem uso definido mas todos os candidatos são do mesmo uso
         //    → mostra as sugestões com alerta para confirmar.
         const catPedido = categoriaDe(item.produto)
+        const palavrasPedido = item.produto
+          .toLowerCase()
+          .split(/[\s,;/-]+/)
+          .map((w) => normalizar(w))
+          .filter((w) => w.length > 2)
         const qualsCandidatos = Array.from(
           new Set(
             sugestoes.map((s) => categoriaDe(s.produto.descricao)?.qual ?? '').filter(Boolean),
@@ -367,22 +372,26 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           alerta = `As sugestões abaixo são para uso ${ROTULO_QUAL[qualsCandidatos[0]] ?? qualsCandidatos[0]}. Confirme se é esse o produto que o cliente pediu.`
         }
 
-        // Ordenação: mais próximo do objetivo de custo; sem objetivo, melhor score.
-        // Empate: candidato com o MESMO qualificador (ex.: capilar) vem antes.
+        // Ordenação (correção do champion, 2026-09-21): PRIMEIRO a afinidade com o
+        // que o vendedor descreveu (ex.: "niacinamida" sobe os séruns com niacinamida),
+        // DEPOIS a proximidade do objetivo de custo DENTRO do mesmo nível de afinidade.
         const qualPedido = categoriaDe(item.produto)?.qual ?? ''
-        const rank = (s: Sugestao): number => {
+        const afinidade = (s: Sugestao): number => {
+          const desc = normalizar(s.produto.descricao)
           const q = categoriaDe(s.produto.descricao)?.qual ?? ''
-          return q && q === qualPedido ? 0 : 1
+          const mesmoQual = q && q === qualPedido ? 1 : 0
+          const hits = palavrasPedido.filter((w) => desc.includes(w)).length
+          return hits * 10 + mesmoQual
         }
-        if (!isNaN(objetivo) && objetivo > 0) {
-          sugestoes.sort((a, b) => {
+        const porCusto = (a: Sugestao, b: Sugestao): number => {
+          if (!isNaN(objetivo) && objetivo > 0) {
             const da = a.custoUnitario !== null ? Math.abs(a.custoUnitario - objetivo) : Infinity
             const db = b.custoUnitario !== null ? Math.abs(b.custoUnitario - objetivo) : Infinity
-            return da - db || rank(a) - rank(b) || b.score - a.score
-          })
-        } else {
-          sugestoes.sort((a, b) => rank(a) - rank(b) || b.score - a.score)
+            if (da !== db) return da - db
+          }
+          return b.score - a.score
         }
+        sugestoes.sort((a, b) => afinidade(b) - afinidade(a) || porCusto(a, b))
 
         const selecionadoIdx = selecoes[item.id] ?? sugestoes[0]?.idx ?? ''
         const selecionado = sugestoes.find((s) => s.idx === selecionadoIdx) ?? null

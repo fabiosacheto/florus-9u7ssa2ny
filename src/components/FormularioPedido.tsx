@@ -272,7 +272,14 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   // não passa pelo alerta de duplicidade e marca o original como substituído ao enviar.
   const [versaoDe, setVersaoDe] = useState<Pedido | null>(null)
   const [clienteAvisos, setClienteAvisos] = useState<
-    { id: string; pedido_id: string; estado: EstadoPedido; substituido_por?: string }[]
+    {
+      id: string
+      pedido_id: string
+      estado: EstadoPedido
+      nome_projeto?: string
+      versao?: number
+      substituido_por?: string
+    }[]
   >([])
   const [buscandoCliente, setBuscandoCliente] = useState(false)
   const [carregandoPedido, setCarregandoPedido] = useState(false)
@@ -336,10 +343,13 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     const timer = setTimeout(async () => {
       setBuscandoCliente(true)
       try {
+        // Apenas pedidos VIGENTES (não substituídos) são "abertos" para carregar:
+        // versões antigas continuam no histórico da lista, mas não aqui.
+        const filtroCliente = chave.startsWith('cnpj:')
+          ? `cnpj = "${pedido.cnpj.trim()}"`
+          : `razao_social = "${razao}"`
         const todos = await pb.collection('pedidos').getFullList({
-          filter: chave.startsWith('cnpj:')
-            ? `cnpj = "${pedido.cnpj.trim()}"`
-            : `razao_social = "${razao}"`,
+          filter: `${filtroCliente} && substituido_por = ""`,
           sort: '-created',
         })
         setClienteAvisos(
@@ -347,6 +357,8 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
             id: r.id,
             pedido_id: r.pedido_id,
             estado: r.estado,
+            nome_projeto: r.nome_projeto || '',
+            versao: r.versao || 1,
             substituido_por: r.substituido_por || '',
           })),
         )
@@ -848,10 +860,13 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                     {clienteAvisos.map((a) => (
                       <li key={a.id} className="flex items-center justify-between gap-2">
                         <span>
+                          <span className="font-medium">
+                            {a.nome_projeto?.trim() || 'Projeto sem nome'}
+                          </span>{' '}
                           <span className="font-mono">{a.pedido_id}</span>{' '}
                           {estadoLabels[a.estado] || a.estado}
-                          {a.substituido_por
-                            ? ` — Substituído pelo pedido ${a.substituido_por}`
+                          {(a.versao ?? 1) > 1
+                            ? ` — editado ${(a.versao ?? 1) - 1} ${(a.versao ?? 1) - 1 === 1 ? 'vez' : 'vezes'}`
                             : ''}
                         </span>
                         <Button
