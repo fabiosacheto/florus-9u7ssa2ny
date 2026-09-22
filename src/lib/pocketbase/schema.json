@@ -364,10 +364,17 @@
           "system": false
         },
         {
-          "name": "versao",
-          "type": "number",
+          "name": "nome_projeto",
+          "type": "text",
           "required": false,
           "system": false
+        },
+        {
+          "name": "acesso_extra",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
         },
         {
           "name": "sobre_projeto",
