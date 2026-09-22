@@ -6,12 +6,12 @@
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Pencil, UserPlus, Share2 } from 'lucide-react'
+import { Pencil, Share2 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
-import { podeTrocarResponsavel, papelAtual } from '@/lib/papeis'
+import { podeTrocarResponsavel } from '@/lib/papeis'
 
 interface ItemProduto {
   id: string
@@ -303,6 +303,83 @@ export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) 
             </p>
           </div>
         </section>
+
+        {/* Governança: troca de responsável e compartilhamento (gestor/admin) */}
+        {podeGovernar && (
+          <section className="space-y-3">
+            <h3 className="text-base font-semibold border-b pb-1">Governança do pedido (gestor)</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="novo_resp">Trocar responsável (ID do vendedor)</Label>
+                <div className="flex gap-2">
+                  <Input id="novo_resp" placeholder="ID do usuário vendedor" />
+                  <Button
+                    variant="outline"
+                    onClick={async (ev) => {
+                      const alvo = (
+                        ev.currentTarget.previousElementSibling as HTMLInputElement
+                      )?.value?.trim()
+                      if (!alvo) return
+                      try {
+                        await pb.collection('pedidos').update(pedido.id!, {
+                          vendedor_id: alvo,
+                          motivo: 'Troca de responsável pelo gestor',
+                        })
+                        toast({
+                          title: 'Responsável atualizado',
+                          description: 'A troca foi registrada na auditoria.',
+                        })
+                      } catch {
+                        toast({
+                          title: 'Erro ao trocar responsável',
+                          description: 'Somente o gestor pode trocar o responsável do pedido.',
+                          variant: 'destructive',
+                        })
+                      }
+                    }}
+                  >
+                    Trocar
+                  </Button>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="novo_acesso">Compartilhar com vendedor (ID)</Label>
+                <div className="flex gap-2">
+                  <Input id="novo_acesso" placeholder="ID do usuário vendedor" />
+                  <Button
+                    variant="outline"
+                    onClick={async (ev) => {
+                      const alvo = (
+                        ev.currentTarget.previousElementSibling as HTMLInputElement
+                      )?.value?.trim()
+                      if (!alvo) return
+                      try {
+                        const atuais = pedido.acesso_extra || []
+                        await pb.collection('pedidos').update(pedido.id!, {
+                          acesso_extra: [...atuais, alvo],
+                          motivo: 'Compartilhamento concedido pelo gestor',
+                        })
+                        toast({
+                          title: 'Pedido compartilhado',
+                          description: 'O vendedor agora vê este pedido.',
+                        })
+                      } catch {
+                        toast({ title: 'Erro ao compartilhar', variant: 'destructive' })
+                      }
+                    }}
+                  >
+                    <Share2 className="h-4 w-4" />
+                  </Button>
+                </div>
+                {(pedido.acesso_extra || []).length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Compartilhado com: {(pedido.acesso_extra || []).join(', ')}
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* Ação */}
         <div className="flex gap-3 pt-2 border-t">

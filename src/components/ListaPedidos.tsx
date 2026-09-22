@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/select'
 import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
+import { podeVerTudo } from '@/lib/papeis'
 
 type EstadoPedido = 'rascunho' | 'pendente' | 'revisao_necessaria' | 'pronto_para_atendimento'
 interface Pedido {
@@ -57,8 +58,11 @@ export default function ListaPedidos({
     try {
       const vendedorId = pb.authStore.model?.id
       if (!vendedorId) return
-      let filtro = `vendedor_id = "${vendedorId}"`
-      if (filtroEstado !== 'todos') filtro += ` && estado = "${filtroEstado}"`
+      // Gestor/admin veem todos os pedidos (RLS server-side permite); vendedor só os seus.
+      let filtro = podeVerTudo() ? '' : `vendedor_id = "${vendedorId}"`
+      if (filtroEstado !== 'todos') {
+        filtro = filtro ? `${filtro} && estado = "${filtroEstado}"` : `estado = "${filtroEstado}"`
+      }
       const registros = await pb
         .collection('pedidos')
         .getFullList<Pedido>({ filter: filtro, sort: '-updated' })
