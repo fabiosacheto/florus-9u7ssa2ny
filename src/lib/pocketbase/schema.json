@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-22T01:27:44.488Z",
+  "generatedAt": "2026-09-23T23:11:34.823Z",
   "collections": [
     {
       "name": "users",
@@ -29,21 +29,31 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "role",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["lead", "vendedor", "gestor", "admin"]
+          "selectValues": [
+            "lead",
+            "vendedor",
+            "gestor",
+            "admin"
+          ]
         }
       ],
       "indexes": [
@@ -139,7 +149,12 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["rascunho", "pendente", "revisao_necessaria", "pronto_para_atendimento"]
+          "selectValues": [
+            "rascunho",
+            "pendente",
+            "revisao_necessaria",
+            "pronto_para_atendimento"
+          ]
         },
         {
           "name": "vendedor_id",
@@ -153,14 +168,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "razao_social",
@@ -263,7 +283,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["sim", "nao"]
+          "selectValues": [
+            "sim",
+            "nao"
+          ]
         },
         {
           "name": "decisor_nome",
@@ -300,7 +323,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["baixa", "normal", "alta", "urgente"]
+          "selectValues": [
+            "baixa",
+            "normal",
+            "alta",
+            "urgente"
+          ]
         },
         {
           "name": "proxima_acao",
@@ -319,7 +347,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["nao_enviado", "pendente", "sincronizado", "erro"]
+          "selectValues": [
+            "nao_enviado",
+            "pendente",
+            "sincronizado",
+            "erro"
+          ]
         },
         {
           "name": "integracao_external_id",
@@ -407,8 +440,8 @@
       "name": "auditoria",
       "type": "base",
       "apiRules": {
-        "list": null,
-        "view": null,
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
         "create": null,
         "update": null,
         "delete": null
@@ -491,17 +524,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_auditoria_event_id ON auditoria (event_id)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_auditoria_event_id ON auditoria (event_id)"
+      ]
     }
   ]
 }

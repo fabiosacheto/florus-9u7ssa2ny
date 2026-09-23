@@ -1,7 +1,9 @@
 /* T-F1-007 — Usuários e Acessos (admin/gestor)
    - Lista usuários com papel, status e pedidos atribuídos
    - Criar usuário (admin/gestor), ativar/desativar (admin)
-   - Auditoria: últimos eventos registrados pelo servidor */
+   - Auditoria: últimos eventos registrados pelo servidor
+   Debug 2026-09-23: falha de leitura da auditoria agora é EXIBIDA
+   (antes o catch silencioso mostrava "Nenhum evento" e mascarava o erro). */
 
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -46,6 +48,7 @@ interface EventoAuditoria {
 export default function UsuariosAcessos({ onVoltar }: { onVoltar: () => void }) {
   const [usuarios, setUsuarios] = useState<Usuario[]>([])
   const [eventos, setEventos] = useState<EventoAuditoria[]>([])
+  const [erroAuditoria, setErroAuditoria] = useState(false)
   const [carregando, setCarregando] = useState(true)
   const [novoEmail, setNovoEmail] = useState('')
   const [novoNome, setNovoNome] = useState('')
@@ -62,8 +65,10 @@ export default function UsuariosAcessos({ onVoltar }: { onVoltar: () => void }) 
           .collection('auditoria')
           .getFullList<EventoAuditoria>({ sort: '-created', limit: 50 })
         setEventos(evs)
+        setErroAuditoria(false)
       } catch {
         setEventos([]) // sem permissão de leitura da auditoria
+        setErroAuditoria(true)
       }
     } catch {
       toast({
@@ -219,7 +224,13 @@ export default function UsuariosAcessos({ onVoltar }: { onVoltar: () => void }) 
         {/* Auditoria */}
         <section className="space-y-3">
           <h3 className="text-base font-semibold border-b pb-1">Auditoria (últimos 50 eventos)</h3>
-          {eventos.length === 0 ? (
+          {erroAuditoria ? (
+            <p className="text-sm text-destructive">
+              Não foi possível carregar a auditoria (sem permissão ou indisponível). Confirme seu
+              papel de gestor/admin e tente novamente — não use esta tela para decidir sem auditoria
+              visível.
+            </p>
+          ) : eventos.length === 0 ? (
             <p className="text-sm text-muted-foreground">Nenhum evento registrado ainda.</p>
           ) : (
             <div className="border rounded-lg overflow-hidden">
