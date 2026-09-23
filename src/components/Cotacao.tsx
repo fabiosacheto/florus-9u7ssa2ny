@@ -157,7 +157,9 @@ const CATEGORIAS: [string[], string, RegExp | null][] = [
   [['serum', 'soro'], 'serum', null],
   [['leave in'], 'leave_in', null],
   [['esfoliante'], 'esfoliante', null],
-  [['protetor'], 'protetor', null],
+  // "protetor solar": "solar" é parte do nome da categoria, NÃO linha de uso
+  // (antes "Protetor Solar" gerava qual 'solar' e conflitava com 'facial')
+  [['protetor solar', 'protetor'], 'protetor_solar', null],
   [['tonico'], 'tonico', null],
   [['sabonete'], 'sabonete', null],
   [['desodorante'], 'desodorante', null],
@@ -176,10 +178,11 @@ const CATEGORIAS: [string[], string, RegExp | null][] = [
   [['hidratante'], 'hidratante', null],
 ]
 
-// Qualificador de uso (linha de produtos), com as mesmas tolerâncias
-function qualificadorDe(s: string): string {
-  // pós-barba em qualquer grafia: "pós-barba", "pos barba", "posbarba"
-  if (/pos ?barba|posbarba/.test(s)) return 'barba'
+// Usos (linhas de produto) declarados na descrição — TODOS eles, pois um
+// produto pode ser multiuso ("Facial e Corporal", "Cabelo, Corpo e Rosto").
+// "solar" não é uso; "pós-barba" em qualquer grafia é uso 'barba'.
+function usosDe(s: string): string[] {
+  if (/pos ?barba|posbarba/.test(s)) return ['barba']
   const palavras = s.split(' ')
   const tem = (variantes: string[], excluir?: RegExp): boolean =>
     palavras.some(
@@ -188,22 +191,22 @@ function qualificadorDe(s: string): string {
         !(excluir && excluir.test(w)) &&
         variantes.some((v) => palavraParecida(w, v)),
     )
-  if (tem(['capilar', 'cabelo'])) return 'capilar'
-  if (tem(['facial', 'face', 'rosto'])) return 'facial'
-  if (tem(['corporal', 'corpo'])) return 'corporal'
-  if (tem(['intimo'])) return 'intimo'
-  if (tem(['olhos', 'olho', 'olheiras'], /^oleo/)) return 'olhos'
-  if (tem(['maos', 'mao'])) return 'maos'
-  if (tem(['pes'])) return 'pes'
-  if (tem(['solar'])) return 'solar'
-  if (tem(['bucal'])) return 'bucal'
-  if (tem(['barba'])) return 'barba'
-  if (tem(['cilios'])) return 'cilios'
-  if (tem(['ambiente'])) return 'ambiente'
-  return ''
+  const usos: string[] = []
+  if (tem(['capilar', 'cabelo'])) usos.push('capilar')
+  if (tem(['facial', 'face', 'rosto'])) usos.push('facial')
+  if (tem(['corporal', 'corpo'])) usos.push('corporal')
+  if (tem(['intimo'])) usos.push('intimo')
+  if (tem(['olhos', 'olho', 'olheiras'], /^oleo/)) usos.push('olhos')
+  if (tem(['maos', 'mao'])) usos.push('maos')
+  if (tem(['pes'])) usos.push('pes')
+  if (tem(['bucal'])) usos.push('bucal')
+  if (tem(['barba'])) usos.push('barba')
+  if (tem(['cilios'])) usos.push('cilios')
+  if (tem(['ambiente'])) usos.push('ambiente')
+  return usos
 }
 
-function categoriaDe(descricao: string): { noun: string; qual: string } | null {
+function categoriaDe(descricao: string): { noun: string; usos: string[] } | null {
   const s = normalizar(descricao)
   if (!s) return null
   const palavras = s.split(' ')
@@ -223,7 +226,7 @@ function categoriaDe(descricao: string): { noun: string; qual: string } | null {
             janelaCasa(palavras.slice(i, i + vPalavras.length).join(''), vJoin),
           )
       }
-      if (achou) return { noun: id, qual: qualificadorDe(s) }
+      if (achou) return { noun: id, usos: usosDe(s) }
     }
   }
   return null
@@ -242,6 +245,7 @@ const ROTULO_NOUN: Record<string, string> = {
   leave_in: 'leave-in',
   esfoliante: 'esfoliante',
   protetor: 'protetor',
+  protetor_solar: 'protetor solar',
   tonico: 'tônico',
   sabonete: 'sabonete',
   desodorante: 'desodorante',
@@ -276,16 +280,17 @@ const ROTULO_QUAL: Record<string, string> = {
   ambiente: 'de ambiente',
 }
 
-// Compatibilidade: mesma categoria; qualificadores conflitantes bloqueiam
-// (máscara capilar NUNCA casa com máscara facial/corporal; sérum facial nunca
-// com sérum corporal/de olhos/íntimo). Candidato sem qualificador (ex. "Shampoo
-// Hidratante") é aceito, mas o de mesmo qualificador ordena primeiro.
+// Compatibilidade: mesma categoria; usos conflitantes bloqueiam
+// (máscara capilar NUNCA casa com máscara facial; sérum facial nunca com
+// sérum de olhos). Produto MULTIUSO ("Facial e Corporal") atende qualquer
+// um dos usos declarados. Pedido sem uso declarado aceita todos os usos.
 function mesmaCategoria(pedido: string, candidato: string): boolean {
   const a = categoriaDe(pedido)
   const b = categoriaDe(candidato)
   if (!a || !b) return false
   if (a.noun !== b.noun) return false
-  if (a.qual && b.qual && a.qual !== b.qual) return false
+  if (a.usos.length > 0 && b.usos.length > 0 && !a.usos.some((u) => b.usos.includes(u)))
+    return false
   return true
 }
 
@@ -348,40 +353,41 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           .split(/[\s,;/-]+/)
           .map((w) => normalizar(w))
           .filter((w) => w.length > 2)
-        const qualsCandidatos = Array.from(
-          new Set(
-            sugestoes.map((s) => categoriaDe(s.produto.descricao)?.qual ?? '').filter(Boolean),
-          ),
-        )
-        // Regra do champion (2026-09-21): sugerir pela categoria/descrição SEMPRE que
-        // o tipo do produto for identificável — mesmo sem linha (uso) definida.
-        // Pedir correção ao vendedor SOMENTE quando a categoria não é identificável.
+        // Usos declarados por cada candidato (um produto pode ter vários)
+        const usosCandidatos = sugestoes.map((s) => categoriaDe(s.produto.descricao)?.usos ?? [])
+        // Linhas distintas presentes nas sugestões (para o alerta informativo)
+        const linhasDistintas = Array.from(new Set(usosCandidatos.flat()))
+        // Pedido declara uso? (ex.: "sérum facial" declarou; "soro" não)
+        const pedidoDeclaraUso = (catPedido?.usos.length ?? 0) > 0
         let alerta: string | null = null
         if (!catPedido) {
           alerta =
             'Não foi possível identificar a categoria do produto. Revise a descrição na Avaliação do Pedido (ex.: shampoo, condicionador, máscara capilar, perfume, soro facial).'
           sugestoes.length = 0
-        } else if (!catPedido.qual && qualsCandidatos.length > 1) {
-          const usos = qualsCandidatos.map((q) => ROTULO_QUAL[q] ?? q).join(', ')
+        } else if (!pedidoDeclaraUso && linhasDistintas.length > 1) {
+          const usos = linhasDistintas.map((q) => ROTULO_QUAL[q] ?? q).join(', ')
           const noun = ROTULO_NOUN[catPedido.noun] ?? catPedido.noun
           // Categoria identificável, linha (uso) não especificada: mostra TODAS as
           // sugestões da categoria (ordenadas por proximidade do objetivo de custo)
           // e apenas informa as linhas disponíveis — sem bloquear.
           alerta = `Existem ${noun} para mais de uma linha (${usos}). As sugestões abaixo cobrem todas as linhas — escolha a mais próxima do pedido ou especifique a linha na Avaliação do Pedido para refinar.`
-        } else if (!catPedido.qual && qualsCandidatos.length === 1) {
-          alerta = `As sugestões abaixo são para uso ${ROTULO_QUAL[qualsCandidatos[0]] ?? qualsCandidatos[0]}. Confirme se é esse o produto que o cliente pediu.`
+        } else if (!pedidoDeclaraUso && linhasDistintas.length === 1) {
+          alerta = `As sugestões abaixo são para uso ${ROTULO_QUAL[linhasDistintas[0]] ?? linhasDistintas[0]}. Confirme se é esse o produto que o cliente pediu.`
         }
 
         // Ordenação (correção do champion, 2026-09-21): PRIMEIRO a afinidade com o
         // que o vendedor descreveu (ex.: "niacinamida" sobe os séruns com niacinamida),
         // DEPOIS a proximidade do objetivo de custo DENTRO do mesmo nível de afinidade.
-        const qualPedido = categoriaDe(item.produto)?.qual ?? ''
+        // Produtos multiuso não são penalizados: o mesmoUso conta se o pedido e o
+        // candidato compartilham QUALQUER uso declarado.
+        const usosPedido = catPedido?.usos ?? []
         const afinidade = (s: Sugestao): number => {
           const desc = normalizar(s.produto.descricao)
-          const q = categoriaDe(s.produto.descricao)?.qual ?? ''
-          const mesmoQual = q && q === qualPedido ? 1 : 0
+          const usosCand = categoriaDe(s.produto.descricao)?.usos ?? []
+          const mesmoUso =
+            usosPedido.length > 0 && usosCand.some((u) => usosPedido.includes(u)) ? 1 : 0
           const hits = palavrasPedido.filter((w) => desc.includes(w)).length
-          return hits * 10 + mesmoQual
+          return hits * 10 + mesmoUso
         }
         const porCusto = (a: Sugestao, b: Sugestao): number => {
           if (!isNaN(objetivo) && objetivo > 0) {
