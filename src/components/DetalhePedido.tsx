@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
+import { ClientResponseError } from 'pocketbase'
 import { podeTrocarResponsavel } from '@/lib/papeis'
 
 interface ItemProduto {
@@ -88,6 +89,11 @@ function validarCelular(celular: string): boolean {
   if (!celular.trim() || celular === '+55 ') return false
   const digits = celular.replace(/\D/g, '')
   return digits.length === 12 || digits.length === 13
+}
+
+// T-F1-008: detecta sessão expirada (401) nas ações de governança
+function ehSessaoExpirada(err: unknown): boolean {
+  return err instanceof ClientResponseError && err.status === 401
 }
 
 interface DetalhePedidoProps {
@@ -329,10 +335,14 @@ export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) 
                           title: 'Responsável atualizado',
                           description: 'A troca foi registrada na auditoria.',
                         })
-                      } catch {
+                      } catch (err) {
+                        const msg =
+                          err instanceof ClientResponseError && err.response?.message
+                            ? err.response.message
+                            : 'Somente o gestor pode trocar o responsável do pedido.'
                         toast({
-                          title: 'Erro ao trocar responsável',
-                          description: 'Somente o gestor pode trocar o responsável do pedido.',
+                          title: ehSessaoExpirada(err) ? 'Sessão expirada' : 'Ação negada',
+                          description: msg,
                           variant: 'destructive',
                         })
                       }
@@ -363,8 +373,16 @@ export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) 
                           title: 'Pedido compartilhado',
                           description: 'O vendedor agora vê este pedido.',
                         })
-                      } catch {
-                        toast({ title: 'Erro ao compartilhar', variant: 'destructive' })
+                      } catch (err) {
+                        const msg =
+                          err instanceof ClientResponseError && err.response?.message
+                            ? err.response.message
+                            : 'Somente o gestor pode compartilhar o pedido.'
+                        toast({
+                          title: ehSessaoExpirada(err) ? 'Sessão expirada' : 'Ação negada',
+                          description: msg,
+                          variant: 'destructive',
+                        })
                       }
                     }}
                   >

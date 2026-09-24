@@ -21,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
+import { ClientResponseError } from 'pocketbase'
 import TabelaProdutos, { ItemProduto, novaLinha } from './TabelaProdutos'
 import Cotacao from './Cotacao'
 import {
@@ -30,6 +31,11 @@ import {
   StatusTentativa,
   TentativaRecuperacao,
 } from '@/lib/pedidoRecovery'
+
+// T-F1-008: detecta sessão expirada (401) em falhas de gravação
+function ehSessaoExpirada(err: unknown): boolean {
+  return err instanceof ClientResponseError && err.status === 401
+}
 
 // ---------- Util: cálculo de tempo restante ----------
 // Calcula o tempo que falta até a data de conclusão, em meses (inteiros e meios)
@@ -378,6 +384,16 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     try {
       const reg = await pb.collection('pedidos').getOne(id)
       const p = reg as unknown as Pedido
+      // T-F1-008: guarda de duplicidade de versão — nunca criar nova versão a partir
+      // de um pedido já substituído (evita duas versões vigentes na mesma linhagem).
+      if (p.substituido_por) {
+        toast({
+          title: 'Este pedido já foi substituído',
+          description: `Ele foi alterado e virou o pedido ${p.substituido_por}. Edite a versão vigente para não criar duas versões do mesmo pedido.`,
+          variant: 'destructive',
+        })
+        return
+      }
       setPedido({
         ...novoPedidoVazio(''),
         ...p,
@@ -571,14 +587,22 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       setProximaAcaoTentativa('Retomar ou complementar o pedido salvo')
       limparTentativa(vendedorId)
       toast({ title: 'Rascunho salvo', description: `Pedido ${pedido.pedido_id} salvo` })
-    } catch {
+    } catch (err) {
       registrarTentativa('falha_gravacao', 'Tentar salvar o rascunho novamente', true)
-      toast({
-        title: 'Erro ao salvar',
-        description:
-          'A tentativa foi preservada. Clique novamente em Salvar Rascunho para tentar de novo.',
-        variant: 'destructive',
-      })
+      if (ehSessaoExpirada(err)) {
+        toast({
+          title: 'Sessão expirada',
+          description: 'Entre novamente para continuar. Seu rascunho permanece preservado.',
+          variant: 'destructive',
+        })
+      } else {
+        toast({
+          title: 'Erro ao salvar',
+          description:
+            'A tentativa foi preservada. Clique novamente em Salvar Rascunho para tentar de novo.',
+          variant: 'destructive',
+        })
+      }
     } finally {
       setSalvando(false)
     }
@@ -660,14 +684,27 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       }
 
       // Marca o pedido original como substituído quando a nova versão é gravada.
+      // T-F1-008: se a marcação falhar, tenta uma vez mais; se falhar de novo, avisa
+      // VISIVELMENTE para reconciliação — nunca deixa duas versões vigentes em silêncio.
       if (versaoDe && !versaoDe.substituido_por) {
-        try {
-          await pb.collection('pedidos').update(versaoDe.id!, {
-            estado: 'rascunho',
-            substituido_por: pedido.pedido_id,
+        let marcado = false
+        for (let tentativaMark = 0; tentativaMark < 2 && !marcado; tentativaMark++) {
+          try {
+            await pb.collection('pedidos').update(versaoDe.id!, {
+              estado: 'rascunho',
+              substituido_por: pedido.pedido_id,
+            })
+            marcado = true
+          } catch (_) {
+            // nova tentativa abaixo; se as duas falharem, aviso visível
+          }
+        }
+        if (!marcado) {
+          toast({
+            title: 'Atenção: reconciliação necessária',
+            description: `O pedido ${versaoDe.pedido_id} não pôde ser marcado como substituído. Avise o gestor — o novo pedido ${pedido.pedido_id} foi gravado corretamente.`,
+            variant: 'destructive',
           })
-        } catch (_) {
-          // Marcação é secundária; o novo pedido já foi criado e a linhagem fica no novo registro.
         }
       }
 
@@ -682,17 +719,26 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           : `Pedido ${pedido.pedido_id} — ${estadoLabels[estadoFinal]}`,
       })
       onSalvar?.(atualizado)
-    } catch {
+    } catch (err) {
       registrarTentativa(
         'falha_gravacao',
         'Tentar enviar novamente; o mesmo pedido_id será reutilizado',
         true,
       )
-      toast({
-        title: 'Erro ao enviar',
-        description: 'A tentativa foi preservada. Tente enviar novamente sem criar outro pedido.',
-        variant: 'destructive',
-      })
+      if (ehSessaoExpirada(err)) {
+        toast({
+          title: 'Sessão expirada',
+          description:
+            'Entre novamente para enviar. A tentativa foi preservada com o mesmo número de pedido.',
+          variant: 'destructive',
+        })
+      } else {
+        toast({
+          title: 'Erro ao enviar',
+          description: 'A tentativa foi preservada. Tente enviar novamente sem criar outro pedido.',
+          variant: 'destructive',
+        })
+      }
     } finally {
       setSalvando(false)
     }
