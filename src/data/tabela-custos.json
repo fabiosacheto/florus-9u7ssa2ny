@@ -1,5 +1,4 @@
 {
-  "fonte": "Tabela_de_Precos_de_Produtos_jan-2025",
   "produtos": [
     {
       "id": "10212",
@@ -410,6 +409,14 @@
       "mao_obra_mais_300ml": 6.5
     },
     {
+      "id": "8312",
+      "descricao": "Sérum Facial Niacinamida e Epidermosil (Ácido Hialurônico com Silício Orgânico)",
+      "valor_kg": 682.0,
+      "anvisa": 1200.0,
+      "mao_obra_ate_300ml": 4.0,
+      "mao_obra_mais_300ml": 6.5
+    },
+    {
       "id": "12878",
       "descricao": "Creme Clareador Íntimo Premium de Alta Performance - Vegano",
       "valor_kg": 394.0,
@@ -442,12 +449,12 @@
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "",
+      "id": "1105",
       "descricao": "Shampoo antirresíduos - premium",
       "valor_kg": 32.4,
-      "anvisa": 0,
-      "mao_obra_ate_300ml": 0,
-      "mao_obra_mais_300ml": 0
+      "anvisa": 450.0,
+      "mao_obra_ate_300ml": 4.0,
+      "mao_obra_mais_300ml": 6.5
     },
     {
       "id": "12069",
@@ -755,7 +762,7 @@
     },
     {
       "id": "12159",
-      "descricao": "Protetor Solar Facial e Corpora l FPS 60 - Toque Aveludaddo Ultra Premium",
+      "descricao": "Protetor Solar Facial e Corporal FPS 60 - Toque Aveludado Ultra Premium",
       "valor_kg": 422.0,
       "anvisa": 1800.0,
       "mao_obra_ate_300ml": 4.0,
@@ -763,7 +770,7 @@
     },
     {
       "id": "7791",
-      "descricao": "Enxaguatório e Antisséptico Bucal para Ma u Há lito Alta Performace - Vegano Premium",
+      "descricao": "Enxaguatório e Antisséptico Bucal para Mau Hálito Alta Performace - Vegano Premium",
       "valor_kg": 52.03,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
@@ -779,7 +786,7 @@
     },
     {
       "id": "12023",
-      "descricao": "Ge l Dent al Vegano",
+      "descricao": "Gel Dental Vegano",
       "valor_kg": 68.3,
       "anvisa": 750.0,
       "mao_obra_ate_300ml": 4.0,
@@ -787,7 +794,7 @@
     },
     {
       "id": "11413",
-      "descricao": "Ge l Dent al para Ma u Há lito",
+      "descricao": "Gel Dental para Mau Hálito",
       "valor_kg": 59.9,
       "anvisa": 750.0,
       "mao_obra_ate_300ml": 4.0,
@@ -795,7 +802,7 @@
     },
     {
       "id": "10895",
-      "descricao": "Óleo Vegeta l Multifunciona l Premium - Cabe lo, Corpo e Rosto",
+      "descricao": "Óleo Vegetal Multifuncional Premium - Cabelo, Corpo e Rosto",
       "valor_kg": 183.3,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
