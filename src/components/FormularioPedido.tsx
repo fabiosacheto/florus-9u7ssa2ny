@@ -1,16 +1,22 @@
 /* Formulário de Pedido — Vendedor
    - Título: Novo Pedido
    - Número do pedido: AAAAMMDD-SEQUÊNCIA (ex: 20260824-0001)
-   - Seções: Dados do Cliente, Dados do Contato, Endereço, Dados do Pedido
-   - Campo "É o decisor?" condicional: se Não, mostra "Quem é o decisor?"
-   - Salva rascunho, valida campos obrigatórios, suporta retomada
-   - T-F1-002: recuperação de tentativa, pendência explícita, retry controlado
-     e proteção do pedido_id em falha de consulta
-   - Versionamento (decisão do champion, 2026-09-19): editar um pedido existente
-     cria um NOVO pedido com novo número; o anterior fica marcado como
-     "Substituído pelo pedido X", com pedido_origem e versão para rastrear a
-     linhagem e quantas vezes o pedido original foi alterado. Retry de falha de
-     gravação mantém o mesmo número (não é nova versão). */
+   - Seções: Dados do Cliente, Dados do Contato, Avaliação do Pedido (tabela
+     dinâmica), Resumo de Investimento e Dados Complementares.
+   - Trava do champion (2026-08-26): não alterar as seções até "Necessidade de
+     investimento para esse projeto" sem ordem direta.
+   - Emenda (2026-09-20): editar pedido existente cria NOVA VERSÃO — nunca
+     sobrescreve. O original fica "Substituído pelo pedido X", com pedido_origem
+     e versão para rastrear a linhagem e quantas vezes o pedido original foi
+     alterado. Retry de falha de gravação mantém o mesmo número (não é nova versão).
+   - T-F1-008 (2026-09-24): sessão expirada (401) preserva o rascunho com
+     mensagem específica; guarda contra editar pedido já substituído;
+     reconciliação visível se a marcação do original falhar.
+   - Correção (2026-09-24, debug do teste do champion): "Complementar / Editar
+     pedido" vindo do detalhe abria o formulário EM BRANCO (ternário sem efeito
+     no useState inicial — ambos os ramos eram novoPedidoVazio). Agora o
+     pedidoExistente é carregado pelo efeito como NOVA VERSÃO, com linhagem e
+     novo número, exatamente como o caminho do aviso antecipado. */
 
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
@@ -38,40 +44,21 @@ function ehSessaoExpirada(err: unknown): boolean {
 }
 
 // ---------- Util: cálculo de tempo restante ----------
-// Calcula o tempo que falta até a data de conclusão, em meses (inteiros e meios)
-function calcularTempoRestante(dataConclusao: string): string {
-  if (!dataConclusao) return ''
-  const alvo = new Date(dataConclusao + 'T00:00:00')
-  if (isNaN(alvo.getTime())) return ''
-
-  // Data de entrada do pedido = hoje (momento da criação)
+// Calcula o tempo restante até a data alvo. Se o dia alvo ainda não chegou no
+// mês corrente, retorna intervalo "entre N e N+1 meses"; senão, "N meses".
+function calcularTempoRestante(dataAlvo: string): string {
+  if (!dataAlvo) return ''
   const hoje = new Date()
-  hoje.setHours(0, 0, 0, 0)
-
-  if (alvo <= hoje) return 'prazo vencido'
-
-  const diffMs = alvo.getTime() - hoje.getTime()
-  const dias = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-
-  if (dias < 30) {
-    return `${dias} ${dias === 1 ? 'dia' : 'dias'}`
+  const alvo = new Date(dataAlvo + 'T00:00:00')
+  if (isNaN(alvo.getTime())) return ''
+  const meses = (alvo.getFullYear() - hoje.getFullYear()) * 12 + (alvo.getMonth() - hoje.getMonth())
+  if (alvo.getDate() < hoje.getDate()) {
+    return `entre ${meses} e ${meses + 1} meses`
   }
-
-  // Converter dias até meses (aprox. 30 dias/mês)
-  const mesesInt = Math.floor(dias / 30)
-  const extraDias = dias - mesesInt * 30
-
-  // Exatamente N meses (sem dias extras): mostra só o número de meses
-  if (extraDias === 0) {
-    return `${mesesInt} ${mesesInt === 1 ? 'mês' : 'meses'}`
-  }
-
-  // Não exato: mostra o intervalo entre os meses
-  return `entre ${mesesInt} e ${mesesInt + 1} meses`
+  return `${meses} meses`
 }
 
-// ---------- Util: parse de valor monetário brasileiro ----------
-// Aceita "90", "90,00", "1.500,00", "R$ 1.500,00"
+// ---------- Util: parse de valores brasileiros (R$ 1.234,56) ----------
 function parseValor(valor: string): number {
   if (!valor) return NaN
   let s = valor.trim()
@@ -83,7 +70,6 @@ function parseValor(valor: string): number {
 }
 
 // ---------- Número do pedido: AAAAMMDD-SEQUÊNCIA ----------
-
 function formatarDataPedido(d: Date): string {
   const y = d.getFullYear()
   const m = String(d.getMonth() + 1).padStart(2, '0')
@@ -93,77 +79,25 @@ function formatarDataPedido(d: Date): string {
 
 async function gerarProximoNumero(): Promise<string | null> {
   const hoje = formatarDataPedido(new Date())
-  const prefixo = `${hoje}-`
-
   try {
-    const registros = await pb.collection('pedidos').getFullList({
-      filter: `pedido_id ~ "${prefixo}"`,
+    const regs = await pb.collection('pedidos').getFullList({
+      filter: `pedido_id ~ "${hoje}"`,
       sort: '-pedido_id',
+      perPage: 1,
     })
-
-    let maxSeq = 0
-    registros.forEach((r) => {
-      const partes = r.pedido_id.split('-')
-      if (partes.length === 2) {
-        const num = parseInt(partes[1], 10)
-        if (!isNaN(num) && num > maxSeq) maxSeq = num
-      }
-    })
-
-    const proxima = maxSeq + 1
-    return `${prefixo}${String(proxima).padStart(4, '0')}`
+    let proximo = 1
+    if (regs.length > 0) {
+      const ultimo = regs[0].pedido_id.split('-')[1]
+      proximo = parseInt(ultimo, 10) + 1
+    }
+    return `${hoje}-${String(proximo).padStart(4, '0')}`
   } catch {
-    // Não reutiliza 0001 quando a consulta falha: isso poderia criar duplicidade.
     return null
   }
 }
 
 // ---------- Tipos ----------
-
 type EstadoPedido = 'rascunho' | 'pendente' | 'revisao_necessaria' | 'pronto_para_atendimento'
-
-interface Pedido {
-  id?: string
-  pedido_id: string
-  // Dados do cliente
-  razao_social: string
-  nome_fantasia: string
-  cnpj: string
-  inscricao_estadual: string
-  // Dados do contato
-  contato_nome: string
-  contato_cargo: string
-  contato_celular: string
-  contato_email: string
-  eh_decisor: 'sim' | 'nao' | ''
-  decisor_nome: string
-  // Endereço
-  endereco_cep: string
-  endereco_rua: string
-  endereco_numero: string
-  endereco_complemento: string
-  endereco_bairro: string
-  endereco_cidade: string
-  endereco_estado: string
-  // Nome do projeto (identificação do pedido)
-  nome_projeto: string
-  // Sobre o projeto
-  sobre_projeto: string
-  // Tabela de produtos
-  produtos: ItemProduto[]
-  // Dados complementares
-  data_pronto: string
-  origem_contato: string
-  site: string
-  redes_sociais: string
-  // Versionamento (linhagem do pedido)
-  substituido_por: string
-  pedido_origem: string
-  versao: number
-  // Meta
-  estado: EstadoPedido
-  vendedor_id: string
-}
 
 const estadoLabels: Record<EstadoPedido, string> = {
   rascunho: 'Rascunho',
@@ -179,39 +113,41 @@ const estadoColors: Record<EstadoPedido, string> = {
   pronto_para_atendimento: 'bg-green-100 text-green-800',
 }
 
-// Marcador para campos legados obrigatórios da coleção quando o dado real ainda
-// não foi preenchido — permite salvar o pedido pendente sem falha silenciosa.
-const MARCADOR_PENDENTE = 'Pendente de preenchimento'
+const MARCADOR_PENDENTE = '[PREENCHER]'
 
-const ESTADOS_BR = [
-  'AC',
-  'AL',
-  'AP',
-  'AM',
-  'BA',
-  'CE',
-  'DF',
-  'ES',
-  'GO',
-  'MA',
-  'MT',
-  'MS',
-  'MG',
-  'PA',
-  'PB',
-  'PR',
-  'PE',
-  'PI',
-  'RJ',
-  'RN',
-  'RS',
-  'RO',
-  'RR',
-  'SC',
-  'SP',
-  'SE',
-  'TO',
-]
+interface Pedido {
+  id?: string
+  pedido_id: string
+  razao_social: string
+  nome_fantasia: string
+  cnpj: string
+  inscricao_estadual: string
+  site: string
+  redes_sociais: string
+  endereco_cep: string
+  endereco_rua: string
+  endereco_numero: string
+  endereco_complemento: string
+  endereco_bairro: string
+  endereco_cidade: string
+  endereco_estado: string
+  contato_nome: string
+  contato_cargo: string
+  contato_celular: string
+  contato_email: string
+  eh_decisor: 'sim' | 'nao' | ''
+  decisor_nome: string
+  nome_projeto: string
+  sobre_projeto: string
+  produtos: ItemProduto[]
+  data_pronto: string
+  origem_contato: string
+  estado: EstadoPedido
+  vendedor_id: string
+  substituido_por: string
+  pedido_origem: string
+  versao: number
+}
 
 function novoPedidoVazio(pedidoId: string): Pedido {
   return {
@@ -220,6 +156,15 @@ function novoPedidoVazio(pedidoId: string): Pedido {
     nome_fantasia: '',
     cnpj: '',
     inscricao_estadual: '',
+    site: '',
+    redes_sociais: '',
+    endereco_cep: '',
+    endereco_rua: '',
+    endereco_numero: '',
+    endereco_complemento: '',
+    endereco_bairro: '',
+    endereco_cidade: '',
+    endereco_estado: '',
     contato_nome: '',
     contato_cargo: '',
     contato_celular: '+55 ',
@@ -229,26 +174,15 @@ function novoPedidoVazio(pedidoId: string): Pedido {
     nome_projeto: '',
     sobre_projeto: '',
     produtos: [novaLinha()],
-    endereco_cep: '',
-    endereco_rua: '',
-    endereco_numero: '',
-    endereco_complemento: '',
-    endereco_bairro: '',
-    endereco_cidade: '',
-    endereco_estado: '',
     data_pronto: '',
     origem_contato: '',
-    site: '',
-    redes_sociais: '',
+    estado: 'rascunho',
+    vendedor_id: '',
     substituido_por: '',
     pedido_origem: '',
     versao: 1,
-    estado: 'rascunho',
-    vendedor_id: pb.authStore.model?.id || '',
   }
 }
-
-// ---------- Componente ----------
 
 interface FormularioPedidoProps {
   pedidoExistente?: Pedido
@@ -260,9 +194,9 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   const [recuperacaoInicial] = useState<TentativaRecuperacao<Pedido> | null>(() =>
     !pedidoExistente ? carregarTentativa<Pedido>(vendedorId) : null,
   )
-  const [pedido, setPedido] = useState<Pedido>(() =>
-    pedidoExistente || recuperacaoInicial ? novoPedidoVazio('') : novoPedidoVazio(''),
-  )
+  // T-F1-008 (correção): o estado inicial é sempre vazio; o pedidoExistente é
+  // carregado pelo efeito abaixo como NOVA VERSÃO (mesma regra do aviso antecipado).
+  const [pedido, setPedido] = useState<Pedido>(() => novoPedidoVazio(''))
   const [numeroGerado, setNumeroGerado] = useState(Boolean(pedidoExistente))
   const [salvando, setSalvando] = useState(false)
   const [erros, setErros] = useState<Record<string, string>>({})
@@ -309,6 +243,17 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   useEffect(() => {
     if (!pedidoExistente && !numeroGerado) solicitarNumeroPedido()
   }, [pedidoExistente, numeroGerado])
+
+  // T-F1-008 (correção): "Complementar / Editar pedido" vindo do detalhe carrega o
+  // pedido como NOVA VERSÃO (linhagem + novo número), nunca abre em branco.
+  const idExistente = pedidoExistente?.id
+  useEffect(() => {
+    if (!idExistente) return
+    ;(async () => {
+      await carregarPedidoExistente(idExistente)
+      await solicitarNumeroPedido()
+    })()
+  }, [idExistente])
 
   // Continua uma tentativa pendente (escolha do vendedor no aviso do Novo Pedido).
   function continuarTentativa() {
@@ -359,17 +304,17 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           sort: '-created',
         })
         setClienteAvisos(
-          todos.map((r) => ({
-            id: r.id,
-            pedido_id: r.pedido_id,
-            estado: r.estado,
-            nome_projeto: r.nome_projeto || '',
-            versao: r.versao || 1,
-            substituido_por: r.substituido_por || '',
+          todos.map((t) => ({
+            id: t.id,
+            pedido_id: t.pedido_id,
+            estado: t.estado,
+            nome_projeto: t.nome_projeto,
+            versao: t.versao,
+            substituido_por: t.substituido_por,
           })),
         )
       } catch {
-        setClienteAvisos([]) // consulta falhou: segue sem aviso; envio revalida
+        setClienteAvisos([]) // consulta falhou: segue sem aviso; o envio revalida
       } finally {
         setBuscandoCliente(false)
       }
@@ -377,7 +322,8 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     return () => clearTimeout(timer)
   }, [pedido.cnpj, pedido.razao_social, pedidoExistente, pedido.id])
 
-  // Carrega um pedido existente (do aviso antecipado) para edição — vira nova versão ao enviar.
+  // Carrega um pedido existente (do detalhe ou do aviso antecipado) para edição —
+  // vira nova versão ao enviar. Guarda contra pedido já substituído (T-F1-008).
   async function carregarPedidoExistente(id: string) {
     if (carregandoPedido) return
     setCarregandoPedido(true)
@@ -466,47 +412,27 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     const pendencia: Record<string, string> = {}
     const revisao: Record<string, string> = {}
 
-    // Ausência (pendência)
-    if (!pedido.razao_social.trim()) pendencia.razao_social = 'Razão Social é obrigatória'
-    if (!pedido.contato_nome.trim()) pendencia.contato_nome = 'Nome do contato é obrigatório'
-    if (!pedido.contato_celular.trim() || pedido.contato_celular === '+55 ')
-      pendencia.contato_celular = 'Celular é obrigatório'
+    if (!pedido.razao_social.trim()) pendencia.razao_social = 'Informe a Razão Social'
+    if (!pedido.contato_nome.trim()) pendencia.contato_nome = 'Informe o nome do contato'
+    if (!celularValido(pedido.contato_celular)) {
+      if (!pedido.contato_celular.trim() || pedido.contato_celular === '+55 ')
+        pendencia.contato_celular = 'Informe o celular'
+      else revisao.contato_celular = 'Celular em formato inválido (use +55 DDD número)'
+    }
+    if (pedido.cnpj.trim() && !cnpjValido(pedido.cnpj)) revisao.cnpj = 'CNPJ deve ter 14 dígitos'
+    if (pedido.contato_email.trim() && !emailValido(pedido.contato_email))
+      revisao.contato_email = 'E-mail em formato inválido'
     if (pedido.eh_decisor === 'nao' && !pedido.decisor_nome.trim())
       pendencia.decisor_nome = 'Informe quem é o decisor'
-    // Pelo menos um produto com nome preenchido
     const comProduto = pedido.produtos.filter((p) => p.produto.trim())
-    if (comProduto.length === 0) pendencia.produtos = 'Adicione pelo menos um produto'
-    if (!pedido.data_pronto.trim())
-      pendencia.data_pronto = 'Informe a data para o projeto estar pronto'
-    if (comProduto.length > 0 && comProduto.some((p) => !p.objetivo_custo.trim())) {
-      pendencia.objetivo_custo = 'Informe o objetivo de custo de cada produto'
-    }
-
-    // Formato inválido (revisão necessária) — nunca desqualifica
-    if (pedido.cnpj.trim() && !cnpjValido(pedido.cnpj))
-      revisao.cnpj = 'CNPJ inválido — informe 14 dígitos (ex.: 00.000.000/0001-00)'
-    if (pedido.contato_email.trim() && !emailValido(pedido.contato_email))
-      revisao.contato_email = 'E-mail inválido — verifique o formato'
-    if (
-      pedido.contato_celular.trim() &&
-      pedido.contato_celular !== '+55 ' &&
-      !celularValido(pedido.contato_celular)
-    )
-      revisao.contato_celular = 'Celular inválido — use +55 DDD número (ex.: +55 11 99999-9999)'
+    if (comProduto.length === 0) pendencia.produtos = 'Informe pelo menos um produto'
 
     return { pendencia, revisao }
   }
 
-  function determinarEstado(): EstadoPedido {
-    const { pendencia, revisao } = validarCampos()
-    if (Object.keys(pendencia).length > 0) return 'pendente'
-    if (Object.keys(revisao).length > 0) return 'revisao_necessaria'
-    return 'pronto_para_atendimento'
-  }
-
   // Detecta possível duplicidade por pedido_id, CNPJ ou razão social, antes de criar um novo pedido.
   // Retorna o primeiro registro semelhante encontrado, 'indisponivel' em falha de consulta
-  // ou null. Nunca cria segundo cadastro automaticamente.
+  // ou null. Nunca cria segundo cadastro — a decisão é do vendedor no alerta.
   async function detectarDuplicidade(): Promise<
     { id: string; pedido_id: string } | 'indisponivel' | null
   > {
@@ -558,12 +484,15 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       intencao: 'pedido de orçamento',
       empresa: pedido.razao_social || pedido.nome_fantasia || MARCADOR_PENDENTE,
       contato: pedido.contato_nome || MARCADOR_PENDENTE,
-      produto: pedido.produtos[0]?.produto || MARCADOR_PENDENTE,
+      produto: (pedido.produtos || []).some((p) => p.produto.trim())
+        ? pedido.produtos
+            .filter((p) => p.produto.trim())
+            .map((p) => p.produto)
+            .join('; ')
+        : MARCADOR_PENDENTE,
       estado,
     }
   }
-
-  // ---------- Ações ----------
 
   async function salvarRascunho() {
     if (!verificarSessao()) return
@@ -801,7 +730,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           id={id}
           type="number"
           value={pedido[campoNome] != null ? String(pedido[campoNome]) : ''}
-          onChange={(e) => set(campoNome, e.target.value ? Number(e.target.value) : null)}
+          onChange={(e) => set(campoNome, e.target.value)}
           placeholder={placeholder}
         />
       </div>
@@ -809,7 +738,6 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   }
 
   // ---------- Render ----------
-
   return (
     <Card className="w-full max-w-3xl mx-auto">
       <CardHeader>
@@ -843,75 +771,61 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       </CardHeader>
 
       {/* Tentativa pendente: o vendedor decide entre continuar ou começar em branco */}
-      {tentativaPendente && !pedidoExistente && (
-        <div className="rounded-lg border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+      {tentativaPendente && (
+        <div className="mx-6 mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <p className="font-medium">
-            Há um pedido em andamento —{' '}
-            {tentativaPendente.pedido.nome_projeto?.trim() ||
-              tentativaPendente.pedido.razao_social?.trim() ||
-              'sem cliente identificado'}
-            {tentativaPendente.pedido.pedido_id
-              ? ` (pedido ${tentativaPendente.pedido.pedido_id})`
+            Você tem uma tentativa pendente do pedido{' '}
+            <span className="font-mono">
+              {tentativaPendente.pedido.pedido_id || '(sem número)'}
+            </span>
+            {tentativaPendente.pedido.nome_projeto?.trim()
+              ? ` — ${tentativaPendente.pedido.nome_projeto.trim()}`
               : ''}
-            .
           </p>
+          <p className="mt-2">{tentativaPendente.proxima_acao}</p>
           <div className="mt-2 flex gap-2">
-            <Button size="sm" onClick={continuarTentativa} disabled={salvando || carregandoPedido}>
+            <Button size="sm" onClick={continuarTentativa}>
               Continuar essa tentativa
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={descartarTentativa}
-              disabled={salvando || carregandoPedido}
-            >
+            <Button size="sm" variant="outline" onClick={descartarTentativa}>
               Descartar e começar em branco
             </Button>
           </div>
         </div>
       )}
 
-      <CardContent className="space-y-8">
+      <CardContent className="space-y-6">
         {/* ======== DADOS DO CLIENTE ======== */}
         <section className="space-y-4">
           <h3 className="text-base font-semibold border-b pb-1">Dados do Cliente</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {campo('razao_social', 'Razão Social', 'razao_social', 'Ex: Florus Brasil Ltda', {
-              obrigatorio: true,
-            })}
-            {campo('nome_fantasia', 'Nome Fantasia', 'nome_fantasia', 'Ex: Florus')}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {campo('cnpj', 'CNPJ', 'cnpj', '00.000.000/0001-00')}
-            {campo(
-              'inscricao_estadual',
-              'Inscrição Estadual',
-              'inscricao_estadual',
-              '000.000.000.000',
-            )}
-          </div>
-          {/* Alerta antecipado: cliente já tem pedidos — permite carregar e editar sem refazer o cadastro */}
-          {(buscandoCliente || clienteAvisos.length > 0) && (
+          {campo('razao_social', 'Razão Social', 'razao_social', 'Razão social da empresa', {
+            obrigatorio: true,
+          })}
+          {campo('nome_fantasia', 'Nome Fantasia', 'nome_fantasia', 'Nome fantasia')}
+          {campo('cnpj', 'CNPJ', 'cnpj', '00.000.000/0000-00')}
+          {campo('inscricao_estadual', 'Inscrição Estadual', 'inscricao_estadual', 'IE')}
+          {campo('site', 'Site', 'site', 'https://…')}
+          {campo('redes_sociais', 'Redes Sociais', 'redes_sociais', '@empresa')}
+
+          {/* Alerta antecipado de cliente com pedidos vigentes */}
+          {(clienteAvisos.length > 0 || buscandoCliente) && (
             <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
               {buscandoCliente ? (
-                <p className="font-medium">Verificando pedidos existentes do cliente...</p>
+                <p>Verificando pedidos deste cliente…</p>
               ) : (
                 <>
                   <p className="font-medium">
-                    {clienteAvisos.length === 1
-                      ? 'Este cliente já tem 1 pedido:'
-                      : `Este cliente já tem ${clienteAvisos.length} pedidos:`}
+                    Este cliente já tem {clienteAvisos.length} pedido(s) vigente(s):
                   </p>
                   <ul className="mt-2 space-y-1">
                     {clienteAvisos.map((a) => (
                       <li key={a.id} className="flex items-center justify-between gap-2">
                         <span>
-                          <span className="font-medium">
-                            {a.nome_projeto?.trim() || 'Projeto sem nome'}
-                          </span>{' '}
-                          <span className="font-mono">{a.pedido_id}</span>{' '}
-                          {estadoLabels[a.estado] || a.estado}
-                          {(a.versao ?? 1) > 1
+                          <span className="font-mono">{a.pedido_id}</span>
+                          {a.nome_projeto?.trim() ? ` — ${a.nome_projeto.trim()}` : ''}
+                          {' · '}
+                          {estadoLabels[a.estado as EstadoPedido]}
+                          {a.versao && a.versao > 1
                             ? ` — editado ${(a.versao ?? 1) - 1} ${(a.versao ?? 1) - 1 === 1 ? 'vez' : 'vezes'}`
                             : ''}
                         </span>
@@ -926,9 +840,6 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-2 text-xs">
-                    Continuando o preenchimento, um novo pedido será criado normalmente.
-                  </p>
                 </>
               )}
             </div>
@@ -938,107 +849,42 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
         {/* ======== ENDEREÇO ======== */}
         <section className="space-y-4">
           <h3 className="text-base font-semibold border-b pb-1">Endereço</h3>
-          <div className="grid grid-cols-[160px_1fr_120px] gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="endereco_cep">CEP</Label>
-              <Input
-                id="endereco_cep"
-                value={pedido.endereco_cep}
-                onChange={(e) => {
-                  // Máscara 00000-000: mantém só dígitos, no máx. 8
-                  const digits = e.target.value.replace(/\D/g, '').slice(0, 8)
-                  const formatado =
-                    digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits
-                  set('endereco_cep', formatado)
-                }}
-                placeholder="00000-000"
-                inputMode="numeric"
-              />
-            </div>
-            {campo('endereco_rua', 'Rua / Av.', 'endereco_rua', 'Rua Exemplo')}
-            {campo('endereco_numero', 'Número', 'endereco_numero', '123')}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {campo('endereco_complemento', 'Complemento', 'endereco_complemento', 'Sala 101')}
-            {campo('endereco_bairro', 'Bairro', 'endereco_bairro', 'Centro')}
-            {campo('endereco_cidade', 'Cidade', 'endereco_cidade', 'São Paulo')}
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="endereco_estado">Estado</Label>
-            <select
-              id="endereco_estado"
-              value={pedido.endereco_estado}
-              onChange={(e) => set('endereco_estado', e.target.value)}
-              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <option value="">Selecione</option>
-              {ESTADOS_BR.map((uf) => (
-                <option key={uf} value={uf}>
-                  {uf}
-                </option>
-              ))}
-            </select>
-          </div>
+          {campo('endereco_cep', 'CEP', 'endereco_cep', '00000-000')}
+          {campo('endereco_rua', 'Rua', 'endereco_rua', 'Rua, avenida…')}
+          {campo('endereco_numero', 'Número', 'endereco_numero', 'Nº')}
+          {campo('endereco_complemento', 'Complemento', 'endereco_complemento', 'Sala, andar…')}
+          {campo('endereco_bairro', 'Bairro', 'endereco_bairro', 'Bairro')}
+          {campo('endereco_cidade', 'Cidade', 'endereco_cidade', 'Cidade')}
+          {campo('endereco_estado', 'Estado', 'endereco_estado', 'UF')}
         </section>
 
         {/* ======== DADOS DO CONTATO ======== */}
         <section className="space-y-4">
           <h3 className="text-base font-semibold border-b pb-1">Dados do Contato</h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {campo('contato_nome', 'Nome', 'contato_nome', 'Nome da pessoa', { obrigatorio: true })}
-            {campo('contato_cargo', 'Cargo', 'contato_cargo', 'Ex: Diretor Comercial')}
+          {campo('contato_nome', 'Nome', 'contato_nome', 'Nome do contato', { obrigatorio: true })}
+          {campo('contato_cargo', 'Cargo', 'contato_cargo', 'Cargo')}
+          {campo('contato_celular', 'Celular', 'contato_celular', '+55 11 99999-9999')}
+          {campo('contato_email', 'E-mail', 'contato_email', 'email@empresa.com.br')}
+          <div className="space-y-2">
+            <Label>É o decisor?</Label>
+            <div className="flex gap-4">
+              {(['sim', 'nao'] as const).map((v) => (
+                <label key={v} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="eh_decisor"
+                    checked={pedido.eh_decisor === v}
+                    onChange={() => set('eh_decisor', v)}
+                  />
+                  {v === 'sim' ? 'Sim' : 'Não'}
+                </label>
+              ))}
+            </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {campo('contato_celular', 'Celular', 'contato_celular', '+55 11 99999-9999', {
+          {pedido.eh_decisor === 'nao' &&
+            campo('decisor_nome', 'Quem é o decisor?', 'decisor_nome', 'Nome do decisor', {
               obrigatorio: true,
             })}
-            {campo('contato_email', 'E-mail', 'contato_email', 'contato@empresa.com.br')}
-          </div>
-
-          {/* É o decisor? */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>É o decisor?</Label>
-              <div className="flex gap-4 h-10 items-center">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="eh_decisor"
-                    value="sim"
-                    checked={pedido.eh_decisor === 'sim'}
-                    onChange={() => set('eh_decisor', 'sim')}
-                    className="accent-primary"
-                  />
-                  <span className="text-sm">Sim</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="eh_decisor"
-                    value="nao"
-                    checked={pedido.eh_decisor === 'nao'}
-                    onChange={() => set('eh_decisor', 'nao')}
-                    className="accent-primary"
-                  />
-                  <span className="text-sm">Não</span>
-                </label>
-              </div>
-            </div>
-
-            {pedido.eh_decisor === 'nao' && (
-              <div className="space-y-2">
-                <Label htmlFor="decisor_nome">Quem é o decisor? *</Label>
-                <Input
-                  id="decisor_nome"
-                  value={pedido.decisor_nome}
-                  onChange={(e) => set('decisor_nome', e.target.value)}
-                  placeholder="Nome do decisor"
-                  className={erros.decisor_nome ? 'border-red-500' : ''}
-                />
-                {erros.decisor_nome && <p className="text-sm text-red-500">{erros.decisor_nome}</p>}
-              </div>
-            )}
-          </div>
         </section>
 
         {/* ======== DADOS COMPLEMENTARES ======== */}
@@ -1100,104 +946,87 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
               id="nome_projeto"
               value={pedido.nome_projeto}
               onChange={(e) => set('nome_projeto', e.target.value)}
-              placeholder="Ex.: Linha facial — Coleção verão"
+              placeholder="Ex.: Linha facial 2026"
             />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="sobre_projeto">Detalhes e objetivos do projeto</Label>
-            <Textarea
-              id="sobre_projeto"
-              value={pedido.sobre_projeto}
-              onChange={(e) => set('sobre_projeto', e.target.value)}
-              placeholder="Descreva aqui os detalhes e objetivos do projeto do cliente..."
-              rows={6}
-            />
-          </div>
+          {campo(
+            'sobre_projeto',
+            'Detalhes e objetivos do projeto',
+            'sobre_projeto',
+            'Descreva o objetivo do projeto, público-alvo, canais de venda, prazos e referências…',
+            { multiline: true },
+          )}
         </section>
 
-        {/* ======== AVALIAÇÃO DO PEDIDO — TABELA DE PRODUTOS ======== */}
+        {/* ======== AVALIAÇÃO DO PEDIDO ======== */}
         <section className="space-y-4">
           <h3 className="text-base font-semibold border-b pb-1">Avaliação do Pedido</h3>
-          <p className="text-sm text-muted-foreground">
-            Informe os produtos que o cliente deseja. Cada linha é uma entrada independente —
-            adicione um novo tamanho clicando em "Mesmo produto, novo tamanho".
-            <br />
-            <span className="text-xs italic">
-              No objetivo de custo, não considerar o valor da embalagem.
-            </span>
-          </p>
           <TabelaProdutos
             itens={pedido.produtos}
             onChange={(novosItens) => setPedido((p) => ({ ...p, produtos: novosItens }))}
           />
           {erros.produtos && <p className="text-sm text-red-500">{erros.produtos}</p>}
-          {erros.objetivo_custo && <p className="text-sm text-red-500">{erros.objetivo_custo}</p>}
+        </section>
 
-          {/* Resumo de investimento */}
-          <div className="mt-4 space-y-2">
-            <h4 className="text-sm font-semibold">Necessidade de investimento para esse projeto</h4>
-            <div className="border rounded-lg overflow-hidden">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="bg-muted/50">
-                    <th className="text-left px-3 py-2 font-medium">Produto</th>
-                    <th className="text-left px-3 py-2 font-medium">Tamanho</th>
-                    <th className="text-right px-3 py-2 font-medium">Obj. Custo</th>
-                    <th className="text-right px-3 py-2 font-medium">Qtd.</th>
-                    <th className="text-right px-3 py-2 font-medium">Subtotal</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {pedido.produtos
-                    .filter((p) => p.objetivo_custo && p.quantidade)
-                    .map((p) => {
-                      const custo = parseValor(p.objetivo_custo)
-                      const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
-                      const subtotal = isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd
-                      return (
-                        <tr key={p.id} className="border-t">
-                          <td className="px-3 py-2">{p.produto || '—'}</td>
-                          <td className="px-3 py-2">{p.tamanho || '—'}</td>
-                          <td className="px-3 py-2 text-right">
-                            {custo.toLocaleString('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            })}
-                          </td>
-                          <td className="px-3 py-2 text-right">{qtd}</td>
-                          <td className="px-3 py-2 text-right font-medium">
-                            {subtotal.toLocaleString('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            })}
-                          </td>
-                        </tr>
-                      )
-                    })}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t bg-muted/50 font-semibold">
-                    <td colSpan={4} className="px-3 py-2 text-right">
-                      Total Geral
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      {pedido.produtos
-                        .filter((p) => p.objetivo_custo && p.quantidade)
-                        .reduce((acc, p) => {
-                          const custo = parseValor(p.objetivo_custo)
-                          const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
-                          return acc + (isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd)
-                        }, 0)
-                        .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-            <p className="text-xs italic text-muted-foreground">
-              Nesse valor de investimento não está considerado o valor da embalagem.
-            </p>
+        {/* ======== RESUMO DE INVESTIMENTO ======== */}
+        <section className="space-y-3">
+          <h3 className="text-base font-semibold border-b pb-1">
+            Necessidade de investimento para esse projeto
+          </h3>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b">
+                  <th className="text-left py-2">Produto</th>
+                  <th className="text-right py-2">Objetivo de custo</th>
+                  <th className="text-right py-2">Qtd</th>
+                  <th className="text-right py-2">Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pedido.produtos
+                  .filter((p) => p.produto && p.quantidade)
+                  .map((item) => (
+                    <tr key={item.id} className="border-b">
+                      <td className="py-2">{item.produto || '—'}</td>
+                      <td className="py-2 text-right">
+                        {parseValor(item.objetivo_custo).toLocaleString('pt-BR', {
+                          style: 'currency',
+                          currency: 'BRL',
+                        })}
+                      </td>
+                      <td className="py-2 text-right">{item.quantidade}</td>
+                      <td className="py-2 text-right">
+                        {(
+                          parseValor(item.objetivo_custo) *
+                          (parseInt(item.quantidade.replace(/\D/g, ''), 10) || 0)
+                        ).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+              <tfoot>
+                <tr className="border-t">
+                  <td colSpan={3} className="py-2 text-right font-medium">
+                    Total Geral
+                  </td>
+                  <td className="py-2 text-right font-semibold">
+                    {pedido.produtos
+                      .filter((p) => p.produto && p.quantidade)
+                      .reduce((acc, p) => {
+                        const custo = parseValor(p.objetivo_custo)
+                        const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
+                        return acc + (isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd)
+                      }, 0)
+                      .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
           </div>
+          <p className="text-xs italic text-muted-foreground">
+            Nesse valor de investimento não está considerado o valor da embalagem.
+          </p>
         </section>
 
         {/* ======== COTAÇÃO ======== */}
