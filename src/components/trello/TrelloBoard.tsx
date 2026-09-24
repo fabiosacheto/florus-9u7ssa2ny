@@ -89,7 +89,8 @@ export function TrelloBoard({
       const registros = await pb
         .collection('pedidos')
         .getFullList<PedidoTrello>({ sort: '-created' })
-      setPedidos(registros)
+      // Versões substituídas não aparecem no Pipe: a versão vigente representa a linhagem.
+      setPedidos(registros.filter((p) => !p.substituido_por))
     } catch (err) {
       console.error(err)
       toast({
@@ -115,7 +116,12 @@ export function TrelloBoard({
             setPedidos((prev) => [novo, ...prev.filter((p) => p.id !== novo.id)])
           } else if (e.action === 'update') {
             const atualizado = e.record as unknown as PedidoTrello
-            setPedidos((prev) => prev.map((p) => (p.id === atualizado.id ? atualizado : p)))
+            if (atualizado.substituido_por) {
+              // Acabou de ser substituído por uma nova versão: sai do quadro.
+              setPedidos((prev) => prev.filter((p) => p.id !== atualizado.id))
+            } else {
+              setPedidos((prev) => prev.map((p) => (p.id === atualizado.id ? atualizado : p)))
+            }
           } else if (e.action === 'delete') {
             setPedidos((prev) => prev.filter((p) => p.id !== e.record.id))
           }
