@@ -84,14 +84,29 @@ onRecordUpdateRequest((e) => {
     }
   }
 
-  // RN-1.012: vendedor não muda responsável (troca de cliente) nem compartilhamento
+  // RN-1.012 + T-F1-006 (CA-1-011): vendedor não muda responsável (redistribuição
+  // é do gestor), nem troca de cliente, nem compartilhamento.
   if (papel === 'vendedor') {
     const novoVendedor = e.record.getString('vendedor_id')
     const novoAcesso = JSON.stringify(e.record.get('acesso_extra') || [])
+    const novoResp =
+      JSON.stringify(e.record.get('responsavel_id') ?? '') +
+      '|' +
+      JSON.stringify(e.record.get('responsavel_nome') ?? '')
     const antigoVendedor = original.getString('vendedor_id')
     const antigoAcesso = JSON.stringify(original.get('acesso_extra') || [])
-    if (novoVendedor !== antigoVendedor || novoAcesso !== antigoAcesso) {
-      registrar('negar', 'vendedor_id/acesso_extra', antigoVendedor, novoVendedor, 'negado')
+    const antigoResp =
+      JSON.stringify(original.get('responsavel_id') ?? '') +
+      '|' +
+      JSON.stringify(original.get('responsavel_nome') ?? '')
+    if (novoVendedor !== antigoVendedor || novoAcesso !== antigoAcesso || novoResp !== antigoResp) {
+      registrar(
+        'negar',
+        'vendedor_id/acesso_extra/responsavel',
+        antigoVendedor,
+        novoVendedor,
+        'negado',
+      )
       throw new BadRequestError(
         'Somente o gestor pode trocar o responsável ou compartilhar o pedido.',
       )
