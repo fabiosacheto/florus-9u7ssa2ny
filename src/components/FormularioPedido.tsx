@@ -496,7 +496,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     toast({
       title: 'Sessão expirada',
       description:
-        'Entre novamente para tentar salvar. Seu rascunho permanece preservado nesta sessão.',
+        'Entre novamente para tentar salvar. Seu rascunho permanece preservado, mesmo se fechar a aba.',
       variant: 'destructive',
     })
     return false
@@ -545,7 +545,8 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
       if (ehSessaoExpirada(err)) {
         toast({
           title: 'Sessão expirada',
-          description: 'Entre novamente para continuar. Seu rascunho permanece preservado.',
+          description:
+            'Entre novamente para continuar. Seu rascunho permanece preservado, mesmo se fechar a aba.',
           variant: 'destructive',
         })
       } else {
