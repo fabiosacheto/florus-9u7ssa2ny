@@ -264,6 +264,8 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     setProximaAcaoTentativa(tentativaPendente.proxima_acao)
     setTentativas(tentativaPendente.tentativas)
     setNumeroGerado(Boolean(tentativaPendente.pedido.pedido_id))
+    // Restaura a linhagem: a versão recuperada continua substituindo o original.
+    setVersaoDe(tentativaPendente.versao_de ? ({ ...tentativaPendente.versao_de } as Pedido) : null)
     setTentativaPendente(null)
     toast({
       title: 'Tentativa recuperada',
@@ -465,7 +467,9 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     setStatusTentativa(status)
     setProximaAcaoTentativa(proximaAcao)
     if (incrementar) setTentativas(novasTentativas)
-    salvarTentativa(vendedorId, pedido, status, proximaAcao, novasTentativas)
+    // Preserva a linhagem da versão em edição para a recuperação não tratá-la
+    // como pedido novo no envio.
+    salvarTentativa(vendedorId, pedido, status, proximaAcao, novasTentativas, versaoDe)
   }
 
   // Detecta sessão expirada/autenticação perdida antes de qualquer escrita
