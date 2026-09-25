@@ -373,12 +373,28 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     }
   }
 
-  // Preserva a tentativa atual na sessão enquanto não houver registro gravado.
+  // Preserva a tentativa atual enquanto não houver registro gravado.
   // Não roda enquanto houver tentativa pendente aguardando decisão do vendedor,
   // para não sobrescrever a tentativa guardada com o formulário em branco.
+  // PROTEÇÃO EXTRA: nunca destrói uma tentativa guardada com dados usando um
+  // formulário em branco (evita perda total se a carga falhar por qualquer motivo).
   useEffect(() => {
     if (!tentativaPendente && !pedidoExistente && !pedido.id && pedido.pedido_id && vendedorId) {
-      salvarTentativa(vendedorId, pedido, statusTentativa, proximaAcaoTentativa, tentativas)
+      const guardada = carregarTentativa<Pedido>(vendedorId)
+      const formVazio =
+        !pedido.razao_social?.trim() &&
+        !pedido.nome_projeto?.trim() &&
+        !pedido.contato_nome?.trim() &&
+        !(pedido.produtos || []).some((p) => p.produto?.trim())
+      if (guardada && formVazio) return
+      salvarTentativa(
+        vendedorId,
+        pedido,
+        statusTentativa,
+        proximaAcaoTentativa,
+        tentativas,
+        versaoDe,
+      )
     }
   }, [
     pedido,
@@ -388,6 +404,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
     proximaAcaoTentativa,
     tentativas,
     tentativaPendente,
+    versaoDe,
   ])
 
   // ---------- Validação ----------
