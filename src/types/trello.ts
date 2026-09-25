@@ -78,6 +78,9 @@ export interface PedidoTrello {
   substituido_por?: string
   pedido_origem?: string
   versao?: number
+  // T-F1-006 (CA-1-011): motivo da redistribuição/escalonamento — só transporte
+  // para o PATCH; o hook extrai do body e NÃO grava no registro.
+  motivo_ultima_acao?: string
 }
 
 export interface TrelloColuna {

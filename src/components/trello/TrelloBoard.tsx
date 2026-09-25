@@ -512,21 +512,30 @@ export function TrelloBoard({
 
   // Salvar alterações vindas do modal
   async function handleSalvarModal(atualizado: PedidoTrello) {
-    setPedidos((prev) => prev.map((p) => (p.id === atualizado.id ? atualizado : p)))
-    setCardSelecionado(atualizado)
+    // motivo_ultima_acao é só transporte para o body — não fica no estado local
+    const { motivo_ultima_acao, ...paraEstado } = atualizado
+    setPedidos((prev) => prev.map((p) => (p.id === paraEstado.id ? paraEstado : p)))
+    setCardSelecionado(paraEstado)
 
     try {
-      await pb.collection('pedidos').update(atualizado.id, {
+      // T-F1-006: motivo viaja no body para o hook de auditoria registrar
+      // junto com ator e antes→depois (CA-1-011).
+      const corpo: Record<string, unknown> = {
         razao_social: atualizado.razao_social,
         empresa: atualizado.empresa,
         nome_fantasia: atualizado.nome_fantasia,
         estado: atualizado.estado,
         prioridade: atualizado.prioridade,
         responsavel_nome: atualizado.responsavel_nome,
+        responsavel_id: atualizado.responsavel_id || '',
         proxima_acao: atualizado.proxima_acao,
         tags: atualizado.tags,
         condicoes: atualizado.condicoes,
-      })
+      }
+      if (atualizado.motivo_ultima_acao) {
+        corpo.motivo = atualizado.motivo_ultima_acao
+      }
+      await pb.collection('pedidos').update(atualizado.id, corpo)
       toast({
         title: 'Cartão atualizado',
         description: 'Alterações salvas com sucesso.',

@@ -41,6 +41,17 @@ export function TrelloCard({
     return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' })
   }
 
+  // T-F1-006 (CA-1-010): idade do pedido em dias — sem prazo/SLA inventado.
+  function idadeFormatada() {
+    const d = new Date(pedido.created)
+    if (isNaN(d.getTime())) return null
+    const dias = Math.floor((Date.now() - d.getTime()) / 86400000)
+    if (dias <= 0) return 'hoje'
+    if (dias === 1) return 'há 1 dia'
+    return `há ${dias} dias`
+  }
+  const idade = idadeFormatada()
+
   return (
     <div
       draggable
@@ -98,6 +109,13 @@ export function TrelloCard({
         )}
       </div>
 
+      {/* Próxima ação — T-F1-006 (CA-1-010): visível no cartão */}
+      {pedido.proxima_acao?.trim() && (
+        <p className="mt-1.5 text-[11px] text-blue-700 dark:text-blue-300 line-clamp-1">
+          ▸ {pedido.proxima_acao}
+        </p>
+      )}
+
       {/* Indicadores de Conteúdo (Checklist, Descrição, Itens, Responsável) */}
       <div className="flex flex-wrap items-center gap-2.5 mt-3 pt-2 border-t border-neutral-100 dark:border-neutral-700/50 text-neutral-500 dark:text-neutral-400 text-xs">
         {temDescricao && (
@@ -142,6 +160,17 @@ export function TrelloCard({
           </span>
         )}
 
+        {/* Idade do pedido (CA-1-010) */}
+        {idade && (
+          <span
+            className="flex items-center gap-1 text-[11px] text-neutral-400 dark:text-neutral-500"
+            title={`Criado em ${tempoFormatado(pedido.created)}`}
+          >
+            <Clock className="h-3.5 w-3.5" />
+            <span>{idade}</span>
+          </span>
+        )}
+
         {/* Responsável à direita */}
         {pedido.responsavel_nome ? (
           <div
@@ -152,9 +181,12 @@ export function TrelloCard({
             <span className="max-w-[70px] truncate">{pedido.responsavel_nome.split(' ')[0]}</span>
           </div>
         ) : (
-          <div className="ml-auto flex items-center gap-1 text-[10px] text-neutral-400">
-            <Clock className="h-3 w-3" />
-            <span>{tempoFormatado(pedido.updated || pedido.created)}</span>
+          <div
+            className="ml-auto flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400"
+            title="Sem responsável — redistribuir"
+          >
+            <User className="h-3 w-3" />
+            <span>Sem resp.</span>
           </div>
         )}
       </div>

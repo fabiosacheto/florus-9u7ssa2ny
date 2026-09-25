@@ -38,6 +38,9 @@ import {
   TAG_CORES,
 } from '@/types/trello'
 import { IntegracaoSimulada } from './IntegracaoSimulada'
+import pb from '@/lib/pocketbase/client'
+import { podeTrocarResponsavel } from '@/lib/papeis'
+import { toast } from '@/components/ui/use-toast'
 
 interface TrelloCardModalProps {
   pedido: PedidoTrello | null
@@ -62,7 +65,20 @@ export function TrelloCardModal({
   const [estado, setEstado] = useState<EstadoPedido>('rascunho')
   const [prioridade, setPrioridade] = useState<PrioridadePedido>('normal')
   const [responsavelNome, setResponsavelNome] = useState('')
+  const [responsavelId, setResponsavelId] = useState('')
   const [proximaAcao, setProximaAcao] = useState('')
+  // T-F1-006: seletor de responsáveis reais + motivo obrigatório na redistribuição
+  const [usuariosEquipe, setUsuariosEquipe] = useState<
+    Array<{ id: string; nome: string; papel: string }>
+  >([])
+  const [motivoRedistribuicao, setMotivoRedistribuicao] = useState('')
+  const [pedindoMotivo, setPedindoMotivo] = useState(false)
+  const [acaoPendente, setAcaoPendente] = useState<null | {
+    tipo: 'responsavel' | 'prioridade'
+    campos: Partial<PedidoTrello>
+    antes: string
+    depois: string
+  }>(null)
   const [descricao, setDescricao] = useState('')
   const [editandoDescricao, setEditandoDescricao] = useState(false)
   const [tags, setTags] = useState<string[]>([])
@@ -84,7 +100,11 @@ export function TrelloCardModal({
       setEstado(pedido.estado)
       setPrioridade((pedido.prioridade as PrioridadePedido) || 'normal')
       setResponsavelNome(pedido.responsavel_nome || '')
+      setResponsavelId(pedido.responsavel_id || '')
       setProximaAcao(pedido.proxima_acao || '')
+      setMotivoRedistribuicao('')
+      setPedindoMotivo(false)
+      setAcaoPendente(null)
       setDescricao(pedido.condicoes?.descricao || '')
       setTags(Array.isArray(pedido.tags) ? pedido.tags : [])
       setChecklist(pedido.condicoes?.checklist || [])
@@ -95,6 +115,21 @@ export function TrelloCardModal({
       setNovoItemChecklist('')
     }
   }, [pedido])
+
+  // T-F1-006: carrega usuários (vendedor/gestor/admin) para o seletor de responsável
+  useEffect(() => {
+    if (!aberto || !podeTrocarResponsavel()) return
+    pb.collection('users')
+      .getFullList<Array<{ id: string; name: string; role: string }>>({ sort: 'name' })
+      .then((us) =>
+        setUsuariosEquipe(
+          us
+            .filter((u) => ['vendedor', 'gestor', 'admin'].includes(u.role || ''))
+            .map((u) => ({ id: u.id, nome: u.name || u.email, papel: u.role || '' })),
+        ),
+      )
+      .catch(() => setUsuariosEquipe([]))
+  }, [aberto])
 
   if (!pedido) return null
 
@@ -119,6 +154,7 @@ export function TrelloCardModal({
         estado,
         prioridade,
         responsavel_nome: responsavelNome,
+        responsavel_id: responsavelId,
         proxima_acao: proximaAcao,
         tags,
         condicoes: condicoesAtualizadas,
@@ -129,6 +165,41 @@ export function TrelloCardModal({
     } finally {
       setSalvando(false)
     }
+  }
+
+  // T-F1-006 (CA-1-011): redistribuição/escalonamento exige motivo; o ator e os
+  // estados anterior/novo são registrados pelo hook de auditoria no servidor.
+  function solicitarRedistribuicao(
+    campos: Partial<PedidoTrello>,
+    antes: string,
+    depois: string,
+    tipo: 'responsavel' | 'prioridade',
+  ) {
+    if (antes === depois) {
+      handleSalvarGeral(campos)
+      return
+    }
+    setAcaoPendente({ tipo, campos, antes, depois })
+    setPedindoMotivo(true)
+  }
+
+  function confirmarRedistribuicao() {
+    const motivo = motivoRedistribuicao.trim()
+    if (motivo.length < 10) {
+      toast({
+        title: 'Motivo obrigatório',
+        description:
+          'Descreva o motivo com pelo menos 10 caracteres — ele fica registrado na auditoria.',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (!acaoPendente) return
+    const campos = { ...acaoPendente.campos, motivo_ultima_acao: motivo }
+    setPedindoMotivo(false)
+    setAcaoPendente(null)
+    setMotivoRedistribuicao('')
+    handleSalvarGeral(campos)
   }
 
   function handleAddTag() {
@@ -591,7 +662,17 @@ export function TrelloCardModal({
                 onValueChange={(val) => {
                   const novaPrioridade = val as PrioridadePedido
                   setPrioridade(novaPrioridade)
-                  handleSalvarGeral({ prioridade: novaPrioridade })
+                  // Escalonamento (alta/urgente) exige motivo — CA-1-011
+                  if (novaPrioridade === 'alta' || novaPrioridade === 'urgente') {
+                    solicitarRedistribuicao(
+                      { prioridade: novaPrioridade },
+                      (pedido.prioridade as PrioridadePedido) || 'normal',
+                      novaPrioridade,
+                      'prioridade',
+                    )
+                  } else {
+                    handleSalvarGeral({ prioridade: novaPrioridade })
+                  }
                 }}
               >
                 <SelectTrigger className="bg-white dark:bg-neutral-800 text-xs h-9">
@@ -610,27 +691,57 @@ export function TrelloCardModal({
               </Select>
             </div>
 
-            {/* Responsável */}
+            {/* Responsável — T-F1-006: seletor de usuários reais (gestor/admin) */}
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
                 Responsável
               </Label>
-              <div className="flex gap-1.5">
-                <Input
-                  value={responsavelNome}
-                  onChange={(e) => setResponsavelNome(e.target.value)}
-                  placeholder="Nome do responsável"
-                  className="h-8 text-xs bg-white dark:bg-neutral-800"
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 px-2 text-xs"
-                  onClick={() => handleSalvarGeral({ responsavel_nome: responsavelNome })}
+              {podeTrocarResponsavel() ? (
+                <Select
+                  value={responsavelId}
+                  onValueChange={(uid) => {
+                    if (uid === 'sem-responsavel') {
+                      const antes = responsavelNome || 'sem responsável'
+                      setResponsavelId('')
+                      setResponsavelNome('')
+                      solicitarRedistribuicao(
+                        { responsavel_id: '', responsavel_nome: '' },
+                        antes,
+                        'sem responsável',
+                        'responsavel',
+                      )
+                      return
+                    }
+                    const u = usuariosEquipe.find((x) => x.id === uid)
+                    if (!u) return
+                    const antes = responsavelNome || 'sem responsável'
+                    setResponsavelId(u.id)
+                    setResponsavelNome(u.nome)
+                    solicitarRedistribuicao(
+                      { responsavel_id: u.id, responsavel_nome: u.nome },
+                      antes,
+                      u.nome,
+                      'responsavel',
+                    )
+                  }}
                 >
-                  OK
-                </Button>
-              </div>
+                  <SelectTrigger className="bg-white dark:bg-neutral-800 text-xs h-9">
+                    <SelectValue placeholder="Selecionar responsável" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="sem-responsavel">Sem responsável</SelectItem>
+                    {usuariosEquipe.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.nome}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <div className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {responsavelNome || 'Sem responsável'} — somente o gestor pode redistribuir.
+                </div>
+              )}
             </div>
 
             {/* Próxima Ação */}
@@ -749,6 +860,42 @@ export function TrelloCardModal({
             </div>
           </div>
         </div>
+
+        {/* T-F1-006 (CA-1-011): motivo obrigatório de redistribuição/escalonamento */}
+        <Dialog open={pedindoMotivo} onOpenChange={(v) => !v && setPedindoMotivo(false)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>
+                {acaoPendente?.tipo === 'prioridade'
+                  ? 'Escalonar prioridade'
+                  : 'Redistribuir responsável'}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3 text-sm">
+              <p className="text-neutral-600 dark:text-neutral-300">
+                {acaoPendente?.tipo === 'prioridade' ? 'Prioridade' : 'Responsável'}:{' '}
+                <strong>{acaoPendente?.antes}</strong> → <strong>{acaoPendente?.depois}</strong>
+              </p>
+              <p className="text-xs text-neutral-500">
+                O motivo, o autor e os estados anterior/novo ficam registrados na auditoria.
+              </p>
+              <Textarea
+                value={motivoRedistribuicao}
+                onChange={(e) => setMotivoRedistribuicao(e.target.value)}
+                placeholder="Descreva o motivo (mínimo 10 caracteres)…"
+                rows={3}
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => setPedindoMotivo(false)}>
+                  Cancelar
+                </Button>
+                <Button size="sm" onClick={confirmarRedistribuicao}>
+                  Confirmar com motivo
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   )

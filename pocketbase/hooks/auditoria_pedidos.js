@@ -3,7 +3,8 @@
 // Registra ator, papel, ação, campo, antes/depois, motivo (do body quando houver),
 // versão e resultado. Escrita na coleção `auditoria` é exclusiva dos hooks.
 // Campos sensíveis: estado, vendedor_id (troca de cliente), acesso_extra
-// (compartilhamento), razao_social, cnpj, produtos.
+// (compartilhamento), responsavel_id/responsavel_nome (redistribuição — T-F1-006,
+// CA-1-011: motivo obrigatório), razao_social, cnpj, produtos.
 // Falha de auditoria NÃO libera a ação: em onRecordUpdateRequest o erro propaga
 // e a alteração é negada (RN-1.013).
 // ATENÇÃO JSVM: toda a lógica fica INLINE nos callbacks — declarações de nível
@@ -97,10 +98,40 @@ onRecordUpdateRequest((e) => {
     }
   }
 
+  // T-F1-006 (CA-1-011): redistribuição de responsável exige motivo no body.
+  const mudouResponsavel =
+    JSON.stringify(original.get('responsavel_id') ?? null) !==
+      JSON.stringify(e.record.get('responsavel_id') ?? null) ||
+    JSON.stringify(original.get('responsavel_nome') ?? null) !==
+      JSON.stringify(e.record.get('responsavel_nome') ?? null)
+  if (mudouResponsavel && papel !== 'vendedor' && !motivo) {
+    registrar(
+      'negar',
+      'responsavel',
+      original.getString('responsavel_nome'),
+      e.record.getString('responsavel_nome'),
+      'negado',
+    )
+    throw new BadRequestError('Redistribuição exige motivo — ele fica registrado na auditoria.')
+  }
+
+  // T-F1-006 (CA-1-011): escalonamento de prioridade para alta/urgente exige motivo.
+  const priAntes = original.getString('prioridade') || 'normal'
+  const priDepois = e.record.getString('prioridade') || 'normal'
+  const escalonou = priAntes !== priDepois && (priDepois === 'alta' || priDepois === 'urgente')
+  if (escalonou && papel !== 'vendedor' && !motivo) {
+    registrar('negar', 'prioridade', priAntes, priDepois, 'negado')
+    throw new BadRequestError(
+      'Escalonamento de prioridade exige motivo — ele fica registrado na auditoria.',
+    )
+  }
+
   const CAMPOS_SENSIVEIS = [
     'estado',
     'vendedor_id',
     'acesso_extra',
+    'responsavel_id',
+    'responsavel_nome',
     'razao_social',
     'cnpj',
     'produtos',
