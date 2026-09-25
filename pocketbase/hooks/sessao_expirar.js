@@ -26,10 +26,10 @@ routerAdd('POST', '/backend/v1/teste/expirar-sessao', (e) => {
 
   // Rotação do segredo de assinatura do authToken: tokens antigos (emitidos
   // antes de agora) passam a falhar na verificação → 401 no próximo save.
-  col.authToken.secret =
-    'rot-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+  let s = 'rot-'
+  for (let i = 0; i < 6; i++) s += Math.random().toString(36).slice(2) + Date.now().toString(36)
+  col.authToken.secret = s.slice(0, 120)
   $app.save(col)
-
   return e.json(200, {
     ok: true,
     acao: 'rotacao_authToken_secret_users',
