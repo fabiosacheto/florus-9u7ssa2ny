@@ -19,7 +19,7 @@ routerAdd(
   '/backend/v1/teste/expirar-sessao',
   (e) => {
     const esperado = $secrets.get('TESTE_SETUP_TOKEN') || ''
-    const recebido = e.request.header('X-Teste-Setup') || ''
+    const recebido = e.request.header.get('X-Teste-Setup') || ''
     if (esperado === '' || recebido !== esperado) {
       throw new ForbiddenError('Ação de teste não autorizada.')
     }
