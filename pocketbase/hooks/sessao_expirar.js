@@ -14,31 +14,26 @@
 // ATENÇÃO JSVM: toda a lógica fica INLINE no callback — declarações de nível
 // superior não são visíveis dentro do callback (pool de VMs separado).
 
-routerAdd(
-  'POST',
-  '/backend/v1/teste/expirar-sessao',
-  (e) => {
-    const esperado = $secrets.get('TESTE_SETUP_TOKEN') || ''
-    const recebido = e.request.header.get('X-Teste-Setup') || ''
-    if (esperado === '' || recebido !== esperado) {
-      throw new ForbiddenError('Ação de teste não autorizada.')
-    }
+routerAdd('POST', '/backend/v1/teste/expirar-sessao', (e) => {
+  const esperado = $secrets.get('TESTE_SETUP_TOKEN') || ''
+  const recebido = e.request.header.get('X-Teste-Setup') || ''
+  if (esperado === '' || recebido !== esperado) {
+    throw new ForbiddenError('Ação de teste não autorizada.')
+  }
 
-    const col = $app.findCollectionByNameOrId('users')
-    const antes = col.authToken.secret
+  const col = $app.findCollectionByNameOrId('users')
+  const antes = col.authToken.secret
 
-    // Rotação do segredo de assinatura do authToken: tokens antigos (emitidos
-    // antes de agora) passam a falhar na verificação → 401 no próximo save.
-    col.authToken.secret =
-      'rot-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
-    $app.save(col)
+  // Rotação do segredo de assinatura do authToken: tokens antigos (emitidos
+  // antes de agora) passam a falhar na verificação → 401 no próximo save.
+  col.authToken.secret =
+    'rot-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10)
+  $app.save(col)
 
-    return e.json(200, {
-      ok: true,
-      acao: 'rotacao_authToken_secret_users',
-      segredo_rotacionado: antes !== col.authToken.secret,
-      efeito: 'tokens emitidos antes de agora deixam de validar (401); novo login emite token novo',
-    })
-  },
-  $apis.guest(),
-)
+  return e.json(200, {
+    ok: true,
+    acao: 'rotacao_authToken_secret_users',
+    segredo_rotacionado: antes !== col.authToken.secret,
+    efeito: 'tokens emitidos antes de agora deixam de validar (401); novo login emite token novo',
+  })
+})
