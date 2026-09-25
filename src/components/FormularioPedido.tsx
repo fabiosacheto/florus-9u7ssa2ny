@@ -250,8 +250,9 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   useEffect(() => {
     if (!idExistente) return
     ;(async () => {
-      await carregarPedidoExistente(idExistente)
-      await solicitarNumeroPedido()
+      // Só gera número se a carga SUCEDER — a guarda de versão pode bloquear.
+      const carregado = await carregarPedidoExistente(idExistente)
+      if (carregado) await solicitarNumeroPedido()
     })()
   }, [idExistente])
 
@@ -324,8 +325,8 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
 
   // Carrega um pedido existente (do detalhe ou do aviso antecipado) para edição —
   // vira nova versão ao enviar. Guarda contra pedido já substituído (T-F1-008).
-  async function carregarPedidoExistente(id: string) {
-    if (carregandoPedido) return
+  async function carregarPedidoExistente(id: string): Promise<boolean> {
+    if (carregandoPedido) return false
     setCarregandoPedido(true)
     try {
       const reg = await pb.collection('pedidos').getOne(id)
@@ -338,7 +339,7 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
           description: `Ele foi alterado e virou o pedido ${p.substituido_por}. Edite a versão vigente para não criar duas versões do mesmo pedido.`,
           variant: 'destructive',
         })
-        return
+        return false
       }
       setPedido({
         ...novoPedidoVazio(''),
@@ -357,12 +358,14 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
         title: `Pedido ${p.pedido_id} carregado para edição`,
         description: 'Ao enviar, será criada uma nova versão com novo número.',
       })
+      return true
     } catch {
       toast({
         title: 'Erro ao carregar pedido',
         description: 'Tente novamente.',
         variant: 'destructive',
       })
+      return false
     } finally {
       setCarregandoPedido(false)
     }

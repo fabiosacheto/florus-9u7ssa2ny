@@ -399,12 +399,20 @@ export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) 
           </section>
         )}
 
-        {/* Ação */}
+        {/* Ação — versão substituída não abre edição: aponta para a versão vigente */}
         <div className="flex gap-3 pt-2 border-t">
-          <Button variant="outline" onClick={onEditar}>
-            <Pencil className="h-4 w-4 mr-1" />
-            Complementar / Editar pedido
-          </Button>
+          {pedido.substituido_por ? (
+            <p className="text-sm text-amber-700">
+              Este pedido foi alterado e virou o pedido{' '}
+              <span className="font-mono">{pedido.substituido_por}</span>. Edite a versão vigente —
+              este registro fica como histórico e não pode gerar novas versões.
+            </p>
+          ) : (
+            <Button variant="outline" onClick={onEditar}>
+              <Pencil className="h-4 w-4 mr-1" />
+              Complementar / Editar pedido
+            </Button>
+          )}
         </div>
       </CardContent>
     </Card>
