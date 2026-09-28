@@ -201,6 +201,7 @@ export function validarEventos(eventos: EventoAuditoria[]): {
     duplicados: 0,
     timestamp_invalido: 0,
     timezone_divergente: 0,
+    contraditorios: 0,
     dado_pessoal: 0,
   }
   eventos.forEach((a, i) => {
