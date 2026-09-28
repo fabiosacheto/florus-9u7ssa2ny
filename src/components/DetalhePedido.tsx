@@ -3,7 +3,7 @@
    - Distingue campos presentes de campos ausentes/inválidos (pendência/revisão)
    - Exibe a próxima ação sugerida (handoff) */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -118,6 +118,12 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
   const [usuariosEquipe, setUsuariosEquipe] = useState<
     { id: string; nome: string; papel: string }[]
   >([])
+  // T-F1-009 (emenda champion 28/09): trava anti-duplo-clique do rollback —
+  // o champion clicou 4x por segurança e gerou 4 versões idênticas. Um rollback
+  // é uma decisão de gestor: enquanto a operação não termina, o botão fica morto.
+  const rollbackEmAndamento = useRef(false)
+  // Espelho em estado para o botão reagir (useRef não re-renderiza).
+  const [rollbackExecutando, setRollbackExecutando] = useState(false)
   useEffect(() => {
     if (!podeGovernar) return
     pb.collection('users')
@@ -197,6 +203,23 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
       </CardHeader>
 
       <CardContent className="space-y-6">
+        {/* Emenda champion 28/09: em versão substituída, o banner de histórico
+            domina a tela — o alerta de validação se refere àquela versão, não à vigente. */}
+        {pedido.substituido_por && (
+          <div className="rounded-lg border-2 border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <div className="font-semibold">
+              ⚠️ Você está vendo uma versão antiga (histórico) — não é a versão vigente
+            </div>
+            <div className="mt-1">
+              Este pedido foi alterado e virou o pedido{' '}
+              <span className="font-mono font-semibold">{pedido.substituido_por}</span>. Abra a
+              versão vigente na Lista de Pedidos para ver o estado atual e editar. Os alertas abaixo
+              mostram como esta versão estava no momento em que foi gravada — eles ficam aqui para
+              sempre, como histórico.
+            </div>
+          </div>
+        )}
+
         {/* Resumo do handoff */}
         <div
           className={`rounded-lg border px-4 py-3 text-sm ${
@@ -460,6 +483,9 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
               <Button
                 variant="outline"
                 onClick={async (ev) => {
+                  // Trava anti-duplo-clique (emenda champion 28/09): um rollback só
+                  // pode estar em execução por vez — cliques repetidos são ignorados.
+                  if (rollbackEmAndamento.current) return
                   const input = ev.currentTarget.previousElementSibling as HTMLInputElement | null
                   const motivo = input?.value?.trim() || ''
                   if (motivo.length < 10) {
@@ -471,6 +497,8 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
                     })
                     return
                   }
+                  rollbackEmAndamento.current = true
+                  setRollbackExecutando(true)
                   try {
                     // 1. localizar a versão anterior da linhagem
                     const linhagem = pedido.pedido_origem || pedido.pedido_id
@@ -532,10 +560,16 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
                       description: msg,
                       variant: 'destructive',
                     })
+                  } finally {
+                    rollbackEmAndamento.current = false
+                    setRollbackExecutando(false)
                   }
                 }}
+                disabled={rollbackExecutando}
               >
-                Restaurar versão anterior (rollback)
+                {rollbackExecutando
+                  ? 'Executando rollback...'
+                  : 'Restaurar versão anterior (rollback)'}
               </Button>
               <p className="text-xs text-muted-foreground">
                 O rollback cria uma nova versão com o conteúdo da anterior — nada é apagado
