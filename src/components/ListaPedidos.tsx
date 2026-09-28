@@ -66,7 +66,9 @@ export default function ListaPedidos({
       const registros = await pb
         .collection('pedidos')
         .getFullList<Pedido>({ filter: filtro, sort: '-updated' })
-      setPedidos(registros)
+      // Emenda champion 28/09: registros de limpeza (LIMPEZA-PROVA) não são dados
+      // de negócio — não aparecem na lista (o Pipe já os esconde desde a v0.0.65).
+      setPedidos(registros.filter((r) => !(r.substituido_por || '').startsWith('LIMPEZA-PROVA')))
     } catch {
       toast({
         title: 'Erro ao carregar pedidos',
