@@ -3,12 +3,20 @@
    - Distingue campos presentes de campos ausentes/inválidos (pendência/revisão)
    - Exibe a próxima ação sugerida (handoff) */
 
+import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Pencil, Share2 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
 import { ClientResponseError } from 'pocketbase'
@@ -105,6 +113,26 @@ interface DetalhePedidoProps {
 
 export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePedidoProps) {
   const podeGovernar = podeTrocarResponsavel()
+  // T-F1-009 debug: seletor real de usuários (mesmo padrão do modal do Pipe) —
+  // o campo de ID manual era inutilizável e o clique sem ID retornava em silêncio.
+  const [usuariosEquipe, setUsuariosEquipe] = useState<
+    { id: string; nome: string; papel: string }[]
+  >([])
+  useEffect(() => {
+    if (!podeGovernar) return
+    pb.collection('users')
+      .getFullList<Array<{ id: string; name: string; email: string; role: string }>>({
+        sort: 'name',
+      })
+      .then((us) =>
+        setUsuariosEquipe(
+          us
+            .filter((u) => ['vendedor', 'gestor', 'admin'].includes(u.role || ''))
+            .map((u) => ({ id: u.id, nome: u.name || u.email, papel: u.role || '' })),
+        ),
+      )
+      .catch(() => setUsuariosEquipe([]))
+  }, [podeGovernar])
   // Campos obrigatórios da entrada e o que falta (pendência) ou precisa revisão (formato)
   const pendencias: string[] = []
   const revisoes: string[] = []
@@ -318,26 +346,24 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
             <h3 className="text-base font-semibold border-b pb-1">Governança do pedido (gestor)</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="novo_resp">Trocar responsável (ID do vendedor)</Label>
-                <div className="flex gap-2">
-                  <Input id="novo_resp" placeholder="ID do usuário vendedor" />
-                  <Button
-                    variant="outline"
-                    onClick={async (ev) => {
-                      const alvo = (
-                        ev.currentTarget.previousElementSibling as HTMLInputElement
-                      )?.value?.trim()
-                      if (!alvo) return
-                      try {
-                        await pb.collection('pedidos').update(pedido.id!, {
-                          vendedor_id: alvo,
-                          motivo: 'Troca de responsável pelo gestor',
-                        })
+                <Label htmlFor="novo_resp">Trocar responsável (cliente do pedido)</Label>
+                <Select
+                  onValueChange={(uid) => {
+                    if (!uid) return
+                    const u = usuariosEquipe.find((x) => x.id === uid)
+                    if (!u) return
+                    pb.collection('pedidos')
+                      .update(pedido.id!, {
+                        vendedor_id: u.id,
+                        motivo: 'Troca de responsável pelo gestor (detalhe do pedido)',
+                      })
+                      .then(() => {
                         toast({
                           title: 'Responsável atualizado',
-                          description: 'A troca foi registrada na auditoria.',
+                          description: `Pedido agora é de ${u.nome}. A troca foi registrada na auditoria.`,
                         })
-                      } catch (err) {
+                      })
+                      .catch((err) => {
                         const msg =
                           err instanceof ClientResponseError && err.response?.message
                             ? err.response.message
@@ -347,35 +373,48 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
                           description: msg,
                           variant: 'destructive',
                         })
-                      }
-                    }}
-                  >
-                    Trocar
-                  </Button>
-                </div>
+                      })
+                  }}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Selecionar vendedor responsável" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {usuariosEquipe.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.nome} ({u.papel})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="novo_acesso">Compartilhar com vendedor (ID)</Label>
-                <div className="flex gap-2">
-                  <Input id="novo_acesso" placeholder="ID do usuário vendedor" />
-                  <Button
-                    variant="outline"
-                    onClick={async (ev) => {
-                      const alvo = (
-                        ev.currentTarget.previousElementSibling as HTMLInputElement
-                      )?.value?.trim()
-                      if (!alvo) return
-                      try {
-                        const atuais = pedido.acesso_extra || []
-                        await pb.collection('pedidos').update(pedido.id!, {
-                          acesso_extra: [...atuais, alvo],
-                          motivo: 'Compartilhamento concedido pelo gestor',
-                        })
+                <Label htmlFor="novo_acesso">Compartilhar com vendedor</Label>
+                <Select
+                  onValueChange={(uid) => {
+                    if (!uid) return
+                    const u = usuariosEquipe.find((x) => x.id === uid)
+                    if (!u) return
+                    const atuais = pedido.acesso_extra || []
+                    if (atuais.includes(u.id)) {
+                      toast({
+                        title: 'Já compartilhado',
+                        description: `${u.nome} já vê este pedido.`,
+                      })
+                      return
+                    }
+                    pb.collection('pedidos')
+                      .update(pedido.id!, {
+                        acesso_extra: [...atuais, u.id],
+                        motivo: 'Compartilhamento concedido pelo gestor (detalhe do pedido)',
+                      })
+                      .then(() => {
                         toast({
                           title: 'Pedido compartilhado',
-                          description: 'O vendedor agora vê este pedido.',
+                          description: `${u.nome} agora vê este pedido.`,
                         })
-                      } catch (err) {
+                      })
+                      .catch((err) => {
                         const msg =
                           err instanceof ClientResponseError && err.response?.message
                             ? err.response.message
@@ -385,12 +424,20 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
                           description: msg,
                           variant: 'destructive',
                         })
-                      }
-                    }}
-                  >
-                    <Share2 className="h-4 w-4" />
-                  </Button>
-                </div>
+                      })
+                  }}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Selecionar vendedor" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {usuariosEquipe.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.nome} ({u.papel})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 {(pedido.acesso_extra || []).length > 0 && (
                   <p className="text-xs text-muted-foreground">
                     Compartilhado com: {(pedido.acesso_extra || []).join(', ')}

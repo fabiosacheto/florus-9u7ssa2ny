@@ -401,6 +401,10 @@ export default function Cotacao({ produtos }: CotacaoProps) {
 
         const selecionadoIdx = selecoes[item.id] ?? sugestoes[0]?.idx ?? ''
         const selecionado = sugestoes.find((s) => s.idx === selecionadoIdx) ?? null
+        // T-F1-009 debug (pedido do champion): o alerta orienta a ESCOLHA — depois que
+        // o vendedor confirma a seleção (mesmo que seja o produto já sugerido), ele some.
+        const selecaoConfirmada = selecoes[item.id] !== undefined
+        const alertaVisivel = alerta && !selecaoConfirmada ? alerta : null
 
         const maoObra =
           selecionado && numero !== null
@@ -421,7 +425,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           item,
           sugestoes,
           selecionado,
-          alerta,
+          alerta: alertaVisivel,
           tamanho: rotulo,
           quantidade,
           objetivo,
