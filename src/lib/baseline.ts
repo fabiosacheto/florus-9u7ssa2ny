@@ -1,10 +1,14 @@
-/* T-F1-010 — Contrato de eventos e cálculo do Relatório de Baseline (SPEC-1-004).
+/* T-F1-010/T-F1-011 — Contrato de eventos, cálculo e QUALIDADE DE DADOS do Relatório de Baseline
+   (SPEC-1-004).
    CA-1-018: dicionário com fonte, evento, campos, timestamp, ator, estado e uso.
    CA-1-020: todo número publicado carrega fórmula, fonte, período, cobertura e confiança.
-   CA-1-022: par de sucesso + acurácia aparecem como BLOQUEADOS (RN-1.018) — nunca meta inventada.
-   RN-1.017: evento ausente/duplicado/contraditório → caso não calculável, sem interpolação.
-   Timezone: PocketBase grava UTC ("2026-09-21 21:25:28.254Z"); as janelas do relatório
-   são calculadas no fuso de Brasília (UTC-3 fixo — Brasil sem horário de verão desde 2019). */
+   CA-1-021: evento ausente, duplicado, contraditório ou com timestamp inválido fica fora do
+   cálculo, é CONTADO na qualidade dos dados e nunca é interpolado.
+   CA-1-019: estimativa de ata/vídeo nunca vira baseline. CA-1-022: par de sucesso e acurácia
+   aparecem como BLOQUEADOS (RN-1.018) — nunca meta inventada.
+   Timezone: PocketBase grava UTC ("2026-09-21 21:25:28.254Z"); janelas do relatório no fuso de
+   Brasília (UTC-3 fixo). Timestamp sem indicador de fuso é interpretado como Brasília e
+   sinalizado (não depende do fuso do navegador). */
 
 export interface PedidoBaseline {
   pedido_id: string
@@ -19,6 +23,7 @@ export interface PedidoBaseline {
 }
 
 export interface EventoAuditoria {
+  event_id?: string
   acao: string
   campo: string
   antes: string
@@ -27,6 +32,16 @@ export interface EventoAuditoria {
   ator_papel: string
   resultado: string
   created: string
+}
+
+export interface QualidadeDados {
+  total_eventos: number
+  eventos_validos: number
+  duplicados: number
+  timestamp_invalido: number
+  timezone_divergente: number
+  contraditorios: number
+  dado_pessoal: number
 }
 
 export type PresetPeriodo =
@@ -68,6 +83,7 @@ export interface ResultadoBaseline {
   porEstado: { estado: string; n: number }[]
   bloqueadas: MetricaBloqueada[]
   duplicatasLegadas: { pedido_id: string; registros: number }[]
+  qualidade: QualidadeDados
   geradoEm: Date
 }
 
@@ -102,6 +118,109 @@ export function fmtDataHora(d: Date): string {
   const hh = String(z.getUTCHours()).padStart(2, '0')
   const mm = String(z.getUTCMinutes()).padStart(2, '0')
   return `${fmtData(d)} ${hh}:${mm}`
+}
+
+/* ---------- T-F1-011: validação de timestamps, duplicidade, fuso e dado pessoal ---------- */
+
+const RE_TS =
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$/
+const RE_EMAIL = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/
+const RE_FONE = /\+?55\s?\(?\d{2}\)?\s?9?\d{4}-?\d{4}/
+const RE_CPF = /\d{3}\.\d{3}\.\d{3}-\d{2}/
+
+/** Parse determinístico e seguro de timestamp.
+   - Com fuso (Z ou ±HH:MM): valida calendário (rejeita 2026-13-45, 30 de fevereiro etc.).
+   - Sem fuso: interpreta como horário de Brasília e sinaliza tzDivergente (nunca usa o fuso
+     do navegador — comportamento que variaria por máquina).
+   - Inválido: date=null; o evento é excluído do cálculo e contado (nunca interpolado). */
+export function parseSeguro(s: string): { date: Date | null; tzDivergente: boolean } {
+  const m = RE_TS.exec((s || '').trim())
+  if (!m) return { date: null, tzDivergente: false }
+  const ano = Number(m[1])
+  const mes = Number(m[2])
+  const dia = Number(m[3])
+  const hora = Number(m[4])
+  const min = Number(m[5])
+  const seg = Number(m[6])
+  const msStr = m[7]
+  const tz = m[8]
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || hora > 23 || min > 59 || seg > 60) {
+    return { date: null, tzDivergente: false }
+  }
+  const msNum = msStr ? Number('0.' + msStr) * 1000 : 0
+  let utcMs: number
+  let tzDivergente = false
+  if (!tz) {
+    // sem fuso → Brasília (UTC-3): soma 3h ao relógio para obter UTC
+    utcMs = Date.UTC(ano, mes - 1, dia, hora + 3, min, seg, msNum)
+    tzDivergente = true
+  } else {
+    let offsetMin = 0
+    if (tz !== 'Z') {
+      const sinal = tz[0] === '-' ? -1 : 1
+      const oh = Number(tz.slice(1, 3))
+      const om = Number(tz.slice(-2))
+      offsetMin = sinal * (oh * 60 + om)
+    }
+    utcMs = Date.UTC(ano, mes - 1, dia, hora, min, seg, msNum) - offsetMin * 60000
+  }
+  // probe: rejeita datas de calendário impossíveis (ex.: 30 de fevereiro)
+  const probe = new Date(utcMs)
+  const z = new Date(probe.getTime() + (tzDivergente ? 0 : 0)) // no-op, clareza
+  if (z.getUTCDate() !== dia || z.getUTCMonth() !== mes - 1)
+    return { date: null, tzDivergente: false }
+  return { date: probe, tzDivergente }
+}
+
+/** Detecta dado pessoal desnecessário em valores de evento (e-mail, telefone +55, CPF).
+   O valor NUNCA é exibido no relatório — apenas sinalizado (CA-1-023). */
+export function temDadoPessoal(antes: string, depois: string): boolean {
+  const txt = `${antes || ''} ${depois || ''}`
+  return RE_EMAIL.test(txt) || RE_FONE.test(txt) || RE_CPF.test(txt)
+}
+
+/** Valida a lista de eventos: remove duplicados (mesmo event_id), timestamps inválidos,
+   sinaliza fuso divergente e dado pessoal. Válidos saem com _d (Date) anexado. */
+export function validarEventos(eventos: EventoAuditoria[]): {
+  validos: (EventoAuditoria & { _d: Date })[]
+  qualidade: Pick<
+    QualidadeDados,
+    | 'total_eventos'
+    | 'eventos_validos'
+    | 'duplicados'
+    | 'timestamp_invalido'
+    | 'timezone_divergente'
+    | 'dado_pessoal'
+  >
+} {
+  const vistos = new Set<string>()
+  const validos: (EventoAuditoria & { _d: Date })[] = []
+  const qualidade = {
+    total_eventos: eventos.length,
+    eventos_validos: 0,
+    duplicados: 0,
+    timestamp_invalido: 0,
+    timezone_divergente: 0,
+    dado_pessoal: 0,
+  }
+  eventos.forEach((a, i) => {
+    const eid = a.event_id || `sem-id-${i}`
+    if (vistos.has(eid)) {
+      qualidade.duplicados += 1
+      return
+    }
+    vistos.add(eid)
+    const { date, tzDivergente } = parseSeguro(a.created)
+    if (!date) {
+      qualidade.timestamp_invalido += 1
+      return
+    }
+    if (tzDivergente) qualidade.timezone_divergente += 1
+    if (temDadoPessoal(a.antes, a.depois)) qualidade.dado_pessoal += 1
+    validos.push({ ...a, _d: date })
+  })
+  qualidade.eventos_validos = validos.length
+  return { validos, qualidade }
 }
 
 /** Presets de período do seletor; limites sempre calculados no fuso de Brasília. */
@@ -268,22 +387,28 @@ export const DICIONARIO_EVENTOS: {
   },
 ]
 
-/** Calcula o baseline do período. Espelha a validação local em Python (tmp/tf1010-validacao.py).
-   Regras: versões substituídas saem da contagem; duplicata por pedido_id conta o updated
-   mais recente uma única vez; caso sem evento fica não calculável (RN-1.017). */
+/** Calcula o baseline do período com validação de qualidade (T-F1-011).
+   Espelha tmp/tf1011-tdd.py (GREEN). Regras:
+   - versões substituídas saem da contagem; duplicata por pedido_id conta o updated mais
+     recente uma única vez;
+   - eventos duplicados (event_id) contam uma única vez;
+   - timestamp inválido exclui o evento do cálculo e é contado (nunca interpola, RN-1.017);
+   - timestamp sem fuso é interpretado como Brasília e sinalizado;
+   - evento contraditório (estado→pronto ANTES do pedido existir) é excluído do cálculo e
+     contado — tempo negativo jamais é publicado;
+   - dado pessoal é sinalizado e nunca exibido (CA-1-023). */
 export function calcularBaseline(
   pedidos: PedidoBaseline[],
   auditoria: EventoAuditoria[],
   janela: Janela,
   agora = new Date(),
 ): ResultadoBaseline {
-  const noPeriodo = (s: string) => {
-    const t = parseUtc(s)
-    return t >= janela.inicio && t <= janela.fim
-  }
+  const { validos: eventos, qualidade } = validarEventos(auditoria)
+  const noPeriodoEv = (d: Date) => d >= janela.inicio && d <= janela.fim
 
   // Vigentes: sem substituido_por; duplicata por pedido_id → updated mais recente (duplicata não soma)
   const grupos = new Map<string, PedidoBaseline[]>()
+  let createdInvalido = 0
   for (const p of pedidos) {
     if (p.substituido_por) continue
     const lista = grupos.get(p.pedido_id) || []
@@ -297,7 +422,17 @@ export function calcularBaseline(
     vigentes.push(lista[0])
     if (lista.length > 1) duplicatasLegadas.push({ pedido_id: pid, registros: lista.length })
   }
-  const noPeriodoVig = vigentes.filter((v) => noPeriodo(v.created))
+  const vigentesComData = vigentes
+    .map((v) => ({ v, d: parseSeguro(v.created).date }))
+    .filter((x) => {
+      if (!x.d) {
+        createdInvalido += 1
+        return false
+      }
+      return true
+    })
+  const noPeriodoVig = vigentesComData.filter((x) => noPeriodoEv(x.d)).map((x) => x.v)
+  if (createdInvalido > 0) qualidade.timestamp_invalido += createdInvalido
 
   const contEstado = new Map<string, number>()
   for (const v of noPeriodoVig) {
@@ -320,34 +455,39 @@ export function calcularBaseline(
   const prontos = noPeriodoVig.filter((v) => v.estado === 'pronto_para_atendimento')
   const tempos: number[] = []
   for (const v of prontos) {
-    const evs = auditoria
+    const criado = parseSeguro(v.created).date
+    if (!criado) continue
+    const evs = eventos
       .filter(
         (a) =>
           a.pedido_id_ref === v.pedido_id &&
           a.campo === 'estado' &&
           (a.depois || '') === 'pronto_para_atendimento' &&
-          noPeriodo(a.created),
+          noPeriodoEv(a._d),
       )
-      .map((a) => parseUtc(a.created).getTime())
-    if (evs.length) tempos.push((Math.min(...evs) - parseUtc(v.created).getTime()) / 3600000)
+      .map((a) => a._d)
+    // CA-1-021: evento contraditório (antes do pedido existir) não calcula — sem tempo negativo
+    const evsValidos = evs.filter((d) => d.getTime() >= criado.getTime())
+    qualidade.contraditorios += evs.length - evsValidos.length
+    if (evsValidos.length) tempos.push((Math.min(...evsValidos) - criado.getTime()) / 3600000)
   }
   const semEvento = prontos.length - tempos.length
 
-  const redistr = auditoria.filter(
-    (a) => a.acao === 'editar' && a.campo === 'responsavel_id' && noPeriodo(a.created),
+  const redistr = eventos.filter(
+    (a) => a.acao === 'editar' && a.campo === 'responsavel_id' && noPeriodoEv(a._d),
   ).length
-  const escalon = auditoria.filter(
-    (a) => a.acao === 'editar' && a.campo === 'prioridade' && noPeriodo(a.created),
+  const escalon = eventos.filter(
+    (a) => a.acao === 'editar' && a.campo === 'prioridade' && noPeriodoEv(a._d),
   ).length
   const negPapel = new Map<string, number>()
-  for (const a of auditoria) {
-    if (a.acao === 'negar' && noPeriodo(a.created)) {
+  for (const a of eventos) {
+    if (a.acao === 'negar' && noPeriodoEv(a._d)) {
       const papel = a.ator_papel || '—'
       negPapel.set(papel, (negPapel.get(papel) || 0) + 1)
     }
   }
   const comCriar = noPeriodoVig.filter((v) =>
-    auditoria.some((a) => a.acao === 'criar' && a.pedido_id_ref === v.pedido_id),
+    eventos.some((a) => a.acao === 'criar' && a.pedido_id_ref === v.pedido_id),
   ).length
 
   const confiancaPorN = (n: number): LinhaMetrica['confianca'] =>
@@ -383,7 +523,8 @@ export function calcularBaseline(
         ? `${fmt1(tempos.reduce((a, b) => a + b, 0) / tempos.length)} h`
         : 'Não calculável',
       calculavel: tempos.length > 0,
-      formula: 'média (primeiro evento estado→pronto_para_atendimento − created do pedido)',
+      formula:
+        'média (primeiro evento estado→pronto_para_atendimento − created do pedido); eventos contraditórios ou duplicados não entram',
       fonte: 'coleção auditoria (campo=estado) + pedidos (created)',
       cobertura: `${tempos.length} de ${prontos.length} casos com evento${
         semEvento > 0 ? ` — ${semEvento} sem evento (não interpolado, RN-1.017)` : ''
@@ -396,7 +537,8 @@ export function calcularBaseline(
       nome: 'Redistribuições de responsável',
       valor: String(redistr),
       calculavel: true,
-      formula: 'contagem de eventos editar(campo=responsavel_id) no período',
+      formula:
+        'contagem de eventos editar(campo=responsavel_id) no período; evento duplicado conta uma única vez',
       fonte: 'coleção auditoria',
       cobertura: 'eventos desde 24/09/2026 (início da auditoria)',
       confianca: 'alta',
@@ -485,5 +627,5 @@ export function calcularBaseline(
     },
   ]
 
-  return { janela, linhas, porEstado, bloqueadas, duplicatasLegadas, geradoEm: agora }
+  return { janela, linhas, porEstado, bloqueadas, duplicatasLegadas, qualidade, geradoEm: agora }
 }

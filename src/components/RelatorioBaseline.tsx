@@ -1,7 +1,9 @@
-/* T-F1-010 — Relatório de Baseline (SPEC-1-004, CA-1-018/020/022).
+/* T-F1-010/T-F1-011 — Relatório de Baseline (SPEC-1-004, CA-1-018/019/020/021/022).
    Acesso: gestor/admin (a auditoria tem RLS de gestor/admin; vendedor não deveria chegar aqui).
    Cada número exibe fórmula, fonte, período, cobertura e confiança (CA-1-020).
    Métricas sem evento/fórmula aparecem como BLOQUEADAS — nunca como meta inventada (CA-1-022).
+   Seção "Qualidade dos dados" (T-F1-011): duplicados, timestamps inválidos, fuso divergente,
+   eventos contraditórios e dado pessoal são contados e nunca interpolados (CA-1-021/023).
    Falha de leitura da auditoria é EXIBIDA, não mascarada (padrão UsuariosAcessos). */
 
 import { useEffect, useMemo, useState } from 'react'
@@ -69,10 +71,9 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
       })
       setPedidos(ps)
       try {
-        const evs = await pb.collection('auditoria').getFullList<EventoAuditoria>({
-          sort: '-created',
-          fields: 'acao,campo,antes,depois,pedido_id_ref,ator_papel,resultado,created',
-        })
+        const evs = await pb
+          .collection('auditoria')
+          .getFullList<EventoAuditoria>({ sort: '-created' })
         setEventos(evs)
         setErroAuditoria(false)
       } catch {
@@ -149,6 +150,14 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
       </Card>
     )
   }
+
+  const q = resultado.qualidade
+  const semProblema =
+    q.duplicados === 0 &&
+    q.timestamp_invalido === 0 &&
+    q.timezone_divergente === 0 &&
+    q.contraditorios === 0 &&
+    q.dado_pessoal === 0
 
   return (
     <Card className="w-full max-w-6xl mx-auto print:border-0">
@@ -244,6 +253,93 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
                     .join(', ')}
                   . Nenhuma correção silenciosa foi feita nos dados de origem (RN-1.017).
                 </p>
+              )}
+            </section>
+
+            {/* Qualidade dos dados (T-F1-011, CA-1-021) */}
+            <section className="space-y-3">
+              <h3 className="text-base font-semibold border-b pb-1">
+                Qualidade dos dados (CA-1-021)
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Eventos com problema são excluídos do cálculo e contados aqui — nunca interpolados
+                nem publicados como fato. O valor de um evento com dado pessoal nunca é exibido
+                (CA-1-023).
+              </p>
+              {erroAuditoria ? (
+                <p className="text-sm text-destructive">
+                  Qualidade não verificável — a auditoria não pôde ser lida.
+                </p>
+              ) : semProblema ? (
+                <p className="text-sm text-green-700">
+                  Nenhuma inconsistência nos {q.total_eventos} eventos lidos: sem duplicidade, sem
+                  timestamp inválido, sem divergência de fuso, sem evento contraditório e sem dado
+                  pessoal exposto.
+                </p>
+              ) : (
+                <div className="border rounded-lg overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-muted/50">
+                        <th className="text-left px-3 py-2 font-medium">Verificação</th>
+                        <th className="text-left px-3 py-2 font-medium">Eventos afetados</th>
+                        <th className="text-left px-3 py-2 font-medium">Tratamento</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {q.duplicados > 0 && (
+                        <tr className="border-t">
+                          <td className="px-3 py-2 font-medium">
+                            Evento duplicado (mesmo event_id)
+                          </td>
+                          <td className="px-3 py-2">{q.duplicados}</td>
+                          <td className="px-3 py-2 text-xs">
+                            Conta uma única vez; a repetição não soma (idempotência).
+                          </td>
+                        </tr>
+                      )}
+                      {q.timestamp_invalido > 0 && (
+                        <tr className="border-t">
+                          <td className="px-3 py-2 font-medium">Timestamp inválido</td>
+                          <td className="px-3 py-2">{q.timestamp_invalido}</td>
+                          <td className="px-3 py-2 text-xs">
+                            Data impossível ou fora do formato — evento excluído do cálculo, não
+                            interpolado (RN-1.017).
+                          </td>
+                        </tr>
+                      )}
+                      {q.timezone_divergente > 0 && (
+                        <tr className="border-t">
+                          <td className="px-3 py-2 font-medium">Timestamp sem fuso declarado</td>
+                          <td className="px-3 py-2">{q.timezone_divergente}</td>
+                          <td className="px-3 py-2 text-xs">
+                            Interpretado como horário de Brasília (UTC-3), independentemente do fuso
+                            do navegador.
+                          </td>
+                        </tr>
+                      )}
+                      {q.contraditorios > 0 && (
+                        <tr className="border-t">
+                          <td className="px-3 py-2 font-medium">Evento contraditório</td>
+                          <td className="px-3 py-2">{q.contraditorios}</td>
+                          <td className="px-3 py-2 text-xs">
+                            Ex.: estado→pronto antes do pedido existir — excluído do cálculo; tempo
+                            negativo jamais é publicado.
+                          </td>
+                        </tr>
+                      )}
+                      {q.dado_pessoal > 0 && (
+                        <tr className="border-t">
+                          <td className="px-3 py-2 font-medium">Dado pessoal em valor de evento</td>
+                          <td className="px-3 py-2">{q.dado_pessoal}</td>
+                          <td className="px-3 py-2 text-xs">
+                            Sinalizado; o valor não é exibido neste relatório (CA-1-023).
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </section>
 
