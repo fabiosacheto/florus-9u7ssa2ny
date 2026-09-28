@@ -13,6 +13,7 @@ import { toast } from '@/components/ui/use-toast'
 import pb from '@/lib/pocketbase/client'
 import { ClientResponseError } from 'pocketbase'
 import { podeTrocarResponsavel } from '@/lib/papeis'
+import { gerarProximoNumero } from '@/lib/numeroPedido'
 
 interface ItemProduto {
   id: string
@@ -99,9 +100,10 @@ function ehSessaoExpirada(err: unknown): boolean {
 interface DetalhePedidoProps {
   pedido: Pedido
   onEditar: () => void
+  onVoltar?: () => void
 }
 
-export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) {
+export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePedidoProps) {
   const podeGovernar = podeTrocarResponsavel()
   // Campos obrigatórios da entrada e o que falta (pendência) ou precisa revisão (formato)
   const pendencias: string[] = []
@@ -395,6 +397,103 @@ export default function DetalhePedido({ pedido, onEditar }: DetalhePedidoProps) 
                   </p>
                 )}
               </div>
+            </div>
+
+            {/* T-F1-009 — Rollback aprovado (CA-1-017, RN-1.015): restaura a última
+                versão aprovada como NOVA versão (nunca apaga histórico). Motivo
+                obrigatório; aprovador é o gestor logado; auditado server-side. */}
+            <div className="space-y-2 md:col-span-2 border-t pt-3">
+              <Label htmlFor="rollback_motivo">
+                Rollback — restaurar a versão anterior deste pedido (motivo obrigatório)
+              </Label>
+              <Input
+                id="rollback_motivo"
+                placeholder="Ex.: proposta enviada com preço errado — restaurar conforme aprovado"
+              />
+              <Button
+                variant="outline"
+                onClick={async (ev) => {
+                  const input = ev.currentTarget.previousElementSibling as HTMLInputElement | null
+                  const motivo = input?.value?.trim() || ''
+                  if (motivo.length < 10) {
+                    toast({
+                      title: 'Motivo obrigatório',
+                      description:
+                        'Descreva em pelo menos 10 caracteres por que o rollback está sendo aprovado.',
+                      variant: 'destructive',
+                    })
+                    return
+                  }
+                  try {
+                    // 1. localizar a versão anterior da linhagem
+                    const linhagem = pedido.pedido_origem || pedido.pedido_id
+                    const todos = await pb.collection('pedidos').getFullList({
+                      filter: `pedido_origem = "${linhagem}" || pedido_id = "${linhagem}"`,
+                      sort: '-versao',
+                    })
+                    const anterior = todos
+                      .filter(
+                        (r) => r.id !== pedido.id && (r.versao || 1) === (pedido.versao || 1) - 1,
+                      )
+                      .sort((a, b) => (b.versao || 1) - (a.versao || 1))[0]
+                    if (!anterior) {
+                      toast({
+                        title: 'Nenhuma versão anterior encontrada',
+                        description:
+                          'Este pedido é a primeira versão da linhagem — não há o que restaurar.',
+                        variant: 'destructive',
+                      })
+                      return
+                    }
+                    // 2. gerar número para a nova versão (rollback)
+                    const novoNumero = await gerarProximoNumero()
+                    // 3. criar a nova versão copiando o conteúdo da anterior, marcada como rollback
+                    const conteudo = { ...anterior }
+                    delete conteudo.id
+                    delete conteudo.created
+                    delete conteudo.updated
+                    delete conteudo.substituido_por
+                    delete conteudo.collectionId
+                    delete conteudo.collectionName
+                    delete conteudo.expand
+                    await pb.collection('pedidos').create({
+                      ...conteudo,
+                      pedido_id: novoNumero,
+                      pedido_origem: linhagem,
+                      versao: (pedido.versao || 1) + 1,
+                      rollback_de: anterior.pedido_id,
+                      motivo: motivo,
+                      aprovador_rollback: pb.authStore.model?.email || '',
+                    })
+                    // 4. marcar a versão atual como substituída pela de rollback
+                    await pb.collection('pedidos').update(pedido.id!, {
+                      estado: 'rascunho',
+                      substituido_por: novoNumero,
+                    })
+                    toast({
+                      title: 'Rollback executado',
+                      description: `Pedido ${novoNumero} criado restaurando a versão ${anterior.pedido_id}. Histórico preservado — registre a decisão.`,
+                    })
+                    onVoltar?.()
+                  } catch (err) {
+                    const msg =
+                      err instanceof ClientResponseError && err.response?.message
+                        ? err.response.message
+                        : 'Somente o gestor pode executar rollback (e ele exige motivo).'
+                    toast({
+                      title: ehSessaoExpirada(err) ? 'Sessão expirada' : 'Ação negada',
+                      description: msg,
+                      variant: 'destructive',
+                    })
+                  }
+                }}
+              >
+                Restaurar versão anterior (rollback)
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                O rollback cria uma nova versão com o conteúdo da anterior — nada é apagado
+                (RN-1.015). Aprovação registrada com seu usuário e o motivo acima.
+              </p>
             </div>
           </section>
         )}

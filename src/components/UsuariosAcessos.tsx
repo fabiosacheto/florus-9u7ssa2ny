@@ -223,7 +223,61 @@ export default function UsuariosAcessos({ onVoltar }: { onVoltar: () => void }) 
 
         {/* Auditoria */}
         <section className="space-y-3">
-          <h3 className="text-base font-semibold border-b pb-1">Auditoria (últimos 50 eventos)</h3>
+          <h3 className="text-base font-semibold border-b pb-1">
+            <span>
+              Auditoria{' '}
+              {eventos.length >= 50 ? `(últimos 50 eventos)` : `(${eventos.length} eventos)`}
+            </span>
+          </h3>
+          {eventos.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                // T-F1-009 — exportação mínima de auditoria (SPEC-1-003): CSV com os
+                // eventos exibidos; download direto no navegador do gestor/admin.
+                const cab = [
+                  'quando',
+                  'ator',
+                  'papel',
+                  'acao',
+                  'pedido',
+                  'campo',
+                  'antes',
+                  'depois',
+                  'motivo',
+                  'resultado',
+                ]
+                const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+                const linhas = eventos.map((e) =>
+                  [
+                    e.created,
+                    e.ator_nome,
+                    e.ator_papel,
+                    e.acao,
+                    e.pedido_id_ref,
+                    e.campo,
+                    e.antes,
+                    e.depois,
+                    e.motivo,
+                    e.resultado,
+                  ]
+                    .map(esc)
+                    .join(','),
+                )
+                const csv = '\uFEFF' + cab.join(',') + '\n' + linhas.join('\n')
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+                const url = URL.createObjectURL(blob)
+                const a = document.createElement('a')
+                a.href = url
+                a.download = `auditoria-florus-${new Date().toISOString().slice(0, 10)}.csv`
+                a.click()
+                URL.revokeObjectURL(url)
+              }}
+            >
+              Exportar CSV
+            </Button>
+          )}
           {erroAuditoria ? (
             <p className="text-sm text-destructive">
               Não foi possível carregar a auditoria (sem permissão ou indisponível). Confirme seu

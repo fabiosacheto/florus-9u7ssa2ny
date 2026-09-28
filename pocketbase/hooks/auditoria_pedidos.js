@@ -1,5 +1,7 @@
 // pocketbase/hooks/auditoria_pedidos.js
 // T-F1-007 — Auditoria server-side das ações sensíveis em `pedidos`.
+// T-F1-009 — Rollback: evento acao=rollback no CREATE (novo registro com
+// rollback_de preenchido); vendedor não pode fazer rollback (RN-1.015).
 // Registra ator, papel, ação, campo, antes/depois, motivo (do body quando houver),
 // versão e resultado. Escrita na coleção `auditoria` é exclusiva dos hooks.
 // Campos sensíveis: estado, vendedor_id (troca de cliente), acesso_extra
@@ -19,6 +21,7 @@ onRecordCreateRequest((e) => {
   const ator_papel = auth ? auth.get('role') || '' : ''
   const motivo = e.requestInfo().body?.motivo || ''
   const r = e.record
+  const ehRollback = !!r.getString('rollback_de')
 
   try {
     const col = $app.findCollectionByNameOrId('auditoria')
@@ -30,10 +33,10 @@ onRecordCreateRequest((e) => {
     ev.set('ator_id', ator_id)
     ev.set('ator_nome', ator_nome)
     ev.set('ator_papel', ator_papel)
-    ev.set('acao', 'criar')
+    ev.set('acao', ehRollback ? 'rollback' : 'criar')
     ev.set('pedido_id_ref', r.getString('pedido_id'))
-    ev.set('campo', '')
-    ev.set('antes', '')
+    ev.set('campo', ehRollback ? 'rollback_de' : '')
+    ev.set('antes', ehRollback ? r.getString('rollback_de') : '')
     ev.set('depois', r.getString('pedido_id'))
     ev.set('motivo', motivo)
     ev.set('versao', r.getInt('versao') || 1)
@@ -82,6 +85,14 @@ onRecordUpdateRequest((e) => {
       console.error('auditoria: falha ao registrar', campo, err)
       return false
     }
+  }
+
+  // T-F1-009 (RN-1.015): rollback é do gestor/admin — vendedor não restaura versão.
+  const rollbackDeNovo = e.record.getString('rollback_de')
+  const rollbackDeAntes = original.getString('rollback_de')
+  if (papel === 'vendedor' && rollbackDeNovo && rollbackDeNovo !== rollbackDeAntes) {
+    registrar('negar', 'rollback_de', rollbackDeAntes, rollbackDeNovo, 'negado')
+    throw new BadRequestError('Somente o gestor pode restaurar uma versão anterior (rollback).')
   }
 
   // RN-1.012 + T-F1-006 (CA-1-011): vendedor não muda responsável (redistribuição
@@ -150,6 +161,7 @@ onRecordUpdateRequest((e) => {
     'razao_social',
     'cnpj',
     'produtos',
+    'rollback_de',
   ]
   let mudouSensivel = false
   for (const campo of CAMPOS_SENSIVEIS) {
