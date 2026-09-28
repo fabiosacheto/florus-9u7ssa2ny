@@ -534,6 +534,19 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
         const reg = await pb.collection('pedidos').create(dados)
         id = reg.id
       }
+      // T-F1-009 debug (relato do champion): rascunho de uma NOVA VERSÃO precisa
+      // marcar a anterior como substituída — sem isso ficam duas versões vigentes
+      // na mesma linhagem e a alteração "some" (está na versão nova, não na antiga).
+      if (versaoDe && !versaoDe.substituido_por) {
+        try {
+          await pb.collection('pedidos').update(versaoDe.id!, {
+            estado: 'rascunho',
+            substituido_por: pedido.pedido_id,
+          })
+        } catch (_) {
+          // se a marcação falhar, o envio revalida e o aviso de reconciliação cobre
+        }
+      }
       const atualizado = { ...pedido, id, estado: 'rascunho' as const }
       setPedido(atualizado)
       setStatusTentativa('rascunho')
