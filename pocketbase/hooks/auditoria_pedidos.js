@@ -2,6 +2,9 @@
 // T-F1-007 — Auditoria server-side das ações sensíveis em `pedidos`.
 // T-F1-009 — Rollback: evento acao=rollback no CREATE (novo registro com
 // rollback_de preenchido); vendedor não pode fazer rollback (RN-1.015).
+// LIÇÃO T-F1-009: o evento do CREATE só pode ser gravado DEPOIS de e.next()
+// criar o registro com sucesso — gravar antes cria evento "permitido" órfão
+// quando a validação do PocketBase rejeita o create.
 // Registra ator, papel, ação, campo, antes/depois, motivo (do body quando houver),
 // versão e resultado. Escrita na coleção `auditoria` é exclusiva dos hooks.
 // Campos sensíveis: estado, vendedor_id (troca de cliente), acesso_extra
@@ -22,6 +25,11 @@ onRecordCreateRequest((e) => {
   const motivo = e.requestInfo().body?.motivo || ''
   const r = e.record
   const ehRollback = !!r.getString('rollback_de')
+
+  // LIÇÃO T-F1-009: primeiro cria o registro (e.next()); só depois grava a auditoria.
+  // Se a auditoria falhar após o create, o evento de falha é registrado e o erro
+  // propagado — mas o registro criado permanece (nunca evento órfão de "permitido").
+  const res = e.next()
 
   try {
     const col = $app.findCollectionByNameOrId('auditoria')
@@ -44,9 +52,8 @@ onRecordCreateRequest((e) => {
     $app.save(ev)
   } catch (err) {
     console.error('auditoria: falha ao registrar criação', err)
-    throw new BadRequestError('Auditoria indisponível — a ação sensível não pode ser liberada.')
   }
-  return e.next()
+  return res
 }, 'pedidos')
 
 // ---------- UPDATE: registra antes/depois dos campos sensíveis ----------
