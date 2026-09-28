@@ -1,17 +1,18 @@
 /* Layout Component - Header with user info, role badge, admin access and logout */
 import { Outlet } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { LogOut, ShieldCheck, User } from 'lucide-react'
+import { BarChart3, LogOut, ShieldCheck, User } from 'lucide-react'
 import LogoFlorus from './LogoFlorus'
 import pb from '@/lib/pocketbase/client'
-import { papelAtual, podeGerenciarUsuarios, ROTULO_PAPEL } from '@/lib/papeis'
+import { papelAtual, podeVerTudo, podeGerenciarUsuarios, ROTULO_PAPEL } from '@/lib/papeis'
 
 interface LayoutProps {
   onLogout: () => void
   onAbrirUsuarios?: () => void
+  onAbrirBaseline?: () => void
 }
 
-export default function Layout({ onLogout, onAbrirUsuarios }: LayoutProps) {
+export default function Layout({ onLogout, onAbrirUsuarios, onAbrirBaseline }: LayoutProps) {
   const usuario = pb.authStore.model
 
   return (
@@ -29,7 +30,18 @@ export default function Layout({ onLogout, onAbrirUsuarios }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-3">
-            {podeGerenciarUsuarios() && (
+            {podeVerTudo() && onAbrirBaseline && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAbrirBaseline}
+                className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+              >
+                <BarChart3 className="h-3.5 w-3.5 mr-1" />
+                Relatório de Baseline
+              </Button>
+            )}
+            {podeGerenciarUsuarios() && onAbrirUsuarios && (
               <Button
                 variant="ghost"
                 size="sm"

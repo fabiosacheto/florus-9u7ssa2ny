@@ -9,17 +9,20 @@ import Index from './pages/Index'
 import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
 import UsuariosAcessos from './components/UsuariosAcessos'
+import RelatorioBaseline from './components/RelatorioBaseline'
 import pb from '@/lib/pocketbase/client'
-import { podeGerenciarUsuarios } from '@/lib/papeis'
+import { podeGerenciarUsuarios, podeVerTudo } from '@/lib/papeis'
 
 const App = () => {
   const [autenticado, setAutenticado] = useState(pb.authStore.isValid)
   const [verUsuarios, setVerUsuarios] = useState(false)
+  const [verBaseline, setVerBaseline] = useState(false)
 
   useEffect(() => {
     const unsubscribe = pb.authStore.onChange(() => {
       setAutenticado(pb.authStore.isValid)
       setVerUsuarios(false)
+      setVerBaseline(false)
     })
     return () => unsubscribe()
   }, [])
@@ -27,12 +30,14 @@ const App = () => {
   function handleLoginSuccess() {
     setAutenticado(true)
     setVerUsuarios(false)
+    setVerBaseline(false)
   }
 
   function handleLogout() {
     pb.authStore.clear()
     setAutenticado(false)
     setVerUsuarios(false)
+    setVerBaseline(false)
   }
 
   return (
@@ -47,13 +52,19 @@ const App = () => {
             <>
               <Route
                 element={
-                  <Layout onLogout={handleLogout} onAbrirUsuarios={() => setVerUsuarios(true)} />
+                  <Layout
+                    onLogout={handleLogout}
+                    onAbrirUsuarios={() => setVerUsuarios(true)}
+                    onAbrirBaseline={() => setVerBaseline(true)}
+                  />
                 }
               >
                 <Route
                   path="/"
                   element={
-                    verUsuarios && podeGerenciarUsuarios() ? (
+                    verBaseline && podeVerTudo() ? (
+                      <RelatorioBaseline onVoltar={() => setVerBaseline(false)} />
+                    ) : verUsuarios && podeGerenciarUsuarios() ? (
                       <UsuariosAcessos onVoltar={() => setVerUsuarios(false)} />
                     ) : (
                       <Index />
