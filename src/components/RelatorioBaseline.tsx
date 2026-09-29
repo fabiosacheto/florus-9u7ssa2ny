@@ -24,16 +24,21 @@ import { Printer } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { podeVerTudo } from '@/lib/papeis'
 import {
+  amostraAnonima,
   calcularBaseline,
   DICIONARIO_EVENTOS,
   fmtDataHora,
   resolverJanela,
+  varreduraExposicao,
   type EventoAuditoria,
   type Janela,
   type PedidoBaseline,
   type PresetPeriodo,
   type ResultadoBaseline,
 } from '@/lib/baseline'
+
+/** T-F1-012: versão do relatório — incrementa a cada mudança de estrutura/fórmula. */
+const VERSAO_RELATORIO = 'v1.0'
 
 const PRESETS: { valor: PresetPeriodo; rotulo: string }[] = [
   { valor: 'mes_corrente', rotulo: 'Mês corrente' },
@@ -159,6 +164,31 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
     q.contraditorios === 0 &&
     q.dado_pessoal === 0
 
+  // T-F1-012 (CA-1-023): varredura de exposição sobre os campos que o relatório carrega
+  // (mesma lista do fields da consulta) + amostras anonimizadas dos vigentes do período.
+  const varredura = useMemo(
+    () =>
+      varreduraExposicao([
+        ...pedidos.slice(0, 20).flatMap((p) => [
+          { rotulo: `pedido ${p.pedido_id} · estado`, valor: p.estado },
+          { rotulo: `pedido ${p.pedido_id} · responsável`, valor: p.responsavel_nome || '' },
+        ]),
+        ...eventos.slice(0, 50).flatMap((e) => [
+          { rotulo: `evento ${e.event_id || ''} · antes`, valor: e.antes || '' },
+          { rotulo: `evento ${e.event_id || ''} · depois`, valor: e.depois || '' },
+        ]),
+      ]),
+    [pedidos, eventos],
+  )
+  const amostras = useMemo(
+    () =>
+      pedidos
+        .filter((p) => !p.substituido_por)
+        .slice(0, 8)
+        .map(amostraAnonima),
+    [pedidos],
+  )
+
   return (
     <Card className="w-full max-w-6xl mx-auto print:border-0">
       <CardHeader>
@@ -174,6 +204,10 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
             </Button>
           </div>
         </div>
+        <p className="text-xs text-muted-foreground">
+          Relatório {VERSAO_RELATORIO} · gerado em {fmtDataHora(resultado.geradoEm)} · fuso de
+          Brasília · dicionário de eventos v1 · aceite do gestor/consultor ao final (T-F1-012).
+        </p>
         <p className="text-xs text-muted-foreground">
           Cada número carrega fórmula, fonte, período, cobertura e confiança (CA-1-020). Métricas
           sem evento ou sem fórmula aprovada aparecem como bloqueadas — nunca como meta inventada
@@ -428,6 +462,62 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
                   </tbody>
                 </table>
               </div>
+            </section>
+
+            {/* Amostras anonimizadas + varredura de exposição (T-F1-012, CA-1-023) */}
+            <section className="space-y-3">
+              <h3 className="text-base font-semibold border-b pb-1">
+                Amostras anonimizadas e rastreabilidade (CA-1-023)
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Cada número do relatório pode ser rastreado até a fonte pelo número do pedido
+                (consulta na Lista de Pedidos/auditoria). As amostras NÃO carregam nome, celular,
+                e-mail ou CNPJ — proteção estrutural de campos, não mascaramento. Varredura
+                automatizada por e-mail/telefone/CPF:{' '}
+                {varredura.limpo
+                  ? 'nenhum padrão de dado pessoal encontrado nos campos exibidos.'
+                  : `ATENÇÃO — padrões encontrados: ${varredura.achados
+                      .map((a) => `${a.padrao} em ${a.rotulo}`)
+                      .join(', ')}.`}
+              </p>
+              <div className="border rounded-lg overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-muted/50">
+                      <th className="text-left px-3 py-2 font-medium">Pedido (rastreável)</th>
+                      <th className="text-left px-3 py-2 font-medium">Estado</th>
+                      <th className="text-left px-3 py-2 font-medium">Criado em</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {amostras.map((a) => (
+                      <tr key={a.pedido_id} className="border-t">
+                        <td className="px-3 py-2 font-mono text-xs">{a.pedido_id}</td>
+                        <td className="px-3 py-2 text-xs">{a.estado}</td>
+                        <td className="px-3 py-2 text-xs">{a.criado_em}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            {/* Aceite do gestor/consultor (T-F1-012) */}
+            <section className="space-y-3">
+              <h3 className="text-base font-semibold border-b pb-1">
+                Aceite do gestor/consultor (T-F1-012)
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                O aceite (ou o bloqueio documentado) desta versão do relatório fica registrado na
+                entrega <code>05_entregas/T-F1-012</code> do repositório — com data, versão (
+                {VERSAO_RELATORIO}) e responsável. O relatório em si é somente leitura: não registra
+                aceite por tela, para que a aprovação fique versionada com o handoff.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Pendências de definição que bloqueiam o baseline válido (RN-1.018): fórmula de
+                acurácia, meta/tolerância e período comparável aprovado — decisão do gestor na hora
+                do relatório, entrando depois como linha de comparação.
+              </p>
             </section>
 
             {/* Dicionário de eventos */}

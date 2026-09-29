@@ -87,6 +87,37 @@ export interface ResultadoBaseline {
   geradoEm: Date
 }
 
+/** T-F1-012 (CA-1-023): varredura de exposição — padrões de dado pessoal em qualquer
+    texto que o relatório exiba. Nome/razão social são proteção ESTRUTURAL (o campo
+    nunca entra nas amostras); regex cobre e-mail, telefone e CPF. */
+const PADROES_DADO_PESSOAL: { padrao: string; rx: RegExp }[] = [
+  { padrao: 'e-mail', rx: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/ },
+  { padrao: 'telefone', rx: /\+?55?\s?\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}/ },
+  { padrao: 'CPF', rx: /\d{3}\.?\d{3}\.?\d{3}[-.]?\d{2}/ },
+]
+export function varreduraExposicao(itens: { rotulo: string; valor: string }[]): {
+  limpo: boolean
+  achados: { rotulo: string; padrao: string }[]
+} {
+  const achados: { rotulo: string; padrao: string }[] = []
+  for (const { rotulo, valor } of itens) {
+    const v = String(valor ?? '')
+    for (const { padrao, rx } of PADROES_DADO_PESSOAL) {
+      if (rx.test(v)) achados.push({ rotulo, padrao })
+    }
+  }
+  return { limpo: achados.length === 0, achados }
+}
+
+/** T-F1-012 (CA-1-023): amostra anonimizada — rastreável pelo pedido_id, sem dado pessoal. */
+export function amostraAnonima(p: { pedido_id: string; estado: string; created: string }): {
+  pedido_id: string
+  estado: string
+  criado_em: string
+} {
+  return { pedido_id: p.pedido_id, estado: p.estado, criado_em: (p.created || '').slice(0, 10) }
+}
+
 const MS_DIA = 86400000
 const FUSO_SP_MS = -3 * 3600 * 1000 // America/Sao_Paulo, UTC-3 fixo
 
