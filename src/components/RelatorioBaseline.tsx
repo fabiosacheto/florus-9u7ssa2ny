@@ -110,6 +110,32 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
     [pedidos, eventos, janela, agora],
   )
 
+  // T-F1-012 (CA-1-023): varredura de exposição sobre os campos que o relatório carrega
+  // (mesma lista do fields da consulta) + amostras anonimizadas dos vigentes.
+  // ANTES do return condicional (regra de hooks — v0.0.88 falhou o lint por isso).
+  const varredura = useMemo(
+    () =>
+      varreduraExposicao([
+        ...pedidos.slice(0, 20).flatMap((p) => [
+          { rotulo: `pedido ${p.pedido_id} · estado`, valor: p.estado },
+          { rotulo: `pedido ${p.pedido_id} · responsável`, valor: p.responsavel_nome || '' },
+        ]),
+        ...eventos.slice(0, 50).flatMap((e) => [
+          { rotulo: `evento ${e.event_id || ''} · antes`, valor: e.antes || '' },
+          { rotulo: `evento ${e.event_id || ''} · depois`, valor: e.depois || '' },
+        ]),
+      ]),
+    [pedidos, eventos],
+  )
+  const amostras = useMemo(
+    () =>
+      pedidos
+        .filter((p) => !p.substituido_por)
+        .slice(0, 8)
+        .map(amostraAnonima),
+    [pedidos],
+  )
+
   // Se a auditoria não pôde ser lida, métricas que dependem dela NÃO são exibidas como
   // válidas (CA-1-020: número sem fonte não vira fato).
   const resultado: ResultadoBaseline = useMemo(() => {
@@ -163,31 +189,6 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
     q.timezone_divergente === 0 &&
     q.contraditorios === 0 &&
     q.dado_pessoal === 0
-
-  // T-F1-012 (CA-1-023): varredura de exposição sobre os campos que o relatório carrega
-  // (mesma lista do fields da consulta) + amostras anonimizadas dos vigentes do período.
-  const varredura = useMemo(
-    () =>
-      varreduraExposicao([
-        ...pedidos.slice(0, 20).flatMap((p) => [
-          { rotulo: `pedido ${p.pedido_id} · estado`, valor: p.estado },
-          { rotulo: `pedido ${p.pedido_id} · responsável`, valor: p.responsavel_nome || '' },
-        ]),
-        ...eventos.slice(0, 50).flatMap((e) => [
-          { rotulo: `evento ${e.event_id || ''} · antes`, valor: e.antes || '' },
-          { rotulo: `evento ${e.event_id || ''} · depois`, valor: e.depois || '' },
-        ]),
-      ]),
-    [pedidos, eventos],
-  )
-  const amostras = useMemo(
-    () =>
-      pedidos
-        .filter((p) => !p.substituido_por)
-        .slice(0, 8)
-        .map(amostraAnonima),
-    [pedidos],
-  )
 
   return (
     <Card className="w-full max-w-6xl mx-auto print:border-0">
