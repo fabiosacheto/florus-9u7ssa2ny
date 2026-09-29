@@ -95,11 +95,22 @@ onRecordUpdateRequest((e) => {
   }
 
   // T-F1-009 (RN-1.015): rollback é do gestor/admin — vendedor não restaura versão.
+  // Emenda revalidação (29/09): o rollback legítimo cria um pedido NOVO com rollback_de
+  // no CREATE. Mudar rollback_de num pedido EXISTENTE é alteração retroativa de
+  // histórico — exige motivo (qualquer papel) e é vedada ao vendedor.
   const rollbackDeNovo = e.record.getString('rollback_de')
   const rollbackDeAntes = original.getString('rollback_de')
-  if (papel === 'vendedor' && rollbackDeNovo && rollbackDeNovo !== rollbackDeAntes) {
-    registrar('negar', 'rollback_de', rollbackDeAntes, rollbackDeNovo, 'negado')
-    throw new BadRequestError('Somente o gestor pode restaurar uma versão anterior (rollback).')
+  if (rollbackDeNovo && rollbackDeNovo !== rollbackDeAntes) {
+    if (!motivo || motivo.length < 10) {
+      registrar('negar', 'rollback_de', rollbackDeAntes, rollbackDeNovo, 'negado')
+      throw new BadRequestError(
+        'Alterar o rollback de um pedido existente exige motivo (mín. 10 caracteres) — ele fica registrado na auditoria.',
+      )
+    }
+    if (papel === 'vendedor') {
+      registrar('negar', 'rollback_de', rollbackDeAntes, rollbackDeNovo, 'negado')
+      throw new BadRequestError('Somente o gestor pode restaurar uma versão anterior (rollback).')
+    }
   }
 
   // RN-1.012 + T-F1-006 (CA-1-011): vendedor não muda responsável (redistribuição
