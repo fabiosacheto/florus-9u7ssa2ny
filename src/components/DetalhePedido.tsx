@@ -112,7 +112,10 @@ interface DetalhePedidoProps {
 }
 
 export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePedidoProps) {
-  const podeGovernar = podeTrocarResponsavel()
+  // Emenda champion (28/09, 22:20 — bug achado no teste do Passo 1): versão histórica
+  // (substituída) NÃO tem governança — rollback, redistribuição e compartilhamento
+  // partem sempre da versão vigente; operar sobre histórico bifurcaria a linhagem.
+  const podeGovernar = podeTrocarResponsavel() && !pedido.substituido_por
   // T-F1-009 debug: seletor real de usuários (mesmo padrão do modal do Pipe) —
   // o campo de ID manual era inutilizável e o clique sem ID retornava em silêncio.
   const [usuariosEquipe, setUsuariosEquipe] = useState<
@@ -463,7 +466,13 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
                 </Select>
                 {(pedido.acesso_extra || []).length > 0 && (
                   <p className="text-xs text-muted-foreground">
-                    Compartilhado com: {(pedido.acesso_extra || []).join(', ')}
+                    Compartilhado com:{' '}
+                    {(pedido.acesso_extra || [])
+                      .map(
+                        (uid) =>
+                          usuariosEquipe.find((u) => u.id === uid)?.nome || 'usuário removido',
+                      )
+                      .join(', ')}
                   </p>
                 )}
               </div>
@@ -579,15 +588,9 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
           </section>
         )}
 
-        {/* Ação — versão substituída não abre edição: aponta para a versão vigente */}
+        {/* Ação — versão substituída não abre edição: o banner do topo já explica; sem redundância */}
         <div className="flex gap-3 pt-2 border-t">
-          {pedido.substituido_por ? (
-            <p className="text-sm text-amber-700">
-              Este pedido foi alterado e virou o pedido{' '}
-              <span className="font-mono">{pedido.substituido_por}</span>. Edite a versão vigente —
-              este registro fica como histórico e não pode gerar novas versões.
-            </p>
-          ) : (
+          {!pedido.substituido_por && (
             <Button variant="outline" onClick={onEditar}>
               <Pencil className="h-4 w-4 mr-1" />
               Complementar / Editar pedido
