@@ -310,8 +310,11 @@ interface CotacaoProps {
 }
 
 export default function Cotacao({ produtos }: CotacaoProps) {
-  // Seleção do vendedor por linha: item.id -> idx do produto na tabela
-  const [selecoes, setSelecoes] = useState<Record<string, string>>({})
+  // Emenda champion (29/09): confirmação por linha = { idx do produto escolhido,
+  // descrição pedida no momento da confirmação }. Guardar a descrição permite o
+  // alerta VOLTAR se o vendedor mudar a descrição depois de confirmar (nova
+  // orientação precisa de nova confirmação).
+  const [selecoes, setSelecoes] = useState<Record<string, { idx: string; desc: string }>>({})
 
   const linhas = useMemo(() => {
     return produtos
@@ -399,12 +402,16 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         }
         sugestoes.sort((a, b) => afinidade(b) - afinidade(a) || porCusto(a, b))
 
-        const selecionadoIdx = selecoes[item.id] ?? sugestoes[0]?.idx ?? ''
+        const selecionadoIdx = selecoes[item.id]?.idx ?? sugestoes[0]?.idx ?? ''
         const selecionado = sugestoes.find((s) => s.idx === selecionadoIdx) ?? null
-        // T-F1-009 debug (pedido do champion): o alerta orienta a ESCOLHA — depois que
-        // o vendedor confirma a seleção (mesmo que seja o produto já sugerido), ele some.
-        const selecaoConfirmada = selecoes[item.id] !== undefined
-        const alertaVisivel = alerta && !selecaoConfirmada ? alerta : null
+        // Emenda champion (29/09): o alerta orienta a ESCOLHA — some quando o vendedor
+        // ABRIR o seletor e CONFIRMAR o produto (mesmo que seja o já sugerido) e volta
+        // se a descrição pedida mudar depois da confirmação. O seletor vem pré-preenchido
+        // com a sugestão, por isso a confirmação é capturada em onOpenChange (abrir +
+        // fechar sem trocar = confirmou) e não só em onValueChange.
+        const conf = selecoes[item.id]
+        const selecaoValida = !!conf && conf.desc === item.produto
+        const alertaVisivel = alerta && !selecaoValida ? alerta : null
 
         const maoObra =
           selecionado && numero !== null
@@ -515,8 +522,24 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                           <Select
                             value={l.selecionado?.idx ?? ''}
                             onValueChange={(idx) =>
-                              setSelecoes((prev) => ({ ...prev, [l.item.id]: idx }))
+                              setSelecoes((prev) => ({
+                                ...prev,
+                                [l.item.id]: { idx, desc: l.item.produto },
+                              }))
                             }
+                            onOpenChange={(abriu) => {
+                              // Confirmou ao fechar o seletor sem trocar (mesmo produto
+                              // sugerido): registra a confirmação da descrição atual.
+                              if (!abriu && l.sugestoes.length > 0) {
+                                setSelecoes((prev) => ({
+                                  ...prev,
+                                  [l.item.id]: {
+                                    idx: prev[l.item.id]?.idx ?? l.selecionado?.idx ?? '',
+                                    desc: l.item.produto,
+                                  },
+                                }))
+                              }
+                            }}
                           >
                             <SelectTrigger className="w-full min-w-[260px]">
                               <SelectValue placeholder="Selecione o produto" />
