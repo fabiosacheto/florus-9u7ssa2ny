@@ -25,7 +25,9 @@ onRecordCreateRequest((e) => {
   const CAMPOS_MINIMOS = ['unidade', 'preco_kg', 'lote_minimo']
   for (const c of CAMPOS_MINIMOS) {
     const v = r.get(c)
-    if (v === null || v === undefined || v === '') pend.push('campo_minimo_ausente:' + c)
+    // PocketBase normaliza number ausente para 0 — preço/lote 0 são AUSENTES (RN-2.001)
+    if (v === null || v === undefined || v === '' || (typeof v === 'number' && v <= 0))
+      pend.push('campo_minimo_ausente:' + c)
   }
   if (!r.getString('fonte')) pend.push('fonte_nao_declarada')
   const vig = r.getString('vigencia_fim')
@@ -134,7 +136,9 @@ onRecordUpdateRequest((e) => {
   const CAMPOS_MINIMOS = ['unidade', 'preco_kg', 'lote_minimo']
   for (const c of CAMPOS_MINIMOS) {
     const v = r.get(c)
-    if (v === null || v === undefined || v === '') pend.push('campo_minimo_ausente:' + c)
+    // PocketBase normaliza number ausente para 0 — preço/lote 0 são AUSENTES (RN-2.001)
+    if (v === null || v === undefined || v === '' || (typeof v === 'number' && v <= 0))
+      pend.push('campo_minimo_ausente:' + c)
   }
   if (!r.getString('fonte')) pend.push('fonte_nao_declarada')
   const vig = r.getString('vigencia_fim')

@@ -29,12 +29,14 @@ export interface Produto {
 
 export const CAMPOS_MINIMOS = ['unidade', 'preco_kg', 'lote_minimo'] as const
 
-/** RN-2.001 + RN-2.002: pendências nomeadas; nunca silencioso. */
+/** RN-2.001 + RN-2.002: pendências nomeadas; nunca silencioso.
+    Número ≤ 0 é AUSENTE (o PocketBase normaliza number ausente para 0 — prova PROD-T09). */
 export function calcularPendencias(p: Partial<Produto>): string[] {
   const pend: string[] = []
   for (const c of CAMPOS_MINIMOS) {
     const v = p[c]
-    if (v === null || v === undefined || v === '') pend.push(`campo_minimo_ausente:${c}`)
+    if (v === null || v === undefined || v === '' || (typeof v === 'number' && v <= 0))
+      pend.push(`campo_minimo_ausente:${c}`)
   }
   if (!p.fonte) pend.push('fonte_nao_declarada')
   if (p.vigencia_fim) {
