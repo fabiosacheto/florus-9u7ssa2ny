@@ -217,7 +217,16 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
                                 : '—'}
                             </td>
                             <td className="px-3 py-2">{p.lote_minimo ?? '—'}</td>
-                            <td className="px-3 py-2 text-xs">{p.vigencia_fim || '—'}</td>
+                            <td className="px-3 py-2 text-xs">
+                              {p.vigencia_fim
+                                ? (() => {
+                                    const [y, m, d] = p.vigencia_fim.split('-').map(Number)
+                                    return p.vigencia_fim.includes('-') && y && m && d
+                                      ? `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`
+                                      : p.vigencia_fim
+                                  })()
+                                : '—'}
+                            </td>
                             <td className="px-3 py-2">
                               <Badge
                                 variant={
