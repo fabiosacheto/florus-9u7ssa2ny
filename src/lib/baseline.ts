@@ -4,8 +4,10 @@
    CA-1-020: todo número publicado carrega fórmula, fonte, período, cobertura e confiança.
    CA-1-021: evento ausente, duplicado, contraditório ou com timestamp inválido fica fora do
    cálculo, é CONTADO na qualidade dos dados e nunca é interpolado.
-   CA-1-019: estimativa de ata/vídeo nunca vira baseline. CA-1-022: par de sucesso e acurácia
-   aparecem como BLOQUEADOS (RN-1.018) — nunca meta inventada.
+   CA-1-019: estimativa de ata/vídeo nunca vira baseline. CA-1-022: o par de sucesso aparece
+   como BLOQUEADO enquanto não existir o evento proposta_enviada; a fórmula de acurácia (D1)
+   e a meta 24h úteis ±20% (D2) — aprovadas pelo champion em 02/10/2026 — entram como linha
+   de comparação (META_TEMPO_PROPOSTA / FORMULA_ACURACIA), nunca como valor medido (RN-1.018) — nunca meta inventada.
    Timezone: PocketBase grava UTC ("2026-09-21 21:25:28.254Z"); janelas do relatório no fuso de
    Brasília (UTC-3 fixo). Timestamp sem indicador de fuso é interpretado como Brasília e
    sinalizado (não depende do fuso do navegador). */
@@ -116,6 +118,25 @@ export function amostraAnonima(p: { pedido_id: string; estado: string; created: 
   criado_em: string
 } {
   return { pedido_id: p.pedido_id, estado: p.estado, criado_em: (p.created || '').slice(0, 10) }
+}
+
+/** D1/D2 — decisões do champion (2026-10-02, registradas no changelog e no handoff):
+    fórmula de acurácia = erro por campo (produto ID, unidade mL/g, quantidade, preço
+    unitário, condição; proposta exata = 5/5; acurácia = % de propostas exatas) e
+    meta de tempo oportunidade→proposta = 24h úteis com tolerância ±20%.
+    Entram como LINHA DE COMPARAÇÃO (RN-1.018/1.019) — nunca substituem o valor medido. */
+export const META_TEMPO_PROPOSTA = {
+  meta_horas_uteis: 24,
+  tolerancia: 0.2,
+  definida_em: '2026-10-02',
+  fonte: 'decisão do champion D2 (handoff Fase 1, 02-decisoes-pendentes.md)',
+}
+export const FORMULA_ACURACIA = {
+  campos_comparados: ['produto (ID)', 'unidade (mL/g)', 'quantidade', 'preço unitário', 'condição'],
+  proposta_exata: '5/5 campos corretos',
+  acuracia: '% de propostas exatas no período',
+  definida_em: '2026-10-02',
+  fonte: 'decisão do champion D1 (handoff Fase 1, 02-decisoes-pendentes.md)',
 }
 
 const MS_DIA = 86400000
@@ -282,25 +303,24 @@ export function resolverJanela(
       }
       const i = dePartesSp(y, m - 1, 1)
       const f = new Date(dePartesSp(y, m, 1).getTime() - 1)
-      return rot(i, f, `Mês específico (${MESES[m - 1]}/${y})`)
+      return rot(i, f, 'Mês específico')
     }
     case 'ultimos_30': {
       const i = new Date(agora.getTime() - 30 * MS_DIA)
-      return rot(i, new Date(agora.getTime()), 'Últimos 30 dias')
+      return rot(i, agora, 'Últimos 30 dias')
     }
     case 'ultimos_12m': {
       const i = new Date(agora.getTime() - 365 * MS_DIA)
-      return rot(i, new Date(agora.getTime()), 'Últimos 12 meses')
+      return rot(i, agora, 'Últimos 12 meses')
     }
     case 'ano_corrente': {
       const i = dePartesSp(p.ano, 0, 1)
-      const f = dePartesSp(p.ano, 11, 31, 23, 59, 59, 999)
-      return rot(i, f, `Ano corrente (${p.ano})`)
+      return rot(i, agora, 'Ano corrente')
     }
     case 'ano_passado': {
       const i = dePartesSp(p.ano - 1, 0, 1)
       const f = dePartesSp(p.ano - 1, 11, 31, 23, 59, 59, 999)
-      return rot(i, f, `Ano passado (${p.ano - 1})`)
+      return rot(i, f, 'Ano passado')
     }
     case 'personalizado': {
       const pi = (opts.ini || '').split('-').map(Number)
@@ -319,7 +339,7 @@ export function resolverJanela(
         const f2 = new Date(dePartesSp(p.ano, p.mes + 1, 1).getTime() - 1)
         return rot(i2, f2, 'Mês corrente (data final é anterior à inicial)')
       }
-      return rot(i, f, 'Período personalizado')
+      return rot(i, f, 'Personalizado')
     }
   }
 }
@@ -619,17 +639,6 @@ export function calcularBaseline(
       motivo:
         'Não existe o evento de fim "proposta_enviada" — a Fase 1 não tem proposta no sistema.',
       falta: 'evento proposta_enviada (bloqueio declarado na SPEC-1-004)',
-    },
-    {
-      metrica: 'Acurácia da proposta (par de sucesso — acurácia)',
-      motivo:
-        'Não existe fórmula de erro/acurácia aprovada — RN-1.018 proíbe publicar valor sem definição.',
-      falta: 'definição operacional de erro (campos comparados) aprovada pelo gestor',
-    },
-    {
-      metrica: 'Meta e tolerância',
-      motivo: 'Decisão do champion na hora do relatório — a SPEC proíbe meta inventada.',
-      falta: 'definição de meta/tolerância (entrará como linha de comparação)',
     },
     {
       metrica: 'Tempo até o primeiro atendimento',

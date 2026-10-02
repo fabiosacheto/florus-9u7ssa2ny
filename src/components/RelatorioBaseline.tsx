@@ -26,6 +26,8 @@ import { podeVerTudo } from '@/lib/papeis'
 import {
   amostraAnonima,
   calcularBaseline,
+  FORMULA_ACURACIA,
+  META_TEMPO_PROPOSTA,
   DICIONARIO_EVENTOS,
   fmtDataHora,
   resolverJanela,
@@ -38,7 +40,7 @@ import {
 } from '@/lib/baseline'
 
 /** T-F1-012: versão do relatório — incrementa a cada mudança de estrutura/fórmula. */
-const VERSAO_RELATORIO = 'v1.0'
+const VERSAO_RELATORIO = 'v1.1'
 
 const PRESETS: { valor: PresetPeriodo; rotulo: string }[] = [
   { valor: 'mes_corrente', rotulo: 'Mês corrente' },
@@ -432,6 +434,56 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
                   {resultado.porEstado.map((e) => `${e.estado}: ${e.n}`).join(' · ')}
                 </p>
               )}
+            </section>
+
+            {/* D1/D2 — meta e fórmula de acurácia aprovadas pelo champion (02/10/2026).
+                Linha de COMPARAÇÃO (RN-1.018/1.019): nunca substitui o valor medido;
+                o par tempo→proposta segue bloqueado até existir o evento proposta_enviada. */}
+            <section className="space-y-3">
+              <h3 className="text-base font-semibold border-b pb-1">
+                Meta e fórmula de acurácia (decisões D1/D2 do champion)
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Aprovadas em 02/10/2026 (handoff Fase 1). Entram como linha de comparação — nunca
+                substituem o valor medido (RN-1.018/1.019). O par tempo→proposta segue bloqueado
+                acima até existir o evento <code>proposta_enviada</code> (fase de proposta no
+                sistema).
+              </p>
+              <div className="border rounded-lg overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-muted/50">
+                      <th className="text-left px-3 py-2 font-medium">Definição</th>
+                      <th className="text-left px-3 py-2 font-medium">Valor aprovado</th>
+                      <th className="text-left px-3 py-2 font-medium">Fonte / vigência</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-t">
+                      <td className="px-3 py-2 font-medium">Meta — tempo oportunidade→proposta</td>
+                      <td className="px-3 py-2">
+                        {META_TEMPO_PROPOSTA.meta_horas_uteis}h úteis · tolerância ±
+                        {META_TEMPO_PROPOSTA.tolerancia * 100}%
+                      </td>
+                      <td className="px-3 py-2 text-xs">
+                        {META_TEMPO_PROPOSTA.fonte} · definida em {META_TEMPO_PROPOSTA.definida_em}{' '}
+                        · revisão após 1 mês de dados reais
+                      </td>
+                    </tr>
+                    <tr className="border-t">
+                      <td className="px-3 py-2 font-medium">Fórmula de acurácia (D1)</td>
+                      <td className="px-3 py-2">
+                        Erro por campo: {FORMULA_ACURACIA.campos_comparados.join(', ')} · proposta
+                        exata = {FORMULA_ACURACIA.proposta_exata} · acurácia ={' '}
+                        {FORMULA_ACURACIA.acuracia}
+                      </td>
+                      <td className="px-3 py-2 text-xs">
+                        {FORMULA_ACURACIA.fonte} · definida em {FORMULA_ACURACIA.definida_em}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </section>
 
             {/* Métricas bloqueadas */}
