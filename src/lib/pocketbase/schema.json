@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-28T10:23:57.728Z",
+  "generatedAt": "2026-10-02T23:29:57.776Z",
   "collections": [
     {
       "name": "users",
@@ -29,21 +29,31 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "role",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["lead", "vendedor", "gestor", "admin"]
+          "selectValues": [
+            "lead",
+            "vendedor",
+            "gestor",
+            "admin"
+          ]
         }
       ],
       "indexes": [
@@ -139,7 +149,12 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["rascunho", "pendente", "revisao_necessaria", "pronto_para_atendimento"]
+          "selectValues": [
+            "rascunho",
+            "pendente",
+            "revisao_necessaria",
+            "pronto_para_atendimento"
+          ]
         },
         {
           "name": "vendedor_id",
@@ -153,14 +168,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "razao_social",
@@ -263,7 +283,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["sim", "nao"]
+          "selectValues": [
+            "sim",
+            "nao"
+          ]
         },
         {
           "name": "decisor_nome",
@@ -300,7 +323,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["baixa", "normal", "alta", "urgente"]
+          "selectValues": [
+            "baixa",
+            "normal",
+            "alta",
+            "urgente"
+          ]
         },
         {
           "name": "proxima_acao",
@@ -319,7 +347,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["nao_enviado", "pendente", "sincronizado", "erro"]
+          "selectValues": [
+            "nao_enviado",
+            "pendente",
+            "sincronizado",
+            "erro"
+          ]
         },
         {
           "name": "integracao_external_id",
@@ -497,17 +530,174 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_auditoria_event_id ON auditoria (event_id)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_auditoria_event_id ON auditoria (event_id)"
+      ]
+    },
+    {
+      "name": "produtos",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (status = 'aprovado' && @request.auth.role = 'vendedor')",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (status = 'aprovado' && @request.auth.role = 'vendedor')",
+        "create": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "update": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "produto_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "linha",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "sku",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "unidade",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "mL",
+            "g"
+          ]
+        },
+        {
+          "name": "densidade",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "preco_kg",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lote_minimo",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "taxas",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fonte",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vigencia_fim",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "rascunho",
+            "pendente_aprovacao",
+            "aprovado",
+            "substituido"
+          ]
+        },
+        {
+          "name": "pendencias",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "substituido_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "responsavel_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_produtos_produto_id ON produtos (produto_id)",
+        "CREATE INDEX idx_produtos_sku ON produtos (sku)",
+        "CREATE INDEX idx_produtos_status ON produtos (status)"
+      ]
     }
   ]
 }

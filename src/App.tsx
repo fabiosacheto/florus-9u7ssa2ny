@@ -10,6 +10,7 @@ import NotFound from './pages/NotFound'
 import Layout from './components/Layout'
 import UsuariosAcessos from './components/UsuariosAcessos'
 import RelatorioBaseline from './components/RelatorioBaseline'
+import CatalogoProdutos from './components/CatalogoProdutos'
 import pb from '@/lib/pocketbase/client'
 import { podeGerenciarUsuarios, podeVerTudo } from '@/lib/papeis'
 
@@ -17,12 +18,14 @@ const App = () => {
   const [autenticado, setAutenticado] = useState(pb.authStore.isValid)
   const [verUsuarios, setVerUsuarios] = useState(false)
   const [verBaseline, setVerBaseline] = useState(false)
+  const [verCatalogo, setVerCatalogo] = useState(false)
 
   useEffect(() => {
     const unsubscribe = pb.authStore.onChange(() => {
       setAutenticado(pb.authStore.isValid)
       setVerUsuarios(false)
       setVerBaseline(false)
+      setVerCatalogo(false)
     })
     return () => unsubscribe()
   }, [])
@@ -31,6 +34,7 @@ const App = () => {
     setAutenticado(true)
     setVerUsuarios(false)
     setVerBaseline(false)
+    setVerCatalogo(false)
   }
 
   function handleLogout() {
@@ -38,6 +42,7 @@ const App = () => {
     setAutenticado(false)
     setVerUsuarios(false)
     setVerBaseline(false)
+    setVerCatalogo(false)
   }
 
   return (
@@ -56,6 +61,7 @@ const App = () => {
                     onLogout={handleLogout}
                     onAbrirUsuarios={() => setVerUsuarios(true)}
                     onAbrirBaseline={() => setVerBaseline(true)}
+                    onAbrirCatalogo={() => setVerCatalogo(true)}
                   />
                 }
               >
@@ -64,6 +70,8 @@ const App = () => {
                   element={
                     verBaseline && podeVerTudo() ? (
                       <RelatorioBaseline onVoltar={() => setVerBaseline(false)} />
+                    ) : verCatalogo ? (
+                      <CatalogoProdutos onVoltar={() => setVerCatalogo(false)} />
                     ) : verUsuarios && podeGerenciarUsuarios() ? (
                       <UsuariosAcessos onVoltar={() => setVerUsuarios(false)} />
                     ) : (
