@@ -463,10 +463,17 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         let alertaIndustrializacao: string | null = null
         let industrializacao: SugestaoIndustrializacao[] | null = null
         if (tipoPerf && !isNaN(objetivo) && objetivo > 0 && numero !== null) {
-          // custo de referência: menor da tabela de Perfumaria para a mesma faixa
-          const custosTabela = PERFUMARIA.map((p) => custoPerfumaria(p, numero)).filter(
-            (c): c is number => c !== null,
-          )
+          // custo de referência: menor da tabela de Perfumaria para o MESMO tipo de
+          // produto (perfume × body splash × aromatizador) na mesma faixa — comparar
+          // perfume com body splash rebaixaria a referência e esconderia o alerta.
+          const padraoTipo: Record<string, RegExp> = {
+            perfume: /perfume corporal/i,
+            body_splash: /body splash/i,
+            aromatizador: /aromatizador/i,
+          }
+          const custosTabela = PERFUMARIA.filter((p) => padraoTipo[tipoPerf].test(p.descricao))
+            .map((p) => custoPerfumaria(p, numero))
+            .filter((c): c is number => c !== null)
           const custoRef = custosTabela.length ? Math.min(...custosTabela) : null
           if (custoRef !== null && objetivo < custoRef * (1 - LIMIAR_ABAIXO)) {
             const rotuloTipo =
