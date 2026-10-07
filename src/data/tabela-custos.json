@@ -1,9 +1,12 @@
 {
+  "fonte": "Tabela_de_Precos_de_Produtos_-_jan-2025.xlsx (4 pastas) - enviada por Fabio em 2026-10-07",
+  "vigencia_padrao": "2027-01-01",
   "produtos": [
     {
       "id": "10212",
       "descricao": "Creme Hidratante Corporal Dermoconstrutor Premium Vegano",
       "valor_kg": 64.4,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -12,6 +15,7 @@
       "id": "7020",
       "descricao": "Creme Corporal Premium - Preventivo de Estrias",
       "valor_kg": 666.2,
+      "minimo_kg": 120.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -20,6 +24,7 @@
       "id": "9586",
       "descricao": "Creme Massagem Corporal Ativador Intenso de Circulação Premium",
       "valor_kg": 62.6,
+      "minimo_kg": 200.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -28,6 +33,7 @@
       "id": "12022",
       "descricao": "Creme Massagem Corporal Ativador Intenso de Circulação Premium Vegano",
       "valor_kg": 69.3,
+      "minimo_kg": 200.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -36,22 +42,25 @@
       "id": "12523",
       "descricao": "Hidratante Corporal Vegano Standard",
       "valor_kg": 55.89,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "12.523 V",
+      "id": "125231",
       "descricao": "Hidratante Corporal Vegano Standard Premium",
       "valor_kg": 68.25,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "12.523 V",
+      "id": "125232",
       "descricao": "Hidratante Corporal Vegano Standard Popular",
       "valor_kg": 45.1,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -60,22 +69,25 @@
       "id": "11512",
       "descricao": "Creme para as Mãos Premium Vegano - Alta Performance",
       "valor_kg": 93.4,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "11.512 V",
+      "id": "115121",
       "descricao": "Creme para as Mãos Ultra Premium Vegano - Alta Performance",
       "valor_kg": 138.4,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "11.512 V",
+      "id": "115122",
       "descricao": "Creme para as Mãos Standard Vegano - Alta Performance",
       "valor_kg": 79.2,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -84,6 +96,7 @@
       "id": "2442",
       "descricao": "Creme Hidratante para os Pés - Vegano Premium Alta Performance",
       "valor_kg": 109.1,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -92,6 +105,7 @@
       "id": "10837",
       "descricao": "Creme para os Pés Premium Vegano",
       "valor_kg": 87.8,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -100,14 +114,16 @@
       "id": "9611",
       "descricao": "Gel Esfoliante Corporal Premium Vegano - Sementes de Damasco",
       "valor_kg": 72.8,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "9.611 V",
+      "id": "96111",
       "descricao": "Gel Esfoliante Corporal Standard - Sementes de Damasco",
       "valor_kg": 61.1,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -116,6 +132,7 @@
       "id": "11408",
       "descricao": "Sérum Corporal Dermoconstrutor Premium com Óleo Ozonizado Vegano",
       "valor_kg": 508.3,
+      "minimo_kg": 100.0,
       "anvisa": 750.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -124,14 +141,16 @@
       "id": "12479",
       "descricao": "Sabonete Líquido para as Mãos e Corpor - Premium Vegano",
       "valor_kg": 41.6,
+      "minimo_kg": 250.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "12.479 v",
+      "id": "124791",
       "descricao": "Sabonete Líquido para as Mãos e Corpo - Standard",
       "valor_kg": 28.2,
+      "minimo_kg": 250.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -140,14 +159,16 @@
       "id": "2788",
       "descricao": "Gel Redutor de Medidas e Celulites - Premium Vegano",
       "valor_kg": 47.4,
+      "minimo_kg": 250.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "2.788 V",
+      "id": "27881",
       "descricao": "Gel Redutor de Medidas e Celulites - Standard Vegano",
       "valor_kg": 41.1,
+      "minimo_kg": 250.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -156,6 +177,7 @@
       "id": "10197",
       "descricao": "Creme Redutor de Medidas Hiperemia com Nicotinato de Metila - Premium Vegano",
       "valor_kg": 89.6,
+      "minimo_kg": 250.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -164,6 +186,7 @@
       "id": "10556",
       "descricao": "Espuma Suave de Limpeza de Cílios - Premium",
       "valor_kg": 41.1,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -172,6 +195,7 @@
       "id": "8312",
       "descricao": "Sérum para a área dos olhos de alta performance - Vegano",
       "valor_kg": 687.0,
+      "minimo_kg": 60.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -180,14 +204,16 @@
       "id": "12065",
       "descricao": "Gel de Limpeza Facial Premium Vegano",
       "valor_kg": 38.1,
+      "minimo_kg": 120.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "12.065 V",
+      "id": "120651",
       "descricao": "Gel de Limpeza Facial Standard",
       "valor_kg": 32.9,
+      "minimo_kg": 120.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -196,14 +222,16 @@
       "id": "11912",
       "descricao": "Espuma Suave de Limpeza Facial Premium",
       "valor_kg": 59.4,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "11.912 V",
+      "id": "119121",
       "descricao": "Espuma de Limpeza Facial Standard",
       "valor_kg": 32.9,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -212,14 +240,16 @@
       "id": "9597",
       "descricao": "Sabonete Hidratante de Limpeza Facial Premium Vegano",
       "valor_kg": 48.9,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "9.597 V",
+      "id": "95971",
       "descricao": "Sabonete Hidratante de Limpeza Facial Standard",
       "valor_kg": 31.8,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -228,14 +258,16 @@
       "id": "10537",
       "descricao": "Gel Esfoliante Facial Standard com Aloé Vera",
       "valor_kg": 53.3,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "10.537 V",
+      "id": "105371",
       "descricao": "Gel Esfoliante Facial Premium com Aloé Vera Vegano",
       "valor_kg": 133.6,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -244,14 +276,16 @@
       "id": "8725",
       "descricao": "Água Micelar Facial Suavizante Premium Vegano",
       "valor_kg": 47.1,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "8.725 V",
+      "id": "87251",
       "descricao": "Água Micelar Facial Standard",
       "valor_kg": 34.6,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -260,6 +294,7 @@
       "id": "12364",
       "descricao": "Bruma Facial Hidratante Vegana Premium",
       "valor_kg": 83.3,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -268,14 +303,16 @@
       "id": "2799",
       "descricao": "Creme Demaquilante Facial Premium Vegano",
       "valor_kg": 66.7,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "2.799 V",
+      "id": "27991",
       "descricao": "Creme Demaquilante Facial Standard",
       "valor_kg": 47.1,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -284,14 +321,16 @@
       "id": "10396",
       "descricao": "Cleansing Oil Facial - Premium Vegano",
       "valor_kg": 168.3,
+      "minimo_kg": 100.0,
       "anvisa": 750.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "10.396 V",
+      "id": "103961",
       "descricao": "Cleansing Oil Facial - Standard",
       "valor_kg": 112.4,
+      "minimo_kg": 100.0,
       "anvisa": 750.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -300,6 +339,7 @@
       "id": "7083",
       "descricao": "Creme Facial Premium com Nanotecnologia - Ácido Hialurônico + DMAE",
       "valor_kg": 488.0,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -308,14 +348,16 @@
       "id": "10538",
       "descricao": "Creme Facial Diurno Premium com Niacinamida Concentrada e Aloé Vera",
       "valor_kg": 170.02,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "10.538 V",
+      "id": "105381",
       "descricao": "Creme Facial Diurno Standard com Niacinamida e Aloé Vera",
       "valor_kg": 97.5,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -324,14 +366,16 @@
       "id": "10335",
       "descricao": "Creme Facial Noturno Premium com Niacinamida Concentrada, Óleo de Rosa Mosqueta e Vitamina E",
       "valor_kg": 188.8,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "10.335 V",
+      "id": "103351",
       "descricao": "Creme Facial Noturno Standard com Niacinamida Concentrada, Óleo de Rosa Mosqueta e Vitamina E",
       "valor_kg": 99.2,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -340,6 +384,7 @@
       "id": "9992",
       "descricao": "Sérum Facial Vitamina C Nanotecnologia Premium - Alta Performance",
       "valor_kg": 1096.6,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -348,6 +393,7 @@
       "id": "12083",
       "descricao": "Sérum Facial Vitamina C Nanotecnologia Standard",
       "valor_kg": 192.5,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -356,14 +402,16 @@
       "id": "11625",
       "descricao": "Sérum Facial Ultra Premium com Niacinamida Concentrada",
       "valor_kg": 244.2,
+      "minimo_kg": 60.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "11.625 V",
+      "id": "116251",
       "descricao": "Sérum Facial Premium com Niacinamida Concentrada",
       "valor_kg": 166.67,
+      "minimo_kg": 60.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -372,6 +420,7 @@
       "id": "11412",
       "descricao": "Sérum Facial Standard com Niacinamida Concentrada",
       "valor_kg": 118.6,
+      "minimo_kg": 60.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -380,6 +429,7 @@
       "id": "13082",
       "descricao": "Sérum Facial Revitalizante Premium com Exsossomos Concentrado (D'Pantenol e Centella Asiática)",
       "valor_kg": 242.0,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -388,6 +438,7 @@
       "id": "13198",
       "descricao": "Sérum Facial Premium - Efeito Tensor (Alta Performance)",
       "valor_kg": 998.0,
+      "minimo_kg": 60.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -396,23 +447,8 @@
       "id": "9751",
       "descricao": "Tônico Facial Revitalizante com Quiditat e Aloé Vera - Premium",
       "valor_kg": 63.8,
+      "minimo_kg": 100.0,
       "anvisa": 450.0,
-      "mao_obra_ate_300ml": 4.0,
-      "mao_obra_mais_300ml": 6.5
-    },
-    {
-      "id": "13198",
-      "descricao": "Sérum Facial Efeito Tensor - Premium de Alta Performance",
-      "valor_kg": 998.0,
-      "anvisa": 1200.0,
-      "mao_obra_ate_300ml": 4.0,
-      "mao_obra_mais_300ml": 6.5
-    },
-    {
-      "id": "8312",
-      "descricao": "Sérum Facial Niacinamida e Epidermosil (Ácido Hialurônico com Silício Orgânico)",
-      "valor_kg": 682.0,
-      "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
@@ -420,14 +456,16 @@
       "id": "12878",
       "descricao": "Creme Clareador Íntimo Premium de Alta Performance - Vegano",
       "valor_kg": 394.0,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "12.878 V",
+      "id": "128781",
       "descricao": "Creme Clareador Íntimo Standard - Vegano",
       "valor_kg": 285.0,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -436,14 +474,16 @@
       "id": "12096",
       "descricao": "Gel Creme Antiacne Premium - Alta Performance",
       "valor_kg": 149.67,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "12.096 V",
+      "id": "120961",
       "descricao": "Gel Creme AntiAcne Standard",
       "valor_kg": 117.15,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -452,6 +492,7 @@
       "id": "1105",
       "descricao": "Shampoo antirresíduos - premium",
       "valor_kg": 32.4,
+      "minimo_kg": 250.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -460,6 +501,7 @@
       "id": "12069",
       "descricao": "Shampoo Antiqueda Premium - Alta Performance",
       "valor_kg": 76.4,
+      "minimo_kg": 200.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -468,6 +510,7 @@
       "id": "11463",
       "descricao": "Shampoo Fortificante Refrescante - Standard",
       "valor_kg": 37.2,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -476,6 +519,7 @@
       "id": "8722",
       "descricao": "Shampoo Anticaspa Premium - Alta Performance",
       "valor_kg": 84.1,
+      "minimo_kg": 200.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -484,14 +528,16 @@
       "id": "2682",
       "descricao": "Shampoo Hidratante Premium Vegano",
       "valor_kg": 41.3,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "2682 V",
+      "id": "26821",
       "descricao": "Shampoo Hidratante Standard Vegano",
       "valor_kg": 36.3,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -500,14 +546,16 @@
       "id": "2816",
       "descricao": "Condicionador Hidratante Premium Vegano",
       "valor_kg": 44.1,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "2.816 V",
+      "id": "28161",
       "descricao": "Condicionador Hidratante Standard Vegano",
       "valor_kg": 38.3,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -516,6 +564,7 @@
       "id": "12071",
       "descricao": "Condicionador Reequilibrante Premium",
       "valor_kg": 44.3,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -524,14 +573,16 @@
       "id": "11869",
       "descricao": "Tônico Capilar Antiqueda Premium - Alta Performance",
       "valor_kg": 501.0,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "11.869 V",
+      "id": "118691",
       "descricao": "Tônico Capilar Antiqueda Standard",
       "valor_kg": 176.2,
+      "minimo_kg": 100.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -540,6 +591,7 @@
       "id": "11901",
       "descricao": "Leave-In Premium Vegano com Proteção Térmica",
       "valor_kg": 107.9,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -548,6 +600,7 @@
       "id": "11606",
       "descricao": "Leave-In Standard Vegano com Proteção Térmica",
       "valor_kg": 58.7,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -556,14 +609,16 @@
       "id": "1400",
       "descricao": "Máscara Capilar Reconstrutora Extra Hidratação Premium Vegana",
       "valor_kg": 64.2,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "1.400 V",
+      "id": "14001",
       "descricao": "Máscara Capilar Reconstrutora Extra Hidratação Standard",
       "valor_kg": 51.3,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -572,14 +627,16 @@
       "id": "8513",
       "descricao": "Creme para Pentear Premium Vegano",
       "valor_kg": 66.9,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "8.513 V",
+      "id": "85131",
       "descricao": "Creme para Pentear Standard Vegano",
       "valor_kg": 52.6,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -588,14 +645,16 @@
       "id": "10122",
       "descricao": "Creme Reversor de pH Capilar - Premium Vegano",
       "valor_kg": 68.12,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "10.122 V",
+      "id": "101221",
       "descricao": "Creme Reversor de pH Capilar - Standard",
       "valor_kg": 52.6,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -604,6 +663,7 @@
       "id": "11062",
       "descricao": "Sérum Reparador Capilar Premium Vegano",
       "valor_kg": 258.1,
+      "minimo_kg": 100.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -612,14 +672,16 @@
       "id": "10895",
       "descricao": "Óleo Capilar Vegetal Premium - Vegano",
       "valor_kg": 161.0,
+      "minimo_kg": 100.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "10.895 V",
+      "id": "108951",
       "descricao": "Óleo Capilar Vegetal Standard - Vegano",
       "valor_kg": 137.0,
+      "minimo_kg": 100.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -628,14 +690,16 @@
       "id": "12582",
       "descricao": "Perfume para Cabelo Premium",
       "valor_kg": 163.2,
+      "minimo_kg": 100.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "12.582 V",
+      "id": "125821",
       "descricao": "Perfume para Cabelo Standard",
       "valor_kg": 111.5,
+      "minimo_kg": 100.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -644,14 +708,7 @@
       "id": "8913",
       "descricao": "Óleo para Barba Premium",
       "valor_kg": 102.3,
-      "anvisa": 450.0,
-      "mao_obra_ate_300ml": 4.0,
-      "mao_obra_mais_300ml": 6.5
-    },
-    {
-      "id": "11912",
-      "descricao": "Espuma Suave de Limpeza e Controle de Oleosidade de Barba - Premium",
-      "valor_kg": 59.4,
+      "minimo_kg": 80.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -660,6 +717,7 @@
       "id": "12154",
       "descricao": "Creme para barbear - toque suave e ação hidratante",
       "valor_kg": 63.8,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -668,6 +726,7 @@
       "id": "5530",
       "descricao": "Loção pós barba Bay Rum - alcóolico",
       "valor_kg": 46.5,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -676,6 +735,7 @@
       "id": "12152",
       "descricao": "Bálsamo pós barba - creme com ação refrescante",
       "valor_kg": 64.3,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -684,6 +744,7 @@
       "id": "11450",
       "descricao": "Desodorante Creme Natural Premium - Alta Performance",
       "valor_kg": 76.9,
+      "minimo_kg": 120.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -692,6 +753,7 @@
       "id": "2958",
       "descricao": "Desodorante Roll On Premium - Alta Performance",
       "valor_kg": 127.3,
+      "minimo_kg": 120.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -700,6 +762,7 @@
       "id": "9941",
       "descricao": "Desodorante Spray Vegano Premium",
       "valor_kg": 77.5,
+      "minimo_kg": 100.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -708,6 +771,7 @@
       "id": "10831",
       "descricao": "Loção Desodorante Vegana Purificadora de Axilas - Alta Perfomance",
       "valor_kg": 81.6,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -716,22 +780,7 @@
       "id": "9171",
       "descricao": "Loção Desodorante Vegana Spray para os Pés - Alta Performance",
       "valor_kg": 148.4,
-      "anvisa": 450.0,
-      "mao_obra_ate_300ml": 4.0,
-      "mao_obra_mais_300ml": 6.5
-    },
-    {
-      "id": "9511",
-      "descricao": "Body Splash Hidratante Vegano Premium com Aloé Vera",
-      "valor_kg": 92.55,
-      "anvisa": 450.0,
-      "mao_obra_ate_300ml": 4.0,
-      "mao_obra_mais_300ml": 6.5
-    },
-    {
-      "id": "9.511 V",
-      "descricao": "Body Splash Hidratante Vegano Standard com Aloé Vera",
-      "valor_kg": 77.9,
+      "minimo_kg": 150.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -740,6 +789,7 @@
       "id": "10241",
       "descricao": "Sabonete Íntimo Suave de Baixa Alergenicidade",
       "valor_kg": 33.9,
+      "minimo_kg": 200.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -748,6 +798,7 @@
       "id": "11509",
       "descricao": "Sérum Íntimo Premium com Óleo Ozonizado e 100% Vegano",
       "valor_kg": 503.2,
+      "minimo_kg": 100.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -756,6 +807,7 @@
       "id": "8671",
       "descricao": "Autobronzeador Premium Vegano com Extratos Orgânicos",
       "valor_kg": 377.1,
+      "minimo_kg": 200.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -764,6 +816,7 @@
       "id": "12159",
       "descricao": "Protetor Solar Facial e Corporal FPS 60 - Toque Aveludado Ultra Premium",
       "valor_kg": 422.0,
+      "minimo_kg": 250.0,
       "anvisa": 1800.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -772,6 +825,7 @@
       "id": "7791",
       "descricao": "Enxaguatório e Antisséptico Bucal para Mau Hálito Alta Performace - Vegano Premium",
       "valor_kg": 52.03,
+      "minimo_kg": 200.0,
       "anvisa": 1200.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -780,6 +834,7 @@
       "id": "12412",
       "descricao": "Enxagatório Bucal com Aloé Vera - Premium",
       "valor_kg": 171.8,
+      "minimo_kg": 200.0,
       "anvisa": 750.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -788,6 +843,7 @@
       "id": "12023",
       "descricao": "Gel Dental Vegano",
       "valor_kg": 68.3,
+      "minimo_kg": 150.0,
       "anvisa": 750.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
@@ -796,17 +852,127 @@
       "id": "11413",
       "descricao": "Gel Dental para Mau Hálito",
       "valor_kg": 59.9,
+      "minimo_kg": 150.0,
       "anvisa": 750.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
     },
     {
-      "id": "10895",
+      "id": "10895b",
       "descricao": "Óleo Vegetal Multifuncional Premium - Cabelo, Corpo e Rosto",
       "valor_kg": 183.3,
+      "minimo_kg": 100.0,
       "anvisa": 450.0,
       "mao_obra_ate_300ml": 4.0,
       "mao_obra_mais_300ml": 6.5
+    }
+  ],
+  "perfumaria": [
+    {
+      "id": "13641",
+      "descricao": "Perfume Corporal Super Premium",
+      "valor_kg": 590.0,
+      "minimo_kg": 100.0,
+      "anvisa": 450.0,
+      "mao_obra_faixas": { "ate_20ml": 2.5, "21_50ml": 3.7, "51_100ml": 6.0 }
+    },
+    {
+      "id": "13643",
+      "descricao": "Perfume Corporal Premium",
+      "valor_kg": 470.0,
+      "minimo_kg": 100.0,
+      "anvisa": 450.0,
+      "mao_obra_faixas": { "ate_20ml": 2.5, "21_50ml": 3.7, "51_100ml": 6.0 }
+    },
+    {
+      "id": "13644",
+      "descricao": "Perfume Corporal Standard",
+      "valor_kg": 360.0,
+      "minimo_kg": 100.0,
+      "anvisa": 450.0,
+      "mao_obra_faixas": { "ate_20ml": 2.5, "21_50ml": 3.7, "51_100ml": 6.0 }
+    },
+    {
+      "id": "11604",
+      "descricao": "Body Splash Hidratante Vegano Premium com Aloé Vera",
+      "valor_kg": 77.9,
+      "minimo_kg": 100.0,
+      "anvisa": 450.0,
+      "mao_obra_faixas": { "21_50ml": 2.5, "51_100ml": 3.0, "101_250ml": 4.0, "251_500ml": 5.0 }
+    },
+    {
+      "id": "13646",
+      "descricao": "Body Splash Hidratante Vegano Standard",
+      "valor_kg": 51.2,
+      "minimo_kg": 100.0,
+      "anvisa": 450.0,
+      "mao_obra_faixas": { "21_50ml": 2.5, "51_100ml": 3.0, "101_250ml": 4.0, "251_500ml": 5.0 }
+    },
+    {
+      "id": "8497",
+      "descricao": "Aromatizador de Ambientes Super Premium",
+      "valor_kg": 310.0,
+      "minimo_kg": 100.0,
+      "anvisa": 450.0,
+      "mao_obra_faixas": { "101_250ml": 4.5, "251_500ml": 6.0, "mais_500ml": 8.0 }
+    },
+    {
+      "id": "13649",
+      "descricao": "Aromatizador de Ambientes Premium",
+      "valor_kg": 190.0,
+      "minimo_kg": 100.0,
+      "anvisa": 450.0,
+      "mao_obra_faixas": { "101_250ml": 4.5, "251_500ml": 6.0, "mais_500ml": 8.0 }
+    },
+    {
+      "id": "13648",
+      "descricao": "Aromatizador de Ambientes Standard",
+      "valor_kg": 90.0,
+      "minimo_kg": 100.0,
+      "anvisa": 450.0,
+      "mao_obra_faixas": { "101_250ml": 4.5, "251_500ml": 6.0, "mais_500ml": 8.0 }
+    }
+  ],
+  "industrializacao": {
+    "faturamento_minimo": 4500.0,
+    "anvisa": 450.0,
+    "mao_de_obra": {
+      "perfume": { "ate_20ml": 3.5, "21_50ml": 6.5, "51_100ml": 8.5 },
+      "body_splash": { "21_50ml": 2.5, "51_100ml": 3.0, "101_250ml": 4.0, "251_500ml": 5.0 },
+      "aromatizador": { "101_250ml": 4.5, "251_500ml": 6.0, "mais_500ml": 8.0 },
+      "oleo_essencial": { "ate_20ml": 3.5 }
+    },
+    "bases": { "Premium": 27.0, "Standard": 21.0, "Popular": 12.0 },
+    "ids_fonte": {
+      "mao_de_obra": {
+        "perfume": "13650",
+        "body_splash": "13651",
+        "aromatizador": "13652",
+        "oleo_essencial": "13653"
+      },
+      "bases": { "Premium": "13654", "Standard": "13655", "Popular": "13656" }
+    }
+  },
+  "servicos": [
+    {
+      "id": "13657",
+      "descricao": "Serviço de Lacre para embalagens - inclui o serviço e o material",
+      "mao_obra": 0.6
+    },
+    {
+      "id": "13658",
+      "descricao": "Serviço de Montagem de caixa de perfume - apenas para casos específicos",
+      "mao_obra": 2.5
+    },
+    {
+      "id": "3413",
+      "descricao": "Serviço de Rotulagem (considerando frascos cilíndricos e rótulos em bobinas)",
+      "mao_obra": 0.6
+    },
+    {
+      "id": "1167",
+      "descricao": "Serviço de Celofane para acabamento de caixas de cosméticos (mais comuns para Perfumes e Séruns)",
+      "mao_obra": 1.0
     }
   ]
 }

@@ -38,11 +38,33 @@ interface ProdutoTabela {
   mao_obra_mais_300ml: number
 }
 
+// Perfumaria (tabela com a fragrância incluída) e Industrialização (cliente fornece
+// fragrância/frasco/tampa/válvula/caixa) — emenda champion 07/10/2026.
+interface ProdutoPerfumaria {
+  id: string
+  descricao: string
+  valor_kg: number
+  anvisa: number
+  mao_obra_faixas: Record<string, number>
+}
+
+interface Industrializacao {
+  faturamento_minimo: number
+  anvisa: number
+  mao_de_obra: Record<string, Record<string, number>>
+  bases: Record<string, number>
+}
+
 interface Sugestao {
   idx: string
   produto: ProdutoTabela
   score: number
   custoUnitario: number | null
+}
+
+interface SugestaoIndustrializacao {
+  nivel: string
+  custoUnitario: number
 }
 
 // Extrai o número do tamanho: "30g" -> 30, "500mL" -> 500, "1L" -> 1000
@@ -305,6 +327,56 @@ const TABELA: (ProdutoTabela & { idx: string })[] = tabelaCustos.produtos.map((p
   idx: `t-${i}`,
 }))
 
+// ---------- Perfumaria e Industrialização (emenda champion 07/10/2026) ----------
+// Perfumaria: custo com a fragrância incluída — (valor_kg/1000)×volume + mão-de-obra da faixa.
+// Industrialização: cliente fornece fragrância, frasco, tampa, válvula, válvula e caixa;
+// custo Florus = base×volume×(1−concentração) + mão-de-obra da faixa + celofane (R$ 1).
+// Fonte: planilha "Calculando o Custo de Perfume" do champion — validada centavo a centavo.
+const PERFUMARIA: ProdutoPerfumaria[] = tabelaCustos.perfumaria ?? []
+const INDUSTRIALIZACAO = tabelaCustos.industrializacao ?? null
+
+// Limiar do alerta definido pelo champion (07/10): objetivo 35% ABAIXO do custo da
+// tabela de Perfumaria → alerta e sugerir Industrialização (Premium/Standard/Popular).
+const LIMIAR_ABAIXO = 0.35
+
+function faixaDeVolume(vol: number): string {
+  if (vol <= 20) return 'ate_20ml'
+  if (vol <= 50) return '21_50ml'
+  if (vol <= 100) return '51_100ml'
+  if (vol <= 250) return '101_250ml'
+  if (vol <= 500) return '251_500ml'
+  return 'mais_500ml'
+}
+
+// Custo unitário na tabela de Perfumaria (com fragrância); null se a faixa não é ofertada.
+function custoPerfumaria(p: ProdutoPerfumaria, vol: number): number | null {
+  const mo = p.mao_obra_faixas?.[faixaDeVolume(vol)]
+  if (mo === undefined || mo === null) return null
+  return (p.valor_kg / 1000) * vol + mo
+}
+
+// Custo unitário na Industrialização; null se a faixa não é ofertada (nunca inventar).
+function custoIndustrializacao(
+  tipo: string,
+  vol: number,
+  concentracao: number,
+  baseKg: number,
+): number | null {
+  const mo = INDUSTRIALIZACAO?.mao_de_obra?.[tipo]?.[faixaDeVolume(vol)]
+  if (mo === undefined || mo === null) return null
+  const base = (baseKg / 1000) * vol * (1 - concentracao)
+  return base + mo + 1.0
+}
+
+// Tipo de produto de perfumaria pela descrição pedida; null se não é perfumaria.
+function tipoPerfumaria(descricao: string): string | null {
+  const s = normalizar(descricao)
+  if (/\bperfume\b|\bperfumes\b/.test(s)) return 'perfume'
+  if (/body splash|bodysplash/.test(s)) return 'body_splash'
+  if (/aromatizador/.test(s)) return 'aromatizador'
+  return null
+}
+
 interface CotacaoProps {
   produtos: ItemProduto[]
 }
@@ -378,6 +450,59 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           alerta = `As sugestões abaixo são para uso ${ROTULO_QUAL[linhasDistintas[0]] ?? linhasDistintas[0]}. Confirme se é esse o produto que o cliente pediu.`
         }
 
+        // Emenda champion (07/10/2026) — INDUSTRIALIZAÇÃO DE PERFUMARIA:
+        // perfume/body splash/aromatizador com objetivo de custo unitário MUITO
+        // ABAIXO da tabela de Custos de Perfumaria (que inclui a fragrância) →
+        // alertar que o objetivo está baixo e sugerir Industrialização nas opções
+        // Premium/Standard/Popular. Limiar: objetivo < 65% do custo da tabela
+        // (35% abaixo) — definido pelo champion em 07/10/2026.
+        // Concentração e volume do frasco são obrigatórios do cliente: sem eles
+        // (ou sem faixa de mão-de-obra ofertada) o custo não é calculável e o
+        // alerta pede o dado — nunca inventa.
+        const tipoPerf = tipoPerfumaria(item.produto)
+        let alertaIndustrializacao: string | null = null
+        let industrializacao: SugestaoIndustrializacao[] | null = null
+        if (tipoPerf && !isNaN(objetivo) && objetivo > 0 && numero !== null) {
+          // custo de referência: menor da tabela de Perfumaria para a mesma faixa
+          const custosTabela = PERFUMARIA.map((p) => custoPerfumaria(p, numero)).filter(
+            (c): c is number => c !== null,
+          )
+          const custoRef = custosTabela.length ? Math.min(...custosTabela) : null
+          if (custoRef !== null && objetivo < custoRef * (1 - LIMIAR_ABAIXO)) {
+            const rotuloTipo =
+              tipoPerf === 'perfume'
+                ? 'perfume'
+                : tipoPerf === 'body_splash'
+                  ? 'body splash'
+                  : 'aromatizador de ambientes'
+            // concentração exigida do cliente — sem ela não calcula
+            const concMatch = item.produto.toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*%/)
+            const concentracao = concMatch ? parseFloat(concMatch[1].replace(',', '.')) / 100 : null
+            if (concentracao === null) {
+              alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o ideal é o formato de INDUSTRIALIZAÇÃO (o cliente fornece a fragrância). Para calcular, informe a concentração da fragrância (ex.: "20%") e confirme o tamanho do frasco na Avaliação do Pedido.`
+            } else {
+              const bases = INDUSTRIALIZACAO?.bases ?? {}
+              industrializacao = Object.entries(bases)
+                .map(([nivel, baseKg]) => ({
+                  nivel,
+                  custoUnitario: custoIndustrializacao(tipoPerf, numero, concentracao, baseKg),
+                }))
+                .filter(
+                  (x): x is { nivel: string; custoUnitario: number } => x.custoUnitario !== null,
+                )
+                .map((x) => ({ nivel: x.nivel, custoUnitario: x.custoUnitario as number }))
+              if (industrializacao.length > 0) {
+                const lista = industrializacao
+                  .map((x) => `${x.nivel} ${formatarMoeda(x.custoUnitario)}/un`)
+                  .join(' · ')
+                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o ideal é o formato de INDUSTRIALIZAÇÃO — o cliente fornece fragrância, frasco, tampa, válvula e caixa, e o custo cai bastante. Sugestões (concentração ${Math.round(concentracao * 100)}%): ${lista}.`
+              } else {
+                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o ideal é o formato de INDUSTRIALIZAÇÃO, mas não há faixa de mão-de-obra ofertada para esse tamanho — confirme o tamanho do frasco ou consulte a equipe técnica.`
+              }
+            }
+          }
+        }
+
         // Ordenação (correção do champion, 2026-09-21): PRIMEIRO a afinidade com o
         // que o vendedor descreveu (ex.: "niacinamida" sobe os séruns com niacinamida),
         // DEPOIS a proximidade do objetivo de custo DENTRO do mesmo nível de afinidade.
@@ -433,6 +558,8 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           sugestoes,
           selecionado,
           alerta: alertaVisivel,
+          alertaIndustrializacao,
+          industrializacao,
           tamanho: rotulo,
           quantidade,
           objetivo,
@@ -459,6 +586,13 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         <div className="space-y-4">
           {linhas.map((l) => (
             <div key={l.item.id} className="border rounded-lg overflow-hidden">
+              {/* Alerta de INDUSTRIALIZAÇÃO (objetivo de custo muito abaixo da Perfumaria) */}
+              {l.alertaIndustrializacao && (
+                <div className="bg-blue-50 border border-blue-300 text-blue-900 text-sm px-3 py-2 m-3 rounded">
+                  {l.alertaIndustrializacao}
+                </div>
+              )}
+
               {/* Alerta ao vendedor (categoria ambígua ou uso não especificado) */}
               {l.alerta && (
                 <div className="bg-amber-50 border border-amber-300 text-amber-900 text-sm px-3 py-2 m-3 rounded">
