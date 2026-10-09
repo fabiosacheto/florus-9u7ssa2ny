@@ -22,21 +22,21 @@ import { Printer } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { podeVerTudo } from '@/lib/papeis'
 import {
-calcularPendencias,
-rotuloPendencia,
-skuDuplicado,
-statusDerivado,
-visivelAoVendedor,
-type Produto,
+  calcularPendencias,
+  rotuloPendencia,
+  skuDuplicado,
+  statusDerivado,
+  visivelAoVendedor,
+  type Produto,
 } from '@/lib/produtos'
 
 // Emenda champion (09/10): Linha e Fonte passam a ser SELEÇÃO (lista governada na
 // coleção dominios — inclusão/alteração/desativação na tela Linhas e Fontes).
 interface Dominio {
-id: string
-tipo: 'linha' | 'fonte'
-valor: string
-ativo: boolean
+  id: string
+  tipo: 'linha' | 'fonte'
+  valor: string
+  ativo: boolean
 }
 const VAZIO: Produto = {
   produto_id: '',
@@ -59,17 +59,18 @@ const VAZIO: Produto = {
 }
 
 export default function CatalogoProdutos({
-onVoltar,
-onAbrirDominios,
+  onVoltar,
+  onAbrirDominios,
 }: {
-onVoltar: () => void
-onAbrirDominios?: () => void
+  onVoltar: () => void
+  onAbrirDominios?: () => void
 }) {
-const [carregando, setCarregando] = useState(true)
-const [produtos, setProdutos] = useState<Produto[]>([])
-const [erro, setErro] = useState(false)
-const [linhas, setLinhas] = useState<Dominio[]>([])
-const [fontes, setFontes] = useState<Dominio[]>([])  const [form, setForm] = useState<Produto>(VAZIO)
+  const [carregando, setCarregando] = useState(true)
+  const [produtos, setProdutos] = useState<Produto[]>([])
+  const [erro, setErro] = useState(false)
+  const [linhas, setLinhas] = useState<Dominio[]>([])
+  const [fontes, setFontes] = useState<Dominio[]>([])
+  const [form, setForm] = useState<Produto>(VAZIO)
   const [motivo, setMotivo] = useState('')
   const [salvando, setSalvando] = useState(false)
   // Emenda champion (09/10, decisão 1 do Teste 1): completar/aprovar item pendente
@@ -95,20 +96,20 @@ const [fontes, setFontes] = useState<Dominio[]>([])  const [form, setForm] = use
   }
 
   useEffect(() => {
-  carregar()
-  carregarDominios()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    carregar()
+    carregarDominios()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // Carrega as listas governadas (Linhas e Fontes) da coleção dominios.
   async function carregarDominios() {
-  try {
-  const ds = await pb.collection('dominios').getFullList<Dominio>({ sort: 'tipo,ordem,valor' })
-  setLinhas(ds.filter((d) => d.tipo === 'linha' && d.ativo))
-  setFontes(ds.filter((d) => d.tipo === 'fonte' && d.ativo))
-  } catch {
-  // sem listas ainda: campos ficam texto livre (fallback seguro)
-  }
+    try {
+      const ds = await pb.collection('dominios').getFullList<Dominio>({ sort: 'tipo,ordem,valor' })
+      setLinhas(ds.filter((d) => d.tipo === 'linha' && d.ativo))
+      setFontes(ds.filter((d) => d.tipo === 'fonte' && d.ativo))
+    } catch {
+      // sem listas ainda: campos ficam texto livre (fallback seguro)
+    }
   }
   const pendenciasForm = useMemo(() => calcularPendencias(form), [form])
   const statusForm = useMemo(() => statusDerivado(form), [form])
@@ -228,27 +229,28 @@ const [fontes, setFontes] = useState<Dominio[]>([])  const [form, setForm] = use
     <Card className="w-full max-w-6xl mx-auto print:border-0">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle>Catálogo de Produtos — cadastro governado (Fase 2)</CardTitle>
-        <div className="flex items-center gap-2 print:hidden">
-        {gestor && onAbrirDominios && (
-        <Button
-        variant="outline"
-        size="sm"
-        onClick={onAbrirDominios}
-        title="Incluir, alterar ou desativar itens das listas de Linha e Fonte"
-        >
-        Linhas e Fontes
-        </Button>
-        )}
-        <Button variant="ghost" onClick={onVoltar}>
-        Voltar
-        </Button>
-        <Button variant="outline" onClick={() => window.print()}>
-        <Printer className="h-4 w-4 mr-1" />
-        Imprimir / PDF
-        </Button>
-        </div>
-        </div>        <p className="text-xs text-muted-foreground">
+          <CardTitle>Catálogo de Produtos — cadastro governado (Fase 2)</CardTitle>
+          <div className="flex items-center gap-2 print:hidden">
+            {gestor && onAbrirDominios && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={onAbrirDominios}
+                title="Incluir, alterar ou desativar itens das listas de Linha e Fonte"
+              >
+                Linhas e Fontes
+              </Button>
+            )}
+            <Button variant="ghost" onClick={onVoltar}>
+              Voltar
+            </Button>
+            <Button variant="outline" onClick={() => window.print()}>
+              <Printer className="h-4 w-4 mr-1" />
+              Imprimir / PDF
+            </Button>
+          </div>
+        </div>{' '}
+        <p className="text-xs text-muted-foreground">
           {gestor
             ? 'Você cadastra e aprova itens. Pendências ficam nomeadas por item — nada é usado em silêncio (RQ-004).'
             : 'Consulta: você vê somente itens aprovados e vigentes (CA-2-002/003).'}
@@ -391,29 +393,31 @@ const [fontes, setFontes] = useState<Dominio[]>([])  const [form, setForm] = use
                     />
                   </div>
                   <div className="space-y-1">
-                  <Label>Linha *</Label>
-                  <Select
-                  value={form.linha || undefined}
-                  onValueChange={(v) => campo('linha', v)}
-                  >
-                  <SelectTrigger>
-                  <SelectValue placeholder="Selecione a linha" />
-                  </SelectTrigger>
-                  <SelectContent>
-                  {linhas.map((l) => (
-                  <SelectItem key={l.id} value={l.valor}>
-                  {l.valor}
-                  </SelectItem>
-                  ))}
-                  {linhas.length === 0 && <SelectItem value="Outros">Outros</SelectItem>}
-                  </SelectContent>
-                  </Select>
-                  {editandoId && (
-                  <p className="text-xs text-muted-foreground">
-                  Se a linha do item não estiver na lista, inclua-a em "Linhas e Fontes" (botão no topo).
-                  </p>
-                  )}
-                  </div>                  <div className="space-y-1">
+                    <Label>Linha *</Label>
+                    <Select
+                      value={form.linha || undefined}
+                      onValueChange={(v) => campo('linha', v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Selecione a linha" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {linhas.map((l) => (
+                          <SelectItem key={l.id} value={l.valor}>
+                            {l.valor}
+                          </SelectItem>
+                        ))}
+                        {linhas.length === 0 && <SelectItem value="Outros">Outros</SelectItem>}
+                      </SelectContent>
+                    </Select>
+                    {editandoId && (
+                      <p className="text-xs text-muted-foreground">
+                        Se a linha do item não estiver na lista, inclua-a em "Linhas e Fontes"
+                        (botão no topo).
+                      </p>
+                    )}
+                  </div>{' '}
+                  <div className="space-y-1">
                     <Label>SKU *</Label>
                     <Input
                       value={form.sku}
@@ -466,33 +470,34 @@ const [fontes, setFontes] = useState<Dominio[]>([])  const [form, setForm] = use
                     />
                   </div>
                   <div className="space-y-1">
-<Label>Fonte *</Label>
-<Select
-value={form.fonte || undefined}
-onValueChange={(v) => campo('fonte', v)}
->
-<SelectTrigger>
-<SelectValue placeholder="De onde vem o preço" />
-</SelectTrigger>
-<SelectContent>
-{fontes.map((f) => (
-<SelectItem key={f.id} value={f.valor}>
-{f.valor}
-</SelectItem>
-))}
-{fontes.length === 0 && (
-<SelectItem value="Tabela jan-2025 (Excel controlado)">
-Tabela jan-2025 (Excel controlado)
-</SelectItem>
-)}
-</SelectContent>
-</Select>
-<p className="text-xs text-muted-foreground">
-De onde vem a informação deste produto (planilha, catálogo do cliente, lista
-oficial). Serve para rastrear a origem do preço — regra do processo (RN-2.002).
-Escolha na lista; fontes novas se cadastram em "Linhas e Fontes" (botão no topo).
-</p>
-</div>{' '}
+                    <Label>Fonte *</Label>
+                    <Select
+                      value={form.fonte || undefined}
+                      onValueChange={(v) => campo('fonte', v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="De onde vem o preço" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {fontes.map((f) => (
+                          <SelectItem key={f.id} value={f.valor}>
+                            {f.valor}
+                          </SelectItem>
+                        ))}
+                        {fontes.length === 0 && (
+                          <SelectItem value="Tabela jan-2025 (Excel controlado)">
+                            Tabela jan-2025 (Excel controlado)
+                          </SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      De onde vem a informação deste produto (planilha, catálogo do cliente, lista
+                      oficial). Serve para rastrear a origem do preço — regra do processo
+                      (RN-2.002). Escolha na lista; fontes novas se cadastram em "Linhas e Fontes"
+                      (botão no topo).
+                    </p>
+                  </div>{' '}
                   <div className="space-y-1">
                     <Label>Vigência final</Label>
                     <Input
