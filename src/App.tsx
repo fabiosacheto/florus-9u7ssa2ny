@@ -11,6 +11,7 @@ import Layout from './components/Layout'
 import UsuariosAcessos from './components/UsuariosAcessos'
 import RelatorioBaseline from './components/RelatorioBaseline'
 import CatalogoProdutos from './components/CatalogoProdutos'
+import ListaDominios from './components/ListaDominios'
 import pb from '@/lib/pocketbase/client'
 import { podeGerenciarUsuarios, podeVerTudo } from '@/lib/papeis'
 
@@ -19,6 +20,7 @@ const App = () => {
   const [verUsuarios, setVerUsuarios] = useState(false)
   const [verBaseline, setVerBaseline] = useState(false)
   const [verCatalogo, setVerCatalogo] = useState(false)
+  const [verDominios, setVerDominios] = useState(false)
 
   useEffect(() => {
     const unsubscribe = pb.authStore.onChange(() => {
@@ -26,6 +28,7 @@ const App = () => {
       setVerUsuarios(false)
       setVerBaseline(false)
       setVerCatalogo(false)
+      setVerDominios(false)
     })
     return () => unsubscribe()
   }, [])
@@ -70,8 +73,13 @@ const App = () => {
                   element={
                     verBaseline && podeVerTudo() ? (
                       <RelatorioBaseline onVoltar={() => setVerBaseline(false)} />
+                    ) : verDominios && podeVerTudo() ? (
+                      <ListaDominios onVoltar={() => setVerDominios(false)} />
                     ) : verCatalogo ? (
-                      <CatalogoProdutos onVoltar={() => setVerCatalogo(false)} />
+                      <CatalogoProdutos
+                        onVoltar={() => setVerCatalogo(false)}
+                        onAbrirDominios={() => setVerDominios(true)}
+                      />
                     ) : verUsuarios && podeGerenciarUsuarios() ? (
                       <UsuariosAcessos onVoltar={() => setVerUsuarios(false)} />
                     ) : (
