@@ -111,7 +111,9 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
     }
     setSalvando(true)
     try {
-      const auth = pb.authStore.record() as { id?: string; name?: string; email?: string }
+      // Padrão do app (TrelloBoard etc.): authStore.model — authStore.record() não
+      // existe na versão do SDK instalada (erro do teste do champion, 08/10).
+      const auth = pb.authStore.model as { id?: string; name?: string; email?: string } | null
       const body = {
         ...form,
         produto_id: form.produto_id || `PROD-${Date.now().toString(36).toUpperCase()}`,
@@ -272,8 +274,8 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
                 <p className="text-xs text-muted-foreground">
                   Campos mínimos: unidade, preço/kg e lote mínimo. Sem eles, o item fica em{' '}
                   <code>pendente_aprovacao</code> com a pendência nomeada (RN-2.001) — o cadastro
-                  incompleto NÃO é bloqueado. Densidade é opcional nesta fase (SPEC-2-002 a usa).
-                </p>
+                  incompleto NÃO é bloqueado. A densidade entra numa fase futura (SPEC-2-002).
+                </p>{' '}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <Label>Nome do produto *</Label>
@@ -320,19 +322,7 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <Label>Densidade (opcional)</Label>
-                    <Input
-                      type="number"
-                      step="0.01"
-                      value={form.densidade ?? ''}
-                      onChange={(e) =>
-                        campo('densidade', e.target.value ? Number(e.target.value) : null)
-                      }
-                      placeholder="Ex.: 1.02"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label>Preço por kg (R$)</Label>
+                    <Label>Preço por kg (R$)</Label>{' '}
                     <Input
                       type="number"
                       step="0.01"
@@ -362,7 +352,12 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
                       onChange={(e) => campo('fonte', e.target.value)}
                       placeholder="Ex.: Tabela jan-2025 (Excel controlado)"
                     />
-                  </div>
+                    <p className="text-xs text-muted-foreground">
+                      De onde vem a informação deste produto (planilha, catálogo do cliente, lista
+                      oficial). Serve para rastrear a origem do preço — regra do processo
+                      (RN-2.002).
+                    </p>
+                  </div>{' '}
                   <div className="space-y-1">
                     <Label>Vigência final</Label>
                     <Input
@@ -373,13 +368,18 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
                   </div>
                 </div>
                 <div className="space-y-1 max-w-[520px]">
-                  <Label>Motivo da aprovação (se o item estiver completo)</Label>
+                  <Label>Motivo da aprovação (opcional)</Label>
                   <Input
                     value={motivo}
                     onChange={(e) => setMotivo(e.target.value)}
-                    placeholder="Mín. 10 caracteres quando o item for aprovado — fica na auditoria"
+                    placeholder="Ex.: Preço confirmado na tabela jan-2025 — registro fica na auditoria"
                   />
-                </div>
+                  <p className="text-xs text-muted-foreground">
+                    Só é exigido quando o item entra direto como <strong>aprovado</strong> (todos os
+                    campos preenchidos): fica registrado QUEM aprovou e POR QUÊ. Se o item estiver
+                    incompleto, pode deixar em branco.
+                  </p>
+                </div>{' '}
                 <div className="flex flex-wrap items-center gap-3">
                   <Button onClick={salvar} disabled={salvando}>
                     {salvando ? 'Salvando…' : 'Cadastrar produto'}
