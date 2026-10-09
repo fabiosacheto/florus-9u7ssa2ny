@@ -142,7 +142,13 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
     }
   }
 
-  const visiveis = produtos.filter((p) => visivelAoVendedor(p) || gestor)
+  // Emenda champion (08/10, feedback do Teste 1): itens substituídos são HISTÓRICO —
+  // ficam no banco (retenção permanente) mas somem da lista, como o Pipe faz desde a
+  // v0.0.65. A massa de teste CP-F2-001 (marcada substituida na v0.0.95) deixou de
+  // aparecer para o gestor.
+  const visiveis = produtos
+    .filter((p) => p.status !== 'substituido')
+    .filter((p) => visivelAoVendedor(p) || gestor)
 
   return (
     <Card className="w-full max-w-6xl mx-auto print:border-0">
@@ -220,13 +226,16 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
                             <td className="px-3 py-2 text-xs">
                               {p.vigencia_fim
                                 ? (() => {
-                                    const [y, m, d] = p.vigencia_fim.split('-').map(Number)
-                                    return p.vigencia_fim.includes('-') && y && m && d
+                                    // PocketBase grava timestamp completo ("2027-12-31 00:00:00.000Z");
+                                    // exibir só a data em DD/MM/AAAA (emenda champion 08/10).
+                                    const s = String(p.vigencia_fim).slice(0, 10)
+                                    const [y, m, d] = s.split('-').map(Number)
+                                    return s.includes('-') && y && m && d
                                       ? `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`
                                       : p.vigencia_fim
                                   })()
                                 : '—'}
-                            </td>
+                            </td>{' '}
                             <td className="px-3 py-2">
                               <Badge
                                 variant={
