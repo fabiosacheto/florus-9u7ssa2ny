@@ -57,7 +57,10 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
   const [form, setForm] = useState<Produto>(VAZIO)
   const [motivo, setMotivo] = useState('')
   const [salvando, setSalvando] = useState(false)
-
+  // Emenda champion (09/10, decisão 1 do Teste 1): completar/aprovar item pendente
+  // DIRETO na tela — carrega o item no formulário e salva como UPDATE (histórico
+  // preservado: o item nunca é apagado, só atualizado com motivo na auditoria).
+  const [editandoId, setEditandoId] = useState<string | null>(null)
   const gestor = podeVerTudo()
 
   async function carregar() {
@@ -92,6 +95,20 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
     setForm((f) => ({ ...f, [k]: v }))
   }
 
+  // Carrega um item pendente no formulário para completar (decisão champion 09/10).
+  function iniciarEdicao(p: Produto & { id?: string }) {
+    setForm({ ...p })
+    setEditandoId(p.id ?? null)
+    setMotivo('')
+    // rolar até o formulário de cadastro
+    document.getElementById('form-cadastro-produto')?.scrollIntoView({ behavior: 'smooth' })
+  }
+
+  function cancelarEdicao() {
+    setForm(VAZIO)
+    setEditandoId(null)
+    setMotivo('')
+  }
   async function salvar() {
     if (!form.nome || !form.linha || !form.sku) {
       toast({
@@ -109,6 +126,25 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
       })
       return
     }
+    // Emenda champion (09/10): ao COMPLETAR um item pendente, o motivo é obrigatório
+    // (fica na auditoria com quem aprovou e por quê) — igual à aprovação na criação.
+    const pendsFinal = calcularPendencias(form)
+    if (editandoId && pendsFinal.length > 0) {
+      toast({
+        title: 'Complete os campos pendentes',
+        description: `Falta: ${pendsFinal.map(rotuloPendencia).join('; ')}`,
+        variant: 'destructive',
+      })
+      return
+    }
+    if (editandoId && motivo.trim().length < 10) {
+      toast({
+        title: 'Motivo da aprovação obrigatório',
+        description: 'Mínimo de 10 caracteres — registra quem aprovou e por quê (auditoria).',
+        variant: 'destructive',
+      })
+      return
+    }
     setSalvando(true)
     try {
       // Padrão do app (TrelloBoard etc.): authStore.model — authStore.record() não
@@ -122,15 +158,26 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
         responsavel_nome: auth?.name || auth?.email || '',
         motivo,
       }
-      await pb.collection('produtos').create(body)
-      toast({
-        title: 'Produto cadastrado',
-        description:
-          pendenciasForm.length > 0
-            ? `Item em pendente_aprovacao — pendências: ${pendenciasForm.map(rotuloPendencia).join('; ')}`
-            : 'Item aprovado e visível ao vendedor.',
-      })
+      if (editandoId) {
+        // UPDATE do item pendente → aprovado (histórico preservado, auditoria server-side)
+        await pb.collection('produtos').update(editandoId, body)
+        toast({
+          title: 'Item completado e aprovado',
+          description:
+            'Status aprovado — agora visível ao vendedor. Alteração registrada na auditoria.',
+        })
+      } else {
+        await pb.collection('produtos').create(body)
+        toast({
+          title: 'Produto cadastrado',
+          description:
+            pendenciasForm.length > 0
+              ? `Item em pendente_aprovacao — pendências: ${pendenciasForm.map(rotuloPendencia).join('; ')}`
+              : 'Item aprovado e visível ao vendedor.',
+        })
+      }
       setForm(VAZIO)
+      setEditandoId(null)
       setMotivo('')
       await carregar()
     } catch (e) {
@@ -143,7 +190,6 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
       setSalvando(false)
     }
   }
-
   // Emenda champion (08/10, feedback do Teste 1): itens substituídos são HISTÓRICO —
   // ficam no banco (retenção permanente) mas somem da lista, como o Pipe faz desde a
   // v0.0.65. A massa de teste CP-F2-001 (marcada substituida na v0.0.95) deixou de
@@ -254,11 +300,23 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
                             {gestor && (
                               <td className="px-3 py-2 text-xs max-w-[220px]">
                                 {pend.length === 0 ? '—' : pend.map(rotuloPendencia).join('; ')}
+                                {p.status === 'pendente_aprovacao' && (
+                                  <div className="mt-1">
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 text-xs"
+                                      onClick={() => iniciarEdicao(p)}
+                                    >
+                                      Completar e aprovar
+                                    </Button>
+                                  </div>
+                                )}
                               </td>
                             )}
                           </tr>
                         )
-                      })}
+                      })}{' '}
                     </tbody>
                   </table>
                 </div>
@@ -267,10 +325,22 @@ export default function CatalogoProdutos({ onVoltar }: { onVoltar: () => void })
 
             {/* Cadastro — somente gestor/admin (RLS espelhada na UI) */}
             {gestor && (
-              <section className="space-y-3 print:hidden">
+              <section id="form-cadastro-produto" className="space-y-3 print:hidden">
                 <h3 className="text-base font-semibold border-b pb-1">
-                  Cadastrar novo item (linha piloto)
+                  {editandoId
+                    ? 'Completar item pendente (salvar substitui o status — auditoria registra)'
+                    : 'Cadastrar novo item (linha piloto)'}
                 </h3>
+                {editandoId && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 text-xs"
+                    onClick={cancelarEdicao}
+                  >
+                    Cancelar edição
+                  </Button>
+                )}{' '}
                 <p className="text-xs text-muted-foreground">
                   Campos mínimos: unidade, preço/kg e lote mínimo. Sem eles, o item fica em{' '}
                   <code>pendente_aprovacao</code> com a pendência nomeada (RN-2.001) — o cadastro
