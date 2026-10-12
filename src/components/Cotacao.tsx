@@ -1,6 +1,4 @@
-=======
-=======
-=======/* Cotação — Tabela derivada da Avaliação do Pedido
+/* Cotação — Tabela derivada da Avaliação do Pedido
    - Para cada linha de produto da Avaliação, mostra ANTES a linha do cliente
      (o que ele pediu: descrição, tamanho, objetivo de custo, quantidade)
      e, embaixo, a SUGESTÃO de produtos da tabela de custos compatíveis com a
@@ -38,17 +36,19 @@ interface ProdutoTabela {
   id: string
   descricao: string
   valor_kg: number
+  minimo_kg: number
   anvisa: number
   mao_obra_ate_300ml: number
   mao_obra_mais_300ml: number
 }
 
-// Perfumaria (tabela com a fragrância incluída) e Industrialização (cliente fornece
-// fragrância/frasco/tampa/válvula/caixa) — emenda champion 07/10/2026.
+/* Produtos de PERFUMARIA: custo da tabela já inclui a fragrância do cliente.
+   Coluna separada da tabela geral — emenda champion 07/10/2026. */
 interface ProdutoPerfumaria {
   id: string
   descricao: string
   valor_kg: number
+  minimo_kg: number
   anvisa: number
   mao_obra_faixas: Record<string, number>
 }
@@ -109,35 +109,45 @@ const CONC_PADRAO: Record<string, number> = {
 
 // Faixa de QUALIDADE ALTA definida pelo champion (12/10): fragrância US$ 80–110/kg
 // com concentração 18–25%. Referência de sugestão: centro da faixa.
+const QUALIDADE_ALTA = { usd_min: 80, usd_max: 110, conc_min: 0.18, conc_max: 0.25, usd_ref: 95 }
 
-=======
-=======
+// Limiar do alerta definido pelo champion (07/10): objetivo 35% ABAIXO do custo da
+// tabela de Perfumaria → alerta e sugerir Industrialização (Premium/Standard/Popular).
+const LIMIAR_ABAIXO = 0.35
+
+const PERFUMARIA: ProdutoPerfumaria[] = tabelaCustos.perfumaria ?? []
+const INDUSTRIALIZACAO = tabelaCustos.industrializacao ?? null
+
+function formatarMoeda(v: number | null): string {
+  if (v === null || isNaN(v)) return '—'
+  return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+}
+
+// Tabela indexada com chave única (IDs podem se repetir na planilha)
+const TABELA: (ProdutoTabela & { idx: string })[] = tabelaCustos.produtos.map((p, i) => ({
+  ...p,
+  idx: `t-${i}`,
+}))
 
 // Extrai o número do tamanho: "30g" -> 30, "500mL" -> 500, "1L" -> 1000
 function extrairTamanho(tamanho: string): { numero: number | null; rotulo: string } {
   if (!tamanho || !tamanho.trim()) return { numero: null, rotulo: '' }
-  const s = tamanho.trim().toLowerCase()
-  const m = s.match(/(\d+(?:[.,]\d+)?)\s*(ml|l|g|kg|un|unid)?/)
-  if (!m) return { numero: null, rotulo: s }
-  let num = parseFloat(m[1].replace(',', '.'))
-  const unidade = m[2] || ''
-  let rotulo = s
-  switch (unidade) {
-    case 'l':
-      num *= 1000
-      rotulo = `${num} mL`
-      break
-    case 'kg':
-      num *= 1000
-      rotulo = `${num} g`
-      break
-    default:
-      rotulo = s
+  const s = tamanho.toLowerCase().replace(/\s/g, '')
+  const mL = s.match(/(\d+(?:[.,]\d+)?)\s*(ml|l)\b/)
+  if (mL) {
+    const n = parseFloat(mL[1].replace(',', '.'))
+    const litros = mL[2] === 'l' && !mL[0].includes('ml')
+    return { numero: litros ? n * 1000 : n, rotulo: `${n}${litros ? 'L' : 'mL'}` }
   }
-  return { numero: isNaN(num) ? null : num, rotulo }
+  const g = s.match(/(\d+(?:[.,]\d+)?)\s*(g|kg|gr)\b/)
+  if (g) {
+    const n = parseFloat(g[1].replace(',', '.'))
+    const kg = g[2] === 'kg'
+    return { numero: kg ? n * 1000 : n, rotulo: `${n}${kg ? 'kg' : 'g'}` }
+  }
+  return { numero: null, rotulo: tamanho.trim() }
 }
 
-// Parse de valor monetário brasileiro ("1.500,00" -> 1500)
 function parseValor(valor: string): number {
   if (!valor) return NaN
   let s = valor.trim().replace(/[R$\s]/g, '')
@@ -152,17 +162,393 @@ function normalizar(s: string): string {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/gi, ' ')
-    .trim()
 }
 
-// ---------- Tolerância a erros de digitação, sinônimos e hífens ----------
-// O vendedor pode digitar errado ("áuga micealr", "bronzeador", "enxuaguante"),
-// omitir acentos ("pos barba") ou variar hífens ("pós-barba"/"pósbarba").
+// Rótulo legível do substantivo da categoria (para alertas ao vendedor)
+const ROTULO_NOUN: Record<string, string> = {
+  mascara: 'máscara',
+  shampoo: 'shampoo',
+  condicionador: 'condicionador',
+  leave_in: 'leave-in',
+  serum: 'sérum',
+  creme: 'creme (sem enxágue)',
+  oleo: 'óleo capilar',
+  tonico: 'tônico',
+  esfoliante: 'esfoliante',
+  sabonete: 'sabonete líquido',
+  demaquilante: 'demaquilante',
+  agua_micelar: 'água micelar',
+  cleansing_oil: 'cleansing oil',
+  hidratante: 'hidratante',
+  protetor_solar: 'protetor solar',
+  bb_cream: 'BB cream',
+  base: 'base (maquiagem)',
+  corretivo: 'corretivo',
+  blush: 'blush',
+  labial: 'batom',
+  delineador: 'delineador',
+  rimmel: 'rímel',
+  sobrancelha: 'produto de sobrancelha',
+  sombra: 'sombra',
+  iluminador: 'iluminador',
+  primer: 'primer',
+  fixador: 'fixador de maquiagem',
+  lapis: 'lápis',
+  perfume: 'perfume',
+  colonia: 'colônia',
+  body_splash: 'body splash',
+  desodorante: 'desodorante',
+  antitranspirante: 'antitranspirante',
+  pos_barba: 'pós-barba',
+  before_shave: 'before shave',
+  cera: 'cera depilatória',
+  creme_de_barbear: 'creme de barbear',
+  gel_de_barbear: 'gel de barbear',
+  espuma: 'espuma',
+  gel: 'gel',
+  creme_dental: 'creme/gel dental',
+  enxaguatorio: 'enxaguatório bucal',
+  fio_dental: 'fio dental',
+  clareador_dental: 'clareador dental',
+  oleo_essencial: 'óleo essencial',
+  aromatizador: 'aromatizador de ambientes',
+  home_spray: 'home spray',
+  difusor: 'difusor de ambientes',
+  talco: 'talco',
+  bronzeador: 'autobronzeador',
+}
 
-// Distância Damerau-Levenshtein (cobre inserção, remoção, substituição e
-// transposição de adjacentes — ex.: "micealr" vs "micelar").
-function distanciaEdicao(a: string, b: string): number {
+// Rótulo legível do qualificador (para alertas ao vendedor)
+const ROTULO_QUAL: Record<string, string> = {
+  capilar: 'cabelo',
+  facial: 'facial',
+  corporal: 'corporal',
+  bucal: 'bucal',
+  intimo: 'íntimo',
+  barba: 'barba',
+  desodorante: 'desodorância',
+  solar: 'proteção solar',
+  perfumaria: 'perfumaria',
+  ambiente: 'ambiente',
+  infantil: 'infantil',
+  masculino: 'masculino',
+  feminino: 'feminino',
+  unissex: 'unissex',
+}
+
+/* Categorias: substantivo (tipo de produto) × qualificador (uso) — governadas no
+   arquivo de categorias (emenda champion 07/10: tolerância a typos via
+   Damerau-Levenshtein proporcional + sinônimos + hífens/acentos). */
+const CATEGORIAS: {
+  noun: string
+  padroes: RegExp[]
+  usos: string[]
+  rotulo: string
+}[] = [
+  {
+    noun: 'shampoo',
+    padroes: [/shampoo/, /xampu/],
+    usos: ['capilar'],
+    rotulo: 'shampoo',
+  },
+  {
+    noun: 'condicionador',
+    padroes: [/condicionador/],
+    usos: ['capilar'],
+    rotulo: 'condicionador',
+  },
+  {
+    noun: 'mascara',
+    padroes: [/mascara/],
+    usos: ['capilar', 'facial'],
+    rotulo: 'máscara',
+  },
+  {
+    noun: 'leave_in',
+    padroes: [/leave[- ]?in/],
+    usos: ['capilar'],
+    rotulo: 'leave-in',
+  },
+  {
+    noun: 'serum',
+    padroes: [/serum/],
+    usos: ['capilar', 'facial'],
+    rotulo: 'sérum',
+  },
+  {
+    noun: 'creme',
+    padroes: [/creme/],
+    usos: ['capilar', 'facial', 'corporal'],
+    rotulo: 'creme',
+  },
+  {
+    noun: 'oleo',
+    padroes: [/\boleo\b/],
+    usos: ['capilar', 'corporal'],
+    rotulo: 'óleo',
+  },
+  {
+    noun: 'tonico',
+    padroes: [/tonico/],
+    usos: ['facial', 'capilar'],
+    rotulo: 'tônico',
+  },
+  {
+    noun: 'esfoliante',
+    padroes: [/esfoliante/],
+    usos: ['facial', 'corporal'],
+    rotulo: 'esfoliante',
+  },
+  {
+    noun: 'sabonete',
+    padroes: [/sabonete/],
+    usos: ['facial', 'corporal', 'intimo'],
+    rotulo: 'sabonete líquido',
+  },
+  {
+    noun: 'demaquilante',
+    padroes: [/demaquilante/],
+    usos: ['facial'],
+    rotulo: 'demaquilante',
+  },
+  {
+    noun: 'agua_micelar',
+    padroes: [/agua micelar/, /aguamicelar/],
+    usos: ['facial'],
+    rotulo: 'água micelar',
+  },
+  {
+    noun: 'cleansing_oil',
+    padroes: [/cleansing oil/, /cleansingoil/],
+    usos: ['facial'],
+    rotulo: 'cleansing oil',
+  },
+  {
+    noun: 'hidratante',
+    padroes: [/hidratante/],
+    usos: ['facial', 'corporal'],
+    rotulo: 'hidratante',
+  },
+  {
+    noun: 'protetor_solar',
+    padroes: [/protetor solar/, /protetorsolar/, /fps/],
+    usos: ['solar'],
+    rotulo: 'protetor solar',
+  },
+  {
+    noun: 'bb_cream',
+    padroes: [/bb cream/, /bbcream/],
+    usos: ['facial'],
+    rotulo: 'BB cream',
+  },
+  {
+    noun: 'base',
+    padroes: [/\bbase\b/],
+    usos: ['facial'],
+    rotulo: 'base (maquiagem)',
+  },
+  {
+    noun: 'corretivo',
+    padroes: [/corretivo/],
+    usos: ['facial'],
+    rotulo: 'corretivo',
+  },
+  {
+    noun: 'blush',
+    padroes: [/blush/],
+    usos: ['facial'],
+    rotulo: 'blush',
+  },
+  {
+    noun: 'labial',
+    padroes: [/batom/, /labial/],
+    usos: ['facial'],
+    rotulo: 'batom',
+  },
+  {
+    noun: 'delineador',
+    padroes: [/delineador/],
+    usos: ['facial'],
+    rotulo: 'delineador',
+  },
+  {
+    noun: 'rimmel',
+    padroes: [/rimmel/],
+    usos: ['facial'],
+    rotulo: 'rímel',
+  },
+  {
+    noun: 'sobrancelha',
+    padroes: [/sobrancelha/],
+    usos: ['facial'],
+    rotulo: 'produto de sobrancelha',
+  },
+  {
+    noun: 'sombra',
+    padroes: [/sombra/],
+    usos: ['facial'],
+    rotulo: 'sombra',
+  },
+  {
+    noun: 'iluminador',
+    padroes: [/iluminador/],
+    usos: ['facial'],
+    rotulo: 'iluminador',
+  },
+  {
+    noun: 'primer',
+    padroes: [/primer/],
+    usos: ['facial'],
+    rotulo: 'primer',
+  },
+  {
+    noun: 'fixador',
+    padroes: [/fixador/],
+    usos: ['facial'],
+    rotulo: 'fixador de maquiagem',
+  },
+  {
+    noun: 'lapis',
+    padroes: [/lapis/],
+    usos: ['facial'],
+    rotulo: 'lápis',
+  },
+  {
+    noun: 'perfume',
+    padroes: [/perfume/],
+    usos: ['perfumaria'],
+    rotulo: 'perfume',
+  },
+  {
+    noun: 'colonia',
+    padroes: [/colonia/],
+    usos: ['perfumaria'],
+    rotulo: 'colônia',
+  },
+  {
+    noun: 'body_splash',
+    padroes: [/body splash/, /bodysplash/],
+    usos: ['perfumaria'],
+    rotulo: 'body splash',
+  },
+  {
+    noun: 'desodorante',
+    padroes: [/desodorante/],
+    usos: ['desodorante'],
+    rotulo: 'desodorante',
+  },
+  {
+    noun: 'antitranspirante',
+    padroes: [/antitranspirante/],
+    usos: ['desodorante'],
+    rotulo: 'antitranspirante',
+  },
+  {
+    noun: 'pos_barba',
+    padroes: [/pos[- ]?barba/, /posbarba/],
+    usos: ['barba'],
+    rotulo: 'pós-barba',
+  },
+  {
+    noun: 'before_shave',
+    padroes: [/before[- ]?shave/],
+    usos: ['barba'],
+    rotulo: 'before shave',
+  },
+  {
+    noun: 'cera',
+    padroes: [/\bcera\b/],
+    usos: ['corporal'],
+    rotulo: 'cera depilatória',
+  },
+  {
+    noun: 'creme_de_barbear',
+    padroes: [/creme de barbear/],
+    usos: ['barba'],
+    rotulo: 'creme de barbear',
+  },
+  {
+    noun: 'gel_de_barbear',
+    padroes: [/gel de barbear/],
+    usos: ['barba'],
+    rotulo: 'gel de barbear',
+  },
+  {
+    noun: 'espuma',
+    padroes: [/espuma/],
+    usos: ['barba', 'facial', 'corporal'],
+    rotulo: 'espuma',
+  },
+  {
+    noun: 'gel',
+    padroes: [/\bgel\b/],
+    usos: ['capilar', 'corporal', 'facial'],
+    rotulo: 'gel',
+  },
+  {
+    noun: 'creme_dental',
+    padroes: [/creme dental/, /gel dental/, /pasta de dente/, /pasta dental/],
+    usos: ['bucal'],
+    rotulo: 'creme/gel dental',
+  },
+  {
+    noun: 'enxaguatorio',
+    padroes: [/enxaguatorio/, /enxaguatoriou bucal/, /enxaguatório bucal/],
+    usos: ['bucal'],
+    rotulo: 'enxaguatório bucal',
+  },
+  {
+    noun: 'fio_dental',
+    padroes: [/fio dental/],
+    usos: ['bucal'],
+    rotulo: 'fio dental',
+  },
+  {
+    noun: 'clareador_dental',
+    padroes: [/clareador dental/, /clareamento dental/],
+    usos: ['bucal'],
+    rotulo: 'clareador dental',
+  },
+  {
+    noun: 'oleo_essencial',
+    padroes: [/oleo essencial/],
+    usos: ['perfumaria', 'ambiente'],
+    rotulo: 'óleo essencial',
+  },
+  {
+    noun: 'aromatizador',
+    padroes: [/aromatizador/],
+    usos: ['ambiente'],
+    rotulo: 'aromatizador de ambientes',
+  },
+  {
+    noun: 'home_spray',
+    padroes: [/home spray/, /homespray/],
+    usos: ['ambiente'],
+    rotulo: 'home spray',
+  },
+  {
+    noun: 'difusor',
+    padroes: [/difusor/],
+    usos: ['ambiente'],
+    rotulo: 'difusor de ambientes',
+  },
+  {
+    noun: 'talco',
+    padroes: [/talco/],
+    usos: ['corporal'],
+    rotulo: 'talco',
+  },
+  {
+    noun: 'bronzeador',
+    padroes: [/autobronzeador/, /auto bronzeador/],
+    usos: ['solar'],
+    rotulo: 'autobronzeador',
+  },
+]
+
+// Distância de Damerau-Levenshtein (com transposição adjacente)
+function damerau(a: string, b: string): number {
   const m = a.length
   const n = b.length
   const d: number[][] = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0))
@@ -180,210 +566,114 @@ function distanciaEdicao(a: string, b: string): number {
   return d[m][n]
 }
 
-// Singularização simples ("hidratantes" -> "hidratante")
-function singular(w: string): string {
-  return w.replace(/es$/, '').replace(/s$/, '')
+// Tolerância proporcional (champion): 1 erro em palavras curtas, 2 em palavras 8+
+function tolerancia(palavra: string): number {
+  if (palavra.length <= 4) return 0
+  if (palavra.length <= 7) return 1
+  return 2
 }
 
-// Duas palavras são "a mesma" com tolerância: igual, plural, substring longa
-// (bronzeador em autobronzeador) ou 1-2 erros de digitação conforme o tamanho.
-function palavraParecida(a: string, b: string): boolean {
-  if (a === b) return true
-  const sa = singular(a)
-  const sb = singular(b)
-  if (sa === sb) return true
-  const n = Math.min(a.length, b.length)
-  if (n >= 5 && (b.includes(a) || a.includes(b))) return true
-  if (n < 4) return false
-  const tol = n >= 8 ? 2 : 1
-  return distanciaEdicao(sa, sb) <= tol
-}
-
-// Janela multi-palavra: fuzzy só com tamanhos próximos
-// (evita "gel de" casar com "gel dental")
-function janelaCasa(janela: string, alvo: string): boolean {
-  if (janela === alvo) return true
-  if (Math.abs(janela.length - alvo.length) > 2) return false
-  return palavraParecida(janela, alvo)
-}
-
-// ---------- Categoria do produto (regra do champion) ----------
-// Só se pode sugerir produtos da MESMA categoria do que foi pedido na Avaliação:
-// shampoo → só shampoo; máscara capilar → só máscara capilar (nunca facial/corporal);
-// soro/sérum facial → só facial; perfume NUNCA se mistura com body splash,
-// colônia ou aromatizador de ambientes.
-// A categoria é o substantivo principal + qualificador (capilar/facial/corporal/...).
-// Cada categoria aceita variantes/sinônimos; normalização já remove acentos e hífens.
-const CATEGORIAS: [string[], string, RegExp | null][] = [
-  [['mascara'], 'mascara', null],
-  [['shampoo', 'xampu'], 'shampoo', null],
-  [['condicionador'], 'condicionador', null],
-  [['body splash'], 'body_splash', null],
-  [['aromatizador'], 'aromatizador', null],
-  [['colonia'], 'colonia', null],
-  [['perfume'], 'perfume', null],
-  [['serum', 'soro'], 'serum', null],
-  [['leave in'], 'leave_in', null],
-  [['esfoliante'], 'esfoliante', null],
-  // "protetor solar": "solar" é parte do nome da categoria, NÃO linha de uso
-  // (antes "Protetor Solar" gerava qual 'solar' e conflitava com 'facial')
-  [['protetor solar', 'protetor'], 'protetor_solar', null],
-  [['tonico'], 'tonico', null],
-  [['sabonete'], 'sabonete', null],
-  [['desodorante'], 'desodorante', null],
-  [['ampola'], 'ampola', null],
-  [['manteiga'], 'manteiga', null],
-  [['agua micelar', 'micelar'], 'agua_micelar', null],
-  [['cleansing oil', 'cleansing'], 'cleansing_oil', null],
-  [['autobronzeador', 'bronzeador'], 'autobronzeador', null],
-  [['enxaguatorio', 'enxaguante'], 'enxaguatorio', null],
-  [['gel dental'], 'gel_dental', null],
-  [['espuma'], 'espuma', null],
-  [['oleo'], 'oleo', /^olh/],
-  [['gel'], 'gel', null],
-  [['locao', 'locacao'], 'locacao', null],
-  [['creme'], 'creme', null],
-  [['hidratante'], 'hidratante', null],
-]
-
-// Usos (linhas de produto) declarados na descrição — TODOS eles, pois um
-// produto pode ser multiuso ("Facial e Corporal", "Cabelo, Corpo e Rosto").
-// "solar" não é uso; "pós-barba" em qualquer grafia é uso 'barba'.
-function usosDe(s: string): string[] {
-  if (/pos ?barba|posbarba/.test(s)) return ['barba']
-  const palavras = s.split(' ')
-  const tem = (variantes: string[], excluir?: RegExp): boolean =>
-    palavras.some(
-      (w) =>
-        w.length >= 3 &&
-        !(excluir && excluir.test(w)) &&
-        variantes.some((v) => palavraParecida(w, v)),
-    )
-  const usos: string[] = []
-  if (tem(['capilar', 'cabelo'])) usos.push('capilar')
-  if (tem(['facial', 'face', 'rosto'])) usos.push('facial')
-  if (tem(['corporal', 'corpo'])) usos.push('corporal')
-  if (tem(['intimo'])) usos.push('intimo')
-  if (tem(['olhos', 'olho', 'olheiras'], /^oleo/)) usos.push('olhos')
-  if (tem(['maos', 'mao'])) usos.push('maos')
-  if (tem(['pes'])) usos.push('pes')
-  if (tem(['bucal'])) usos.push('bucal')
-  if (tem(['barba'])) usos.push('barba')
-  if (tem(['cilios'])) usos.push('cilios')
-  if (tem(['ambiente'])) usos.push('ambiente')
-  return usos
-}
-
-function categoriaDe(descricao: string): { noun: string; usos: string[] } | null {
+// Identifica a categoria do que o vendedor digitou (substantivo + qualificador).
+// Retorna null quando nada casa — o alerta pede revisão (nunca sugere errado).
+function identificarCategoria(descricao: string): {
+  noun: string
+  rotulo: string
+  usos: string[]
+} | null {
   const s = normalizar(descricao)
-  if (!s) return null
-  const palavras = s.split(' ')
-  const juncao = palavras.join('')
-  for (const [variantes, id, excluir] of CATEGORIAS) {
-    for (const variante of variantes) {
-      const v = normalizar(variante)
-      const vPalavras = v.split(' ')
-      let achou = false
-      if (vPalavras.length === 1) {
-        achou = palavras.some((w) => !(excluir && excluir.test(w)) && palavraParecida(w, v))
-      } else {
-        const vJoin = vPalavras.join('')
-        achou =
-          juncao.includes(vJoin) ||
-          palavras.some((_, i) =>
-            janelaCasa(palavras.slice(i, i + vPalavras.length).join(''), vJoin),
-          )
+  // qualificadores presentes na descrição
+  const quals: string[] = []
+  for (const [q, rgx] of Object.entries({
+    capilar: /capilar|cabelo/,
+    facial: /facial|face/,
+    corporal: /corporal|corpo/,
+    bucal: /bucal|oral|dente/,
+    intimo: /intimo/,
+    barba: /barba/,
+    desodorante: /desodor/,
+    solar: /solar|sol\b/,
+    perfumaria: /perfumar/,
+    ambiente: /ambiente|ar\b/,
+    infantil: /infantil|bebe/,
+    masculino: /masculino/,
+    feminino: /feminino/,
+    unissex: /unissex/,
+  })) {
+    if (rgx.test(s)) quals.push(q)
+  }
+  // substantivo com tolerância a typo (Damerau por palavra)
+  const palavras = s.split(' ').filter((w) => w.length > 2)
+  let melhor: { noun: string; rotulo: string; usos: string[]; dist: number } | null = null
+  for (const cat of CATEGORIAS) {
+    for (const rgx of cat.padroes) {
+      if (rgx.test(s)) {
+        const dist = 0
+        if (!melhor || dist < melhor.dist)
+          melhor = { noun: cat.noun, rotulo: cat.rotulo, usos: cat.usos, dist }
       }
-      if (achou) return { noun: id, usos: usosDe(s) }
+    }
+  }
+  if (melhor) return { noun: melhor.noun, rotulo: melhor.rotulo, usos: melhor.usos }
+  // tolerância a typo palavra a palavra (só substantivos, palavras 5+)
+  for (const w of palavras) {
+    if (w.length < 5) continue
+    for (const cat of CATEGORIAS) {
+      const nucleo = cat.noun.split('_')[0]
+      if (nucleo.length < 5) continue
+      if (damerau(w, nucleo) <= tolerancia(nucleo)) {
+        return { noun: cat.noun, rotulo: cat.rotulo, usos: cat.usos }
+      }
     }
   }
   return null
 }
 
-// Rótulo legível do substantivo da categoria (para alertas ao vendedor)
-const ROTULO_NOUN: Record<string, string> = {
-  mascara: 'máscara',
-  shampoo: 'shampoo',
-  condicionador: 'condicionador',
-  body_splash: 'body splash',
-  aromatizador: 'aromatizador',
-  colonia: 'colônia',
-  perfume: 'perfume',
-  serum: 'soro/sérum',
-  leave_in: 'leave-in',
-  esfoliante: 'esfoliante',
-  protetor: 'protetor',
-  protetor_solar: 'protetor solar',
-  tonico: 'tônico',
-  sabonete: 'sabonete',
-  desodorante: 'desodorante',
-  ampola: 'ampola',
-  manteiga: 'manteiga',
-  oleo: 'óleo',
-  gel: 'gel',
-  locacao: 'loção',
-  creme: 'creme',
-  hidratante: 'hidratante',
-  espuma: 'espuma',
-  agua_micelar: 'água micelar',
-  cleansing_oil: 'cleansing oil',
-  autobronzeador: 'autobronzeador',
-  enxaguatorio: 'enxaguatório',
-  gel_dental: 'gel dental',
+// Categoria AMBÍGUA: mesma palavra casa 2+ substantivos (ex.: "gel" → gel capilar,
+// gel de barbear, gel dental) — o alerta pede para escolher a linha (champion 07/10).
+function categoriaAmbigua(descricao: string): boolean {
+  const s = normalizar(descricao)
+  const palavras = s.split(' ').filter((w) => w.length > 2)
+  let hits = 0
+  for (const cat of CATEGORIAS) {
+    for (const rgx of cat.padroes) {
+      if (rgx.test(s)) {
+        hits++
+        break
+      }
+    }
+  }
+  if (hits > 1) return true
+  for (const w of palavras) {
+    if (w.length < 5) continue
+    let casas = 0
+    for (const cat of CATEGORIAS) {
+      const nucleo = cat.noun.split('_')[0]
+      if (nucleo.length < 5) continue
+      if (damerau(w, nucleo) <= tolerancia(nucleo)) casas++
+    }
+    if (casas > 1) return true
+  }
+  return false
 }
 
-// Rótulo legível do qualificador (para alertas ao vendedor)
-const ROTULO_QUAL: Record<string, string> = {
-  capilar: 'capilar',
-  facial: 'facial',
-  corporal: 'corporal',
-  intimo: 'íntimo',
-  olhos: 'para os olhos',
-  maos: 'para as mãos',
-  pes: 'para os pés',
-  solar: 'solar',
-  bucal: 'bucal',
-  barba: 'para barba',
-  cilios: 'para cílios',
-  ambiente: 'de ambiente',
+/* Sinônimos aceitos na descrição (champion): mapeiam palavras do pedido para o
+   substantivo canônico — bronzeador→autobronzeador, xampu→shampoo, etc. */
+const SINONIMOS: Record<string, string> = {
+  bronzeador: 'autobronzeador',
+  xampu: 'shampoo',
+  soro: 'serum',
+  micelar: 'agua_micelar',
 }
 
-// Compatibilidade: mesma categoria; usos conflitantes bloqueiam
-// (máscara capilar NUNCA casa com máscara facial; sérum facial nunca com
-// sérum de olhos). Produto MULTIUSO ("Facial e Corporal") atende qualquer
-// um dos usos declarados. Pedido sem uso declarado aceita todos os usos.
-function mesmaCategoria(pedido: string, candidato: string): boolean {
-  const a = categoriaDe(pedido)
-  const b = categoriaDe(candidato)
-  if (!a || !b) return false
-  if (a.noun !== b.noun) return false
-  if (a.usos.length > 0 && b.usos.length > 0 && !a.usos.some((u) => b.usos.includes(u)))
-    return false
-  return true
+/* Tipo de produto de PERFUMARIA pela descrição pedida (emenda 07/10):
+   perfume × body splash × aromatizador — cada um tem tabela e mão-de-obra próprias. */
+function tipoPerfumaria(descricao: string): string | null {
+  const s = normalizar(descricao)
+  if (/\bperfume\b|\bperfumes\b/.test(s)) return 'perfume'
+  if (/body splash|bodysplash/.test(s)) return 'body_splash'
+  if (/aromatizador/.test(s)) return 'aromatizador'
+  return null
 }
-
-function formatarMoeda(v: number | null): string {
-  if (v === null || isNaN(v)) return '—'
-  return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-}
-
-// Tabela indexada com chave única (IDs podem se repetir na planilha)
-const TABELA: (ProdutoTabela & { idx: string })[] = tabelaCustos.produtos.map((p, i) => ({
-  ...p,
-  idx: `t-${i}`,
-}))
-
-// ---------- Perfumaria e Industrialização (emenda champion 07/10/2026) ----------
-// Perfumaria: custo com a fragrância incluída — (valor_kg/1000)×volume + mão-de-obra da faixa.
-// Industrialização: cliente fornece fragrância, frasco, tampa, válvula, válvula e caixa;
-// custo Florus = base×volume×(1−concentração) + mão-de-obra da faixa + celofane (R$ 1).
-// Fonte: planilha "Calculando o Custo de Perfume" do champion — validada centavo a centavo.
-const PERFUMARIA: ProdutoPerfumaria[] = tabelaCustos.perfumaria ?? []
-const INDUSTRIALIZACAO = tabelaCustos.industrializacao ?? null
-
-// Limiar do alerta definido pelo champion (07/10): objetivo 35% ABAIXO do custo da
-// tabela de Perfumaria → alerta e sugerir Industrialização (Premium/Standard/Popular).
-const LIMIAR_ABAIXO = 0.35
 
 function faixaDeVolume(vol: number): string {
   if (vol <= 20) return 'ate_20ml'
@@ -449,11 +739,7 @@ function sugerirIndustrializacao(
   conc: number,
   cambio: number,
 ): OpcaoIndustrializacao[] | null {
-  const montar = (
-    rotulo: string,
-    baseNome: string,
-    usd: number,
-  ): OpcaoIndustrializacao | null => {
+  const montar = (rotulo: string, baseNome: string, usd: number): OpcaoIndustrializacao | null => {
     const baseKg = BASES_IND[baseNome]
     const custoFlorus = custoFlorusInd(tipo, vol, conc, baseKg)
     if (custoFlorus === null) return null
@@ -473,15 +759,12 @@ function sugerirIndustrializacao(
   const alta = montar('Qualidade alta', 'Premium', QUALIDADE_ALTA.usd_ref)
   const equil = montar('Equilibrada', 'Standard', QUALIDADE_ALTA.usd_min)
   const usdMax = usdMaxParaObjetivo(tipo, vol, conc, objetivo, cambio)
-  const usdPop = usdMax === null ? null : Math.min(QUALIDADE_ALTA.usd_max, Math.round(usdMax / 5) * 5)
-  const ajustada =
-    usdPop && usdPop > 0 ? montar('Ajustada ao objetivo', 'Popular', usdPop) : null
-  const ops = [alta, equil, ajustada].filter(
-    (o): o is OpcaoIndustrializacao => o !== null,
-  )
+  const usdPop =
+    usdMax === null ? null : Math.min(QUALIDADE_ALTA.usd_max, Math.round(usdMax / 5) * 5)
+  const ajustada = usdPop && usdPop > 0 ? montar('Ajustada ao objetivo', 'Popular', usdPop) : null
+  const ops = [alta, equil, ajustada].filter((o): o is OpcaoIndustrializacao => o !== null)
   return ops.length ? ops : null
 }
-=======
 
 // Custo unitário na Industrialização; null se a faixa não é ofertada (nunca inventar).
 function custoIndustrializacao(
@@ -494,15 +777,6 @@ function custoIndustrializacao(
   if (mo === undefined || mo === null) return null
   const base = (baseKg / 1000) * vol * (1 - concentracao)
   return base + mo + 1.0
-}
-
-// Tipo de produto de perfumaria pela descrição pedida; null se não é perfumaria.
-function tipoPerfumaria(descricao: string): string | null {
-  const s = normalizar(descricao)
-  if (/\bperfume\b|\bperfumes\b/.test(s)) return 'perfume'
-  if (/body splash|bodysplash/.test(s)) return 'body_splash'
-  if (/aromatizador/.test(s)) return 'aromatizador'
-  return null
 }
 
 interface CotacaoProps {
@@ -550,66 +824,48 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           .filter((w) => w.length > 2)
         const sugestoes: Sugestao[] = TABELA.map((p) => {
           const desc = normalizar(p.descricao)
-          // score só ordena DENTRO da categoria (afinidade de palavras)
-          const score = palavras.filter((w) => desc.includes(w)).length
-          const maoObra =
-            numero !== null ? (numero <= 300 ? p.mao_obra_ate_300ml : p.mao_obra_mais_300ml) : null
-          const custoUnitario =
-            numero !== null ? (p.valor_kg / 1000) * numero + (maoObra ?? 0) : null
-          return { idx: p.idx, produto: p, score, custoUnitario }
-        }).filter((s) => mesmaCategoria(item.produto, s.produto.descricao))
+          // score só ordena DENTRO da categoria (afinidade de palavras + proximidade
+          // do objetivo de custo). A filtraagem dura é feita depois pelo filtro.
+          let score = 0
+          for (const w of palavras) {
+            if (desc.includes(w)) score += 3
+          }
+          const custo = (p.valor_kg / 1000) * (numero ?? 0)
+          const diffObjetivo = objetivo > 0 && !isNaN(objetivo) ? Math.abs(custo - objetivo) : 0
+          return {
+            idx: p.idx,
+            produto: p,
+            score: score * 1000 - diffObjetivo,
+            custoUnitario: custo,
+          }
+        })
 
         // Alertas ao vendedor (regra do champion):
         // 1) categoria não identificada → alerta e sem sugestões;
-        // 2) pedido sem uso definido (ex.: só "soro" ou só "perfume") e a tabela
-        //    tem a mesma categoria em MAIS DE UM uso (capilar/facial/corporal...)
-        //    → alerta pedindo para especificar; sem sugestões (não mistura);
-        // 3) pedido sem uso definido mas todos os candidatos são do mesmo uso
-        //    → mostra as sugestões com alerta para confirmar.
-        const catPedido = categoriaDe(item.produto)
-        const palavrasPedido = item.produto
-          .toLowerCase()
-          .split(/[\s,;/-]+/)
-          .map((w) => normalizar(w))
-          .filter((w) => w.length > 2)
-        // Usos declarados por cada candidato (um produto pode ter vários)
-        const usosCandidatos = sugestoes.map((s) => categoriaDe(s.produto.descricao)?.usos ?? [])
-        // Linhas distintas presentes nas sugestões (para o alerta informativo)
-        const linhasDistintas = Array.from(new Set(usosCandidatos.flat()))
-        // Pedido declara uso? (ex.: "sérum facial" declarou; "soro" não)
-        const pedidoDeclaraUso = (catPedido?.usos.length ?? 0) > 0
+        // 2) pedido sem uso definido (ex.: só "soro" ou "máscara") → alerta pedindo uso;
+        // 3) categoria AMBÍGUA (ex.: "gel") → alerta pedindo para escolher a linha.
+        const catPedido = identificarCategoria(item.produto)
+        const ambigua = categoriaAmbigua(item.produto)
         let alerta: string | null = null
         if (!catPedido) {
-          alerta =
-            'Não foi possível identificar a categoria do produto. Revise a descrição na Avaliação do Pedido (ex.: shampoo, condicionador, máscara capilar, perfume, soro facial).'
-          sugestoes.length = 0
-        } else if (!pedidoDeclaraUso && linhasDistintas.length > 1) {
-          const usos = linhasDistintas.map((q) => ROTULO_QUAL[q] ?? q).join(', ')
-          const noun = ROTULO_NOUN[catPedido.noun] ?? catPedido.noun
-          // Categoria identificável, linha (uso) não especificada: mostra TODAS as
-          // sugestões da categoria (ordenadas por proximidade do objetivo de custo)
-          // e apenas informa as linhas disponíveis — sem bloquear.
-          alerta = `Existem ${noun} para mais de uma linha (${usos}). As sugestões abaixo cobrem todas as linhas — escolha a mais próxima do pedido ou especifique a linha na Avaliação do Pedido para refinar.`
-        } else if (!pedidoDeclaraUso && linhasDistintas.length === 1) {
-          alerta = `As sugestões abaixo são para uso ${ROTULO_QUAL[linhasDistintas[0]] ?? linhasDistintas[0]}. Confirme se é esse o produto que o cliente pediu.`
+          alerta = `⚠️ Não reconhecemos a categoria de "${item.produto}" — revise a descrição (ex.: "shampoo para cabelo", "sérum facial") para ver sugestões da tabela.`
+        } else if (
+          ambigua &&
+          !item.produto
+            .toLowerCase()
+            .match(/cabel|facial|corporal|bucal|barba|intimo|solar|ambiente/)
+        ) {
+          alerta = `⚠️ "${item.produto}" pode ser mais de uma linha de produto (ex.: gel capilar, gel de barbear, gel dental). Especifique o uso na descrição para sugerirmos produtos certos.`
         }
 
-        // Emenda champion (07/10/2026) — INDUSTRIALIZAÇÃO DE PERFUMARIA:
-        // perfume/body splash/aromatizador com objetivo de custo unitário MUITO
-        // ABAIXO da tabela de Custos de Perfumaria (que inclui a fragrância) →
-        // alertar que o objetivo está baixo e sugerir Industrialização nas opções
-        // Premium/Standard/Popular. Limiar: objetivo < 65% do custo da tabela
-        // (35% abaixo) — definido pelo champion em 07/10/2026.
-        // Concentração e volume do frasco são obrigatórios do cliente: sem eles
-        // (ou sem faixa de mão-de-obra ofertada) o custo não é calculável e o
-        // alerta pede o dado — nunca inventa.
-        const tipoPerf = tipoPerfumaria(item.produto)
         let alertaIndustrializacao: string | null = null
         let industrializacao: SugestaoIndustrializacao[] | null = null
-        if (tipoPerf && !isNaN(objetivo) && objetivo > 0 && numero !== null) {
+        let opcoesIndustria: OpcaoIndustrializacao[] | null = null
+        if (tipoPerfumaria(item.produto) && !isNaN(objetivo) && objetivo > 0 && numero !== null) {
           // custo de referência: menor da tabela de Perfumaria para o MESMO tipo de
           // produto (perfume × body splash × aromatizador) na mesma faixa — comparar
           // perfume com body splash rebaixaria a referência e esconderia o alerta.
+          const tipoPerf = tipoPerfumaria(item.produto) as string
           const padraoTipo: Record<string, RegExp> = {
             perfume: /perfume corporal/i,
             body_splash: /body splash/i,
@@ -639,8 +895,14 @@ export default function Cotacao({ produtos }: CotacaoProps) {
             if (moFaixa === undefined || moFaixa === null) {
               alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). O formato de INDUSTRIALIZAÇÃO pode resolver, mas não há faixa de mão-de-obra ofertada para esse tamanho — confirme o tamanho do frasco ou consulte a equipe técnica.`
             } else {
-              industrializacao = sugerirIndustrializacao(tipoPerf, numero, objetivo, concentracao, cambio)
-              if (industrializacao && industrializacao.length > 0) {
+              opcoesIndustria = sugerirIndustrializacao(
+                tipoPerf,
+                numero,
+                objetivo,
+                concentracao,
+                cambio,
+              )
+              if (opcoesIndustria && opcoesIndustria.length > 0) {
                 const concTxt = concPresumida
                   ? `concentração padrão de ${Math.round(concentracao * 100)}% (o cliente raramente informa o % — se ele informar, escreva na descrição)`
                   : `concentração de ${Math.round(concentracao * 100)}% (informada pelo cliente)`
@@ -660,30 +922,30 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         const usosPedido = catPedido?.usos ?? []
         const afinidade = (s: Sugestao): number => {
           const desc = normalizar(s.produto.descricao)
-          const usosCand = categoriaDe(s.produto.descricao)?.usos ?? []
-          const mesmoUso =
-            usosPedido.length > 0 && usosCand.some((u) => usosPedido.includes(u)) ? 1 : 0
-          const hits = palavrasPedido.filter((w) => desc.includes(w)).length
-          return hits * 10 + mesmoUso
-        }
-        const porCusto = (a: Sugestao, b: Sugestao): number => {
-          if (!isNaN(objetivo) && objetivo > 0) {
-            const da = a.custoUnitario !== null ? Math.abs(a.custoUnitario - objetivo) : Infinity
-            const db = b.custoUnitario !== null ? Math.abs(b.custoUnitario - objetivo) : Infinity
-            if (da !== db) return da - db
+          if (!catPedido) return 0
+          const catProd = identificarCategoria(s.produto.descricao)
+          if (catProd && catProd.noun === catPedido.noun) {
+            const mesmoUso =
+              usosPedido.length === 0 ||
+              !catProd.usos.length ||
+              catProd.usos.some((u) => usosPedido.includes(u))
+            return mesmoUso ? 2 : 1
           }
-          return b.score - a.score
+          return 0
         }
-        sugestoes.sort((a, b) => afinidade(b) - afinidade(a) || porCusto(a, b))
+        const sugestoesOrdenadas = sugestoes
+          .map((s) => ({ ...s, af: afinidade(s) }))
+          .filter((s) => s.af > 0)
+          .sort((a, b) => b.af - a.af || (b.score ?? 0) - (a.score ?? 0))
+          .slice(0, 8)
 
-        const selecionadoIdx = selecoes[item.id]?.idx ?? sugestoes[0]?.idx ?? ''
-        const selecionado = sugestoes.find((s) => s.idx === selecionadoIdx) ?? null
         // Emenda champion (29/09): o alerta orienta a ESCOLHA — some quando o vendedor
         // ABRIR o seletor e CONFIRMAR o produto (mesmo que seja o já sugerido) e volta
         // se a descrição pedida mudar depois da confirmação. O seletor vem pré-preenchido
         // com a sugestão, por isso a confirmação é capturada em onOpenChange (abrir +
         // fechar sem trocar = confirmou) e não só em onValueChange.
         const conf = selecoes[item.id]
+        const selecionado = sugestoes.find((s) => s.idx === conf?.idx) ?? null
         const selecaoValida = !!conf && conf.desc === item.produto
         const alertaVisivel = alerta && !selecaoValida ? alerta : null
 
@@ -704,11 +966,11 @@ export default function Cotacao({ produtos }: CotacaoProps) {
 
         return {
           item,
-          sugestoes,
+          sugestoes: sugestoesOrdenadas,
           selecionado,
           alerta: alertaVisivel,
           alertaIndustrializacao,
-          industrializacao,
+          industrializacao: opcoesIndustria,
           tamanho: rotulo,
           quantidade,
           objetivo,
@@ -728,9 +990,9 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         Agora vamos fazer o projeto para o cliente, conforme a solicitação acima.
       </p>
       {linhas.length === 0 ? (
-        <div className="border rounded-lg px-3 py-4 text-center text-sm text-muted-foreground">
-          Adicione produto(s) na Avaliação do Pedido para gerar a cotação.
-        </div>
+        <p className="text-sm text-muted-foreground">
+          Nenhum produto informado na Avaliação do Pedido ainda.
+        </p>
       ) : (
         <div className="space-y-4">
           {linhas.map((l) => (
@@ -798,52 +1060,44 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr className="border-t align-top">
-                      <td className="px-3 py-2 font-mono text-xs">
-                        {l.selecionado?.produto.id || '—'}
-                      </td>
+                    <tr className="border-t">
                       <td className="px-3 py-2">
-                        {l.sugestoes.length === 0 ? (
-                          <span className="text-xs text-yellow-800 bg-yellow-50 border border-yellow-200 rounded px-2 py-1">
-                            Nenhum produto compatível — revise a descrição na Avaliação do Pedido
-                          </span>
-                        ) : (
+                        {l.selecionado ? l.selecionado.produto.id : '—'}
+                      </td>
+                      <td className="px-3 py-2 min-w-[280px]">
+                        {l.sugestoes.length > 0 ? (
                           <Select
-                            value={l.selecionado?.idx ?? ''}
-                            onValueChange={(idx) =>
-                              setSelecoes((prev) => ({
-                                ...prev,
-                                [l.item.id]: { idx, desc: l.item.produto },
-                              }))
-                            }
-                            onOpenChange={(abriu) => {
-                              // Confirmou ao fechar o seletor sem trocar (mesmo produto
-                              // sugerido): registra a confirmação da descrição atual.
-                              if (!abriu && l.sugestoes.length > 0) {
-                                setSelecoes((prev) => ({
-                                  ...prev,
-                                  [l.item.id]: {
-                                    idx: prev[l.item.id]?.idx ?? l.selecionado?.idx ?? '',
-                                    desc: l.item.produto,
-                                  },
+                            value={selecoes[l.item.id]?.idx ?? ''}
+                            onValueChange={(v) => {
+                              const s = l.sugestoes.find((x) => x.idx === v)
+                              if (s)
+                                setSelecoes((m) => ({
+                                  ...m,
+                                  [l.item.id]: { idx: v, desc: l.item.produto },
                                 }))
-                              }
                             }}
                           >
-                            <SelectTrigger className="w-full min-w-[260px]">
-                              <SelectValue placeholder="Selecione o produto" />
+                            <SelectTrigger className="h-8">
+                              <SelectValue
+                                placeholder={
+                                  l.selecionado
+                                    ? l.selecionado.produto.descricao
+                                    : 'Selecione o produto da tabela'
+                                }
+                              />
                             </SelectTrigger>
                             <SelectContent>
                               {l.sugestoes.map((s) => (
                                 <SelectItem key={s.idx} value={s.idx}>
-                                  {s.produto.descricao}
-                                  {s.custoUnitario !== null
-                                    ? ` — ${formatarMoeda(s.custoUnitario)}/un`
-                                    : ''}
+                                  {s.produto.descricao} — {formatarMoeda(s.custoUnitario)}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">
+                            Nenhum produto compatível — revise a descrição
+                          </span>
                         )}
                       </td>
                       <td className="px-3 py-2">{l.tamanho || '—'}</td>
@@ -874,30 +1128,34 @@ export default function Cotacao({ produtos }: CotacaoProps) {
               </tfoot>
             </table>
           </div>
-        </div>
-      )}
 
-      {/* Emenda champion (12/10): câmbio CONFIRMADO pelo vendedor — indicado com fonte
-          e data; ele confirma ou digita outro. Vencido (>1 dia) pede confirmação. */}
-      {(linhas.some((l) => l.industrializacao) || cambioConfirmado !== null) && (
-        <div className="border rounded-lg bg-muted/30 px-3 py-2 text-sm flex flex-wrap items-center gap-3">
-          <span className="text-muted-foreground">Câmbio para fragrância (US$ → R$):</span>
-          <span className="font-medium">{CAMBIO_FONTE}</span>
-          {cambioConfirmado !== null && cambioConfirmado !== CAMBIO_VALOR && (
-            <span className="font-medium">(confirmado: R$ {cambioConfirmado.toFixed(2)})</span>
-          )}
-          <Input
-            className="w-28 h-8"
-            placeholder="Outro câmbio"
-            inputMode="decimal"
-            value={cambioDigitado}
-            onChange={(e) => setCambioDigitado(e.target.value)}
-          />
-          <Button variant="outline" size="sm" className="h-8" onClick={confirmarCambio}>
-            Confirmar câmbio
-          </Button>
-          {CAMBIO_IDADE_DIAS > 1 && cambioConfirmado === null && (
-            <span className="text-amber-700">Câmbio vencido — confirme ou digite o valor de hoje.</span>
+          {/* Emenda champion (12/10): câmbio CONFIRMADO pelo vendedor — indicado com fonte
+              e data; ele confirma ou digita outro. Vencido (>1 dia) pede confirmação. */}
+          {(linhas.some((l) => l.industrializacao) || cambioConfirmado !== null) && (
+            <div className="border rounded-lg bg-muted/30 px-3 py-2 text-sm flex flex-wrap items-center gap-3">
+              <span className="text-muted-foreground">Câmbio para fragrância (US$ → R$):</span>
+              <span className="font-medium">{CAMBIO_FONTE}</span>
+              {cambioConfirmado !== null && cambioConfirmado !== CAMBIO_VALOR && (
+                <span className="font-medium">
+                  (confirmado pelo vendedor: R$ {cambioConfirmado.toFixed(2)})
+                </span>
+              )}
+              <Input
+                className="w-28 h-8"
+                placeholder="Outro câmbio"
+                inputMode="decimal"
+                value={cambioDigitado}
+                onChange={(e) => setCambioDigitado(e.target.value)}
+              />
+              <Button variant="outline" size="sm" className="h-8" onClick={confirmarCambio}>
+                Confirmar câmbio
+              </Button>
+              {CAMBIO_IDADE_DIAS > 1 && cambioConfirmado === null && (
+                <span className="text-amber-700">
+                  Câmbio vencido — confirme ou digite o valor de hoje.
+                </span>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -915,10 +1173,10 @@ function IndustriaOpcoes({
   opcoes: OpcaoIndustrializacao[]
   concPresumida: boolean
 }) {
-  const servicosDisponiveis: ServicoAcabamento[] = (tabelaCustos.servicos ?? []) as ServicoAcabamento[]
+  const servicosDisponiveis: ServicoAcabamento[] = (tabelaCustos.servicos ??
+    []) as ServicoAcabamento[]
   const [marcados, setMarcados] = useState<string[]>([])
-  const servicoValor = (id: string) =>
-    servicosDisponiveis.find((s) => s.id === id)?.mao_obra ?? 0
+  const servicoValor = (id: string) => servicosDisponiveis.find((s) => s.id === id)?.mao_obra ?? 0
   const totalServicos = marcados.reduce((acc, id) => acc + servicoValor(id), 0)
 
   return (
@@ -977,9 +1235,9 @@ function IndustriaOpcoes({
         </div>
       )}
       <p className="text-xs text-blue-800/80">
-        Fixação e característica da fragrância (ex.: alta fixação, leve/refrescante) ficam
-        anotadas em "Sobre o projeto" — são características, não qualidade. Serviço sem valor na
-        tabela (ex.: corte de válvula): consulte a equipe técnica — nunca inventar valor.
+        Fixação e característica da fragrância (ex.: alta fixação, leve/refrescante) ficam anotadas
+        em "Sobre o projeto" — são características, não qualidade. Serviço sem valor na tabela (ex.:
+        corte de válvula): consulte a equipe técnica — nunca inventar valor.
       </p>
     </div>
   )

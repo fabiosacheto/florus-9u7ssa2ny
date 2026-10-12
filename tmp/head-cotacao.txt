@@ -1,0 +1,11 @@
+/* Cotação — Tabela derivada da Avaliação do Pedido
+   - Para cada linha de produto da Avaliação, mostra ANTES a linha do cliente
+     (o que ele pediu: descrição, tamanho, objetivo de custo, quantidade)
+     e, embaixo, a SUGESTÃO de produtos da tabela de custos compatíveis com a
+     descrição digitada, ordenados pela proximidade do objetivo de custo.
+   - O vendedor seleciona o produto mais próximo; a linha da cotação é calculada
+     com o produto selecionado.
+   - Cálculo do custo unitário:
+       custo_unitario = (valor_kg / 1000) * tamanho_embalagem + mao_de_obra
+       mao_de_obra = coluna G (até 300 mL) ou coluna H (mais que 300 mL)
+   - Fonte: src/data/tabela-custos.json (Tabela de Preços jan-2025) */
