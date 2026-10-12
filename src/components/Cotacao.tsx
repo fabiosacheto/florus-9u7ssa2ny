@@ -107,7 +107,8 @@ const CONC_PADRAO: Record<string, number> = {
 
 // Faixa de QUALIDADE ALTA definida pelo champion (12/10): fragrância US$ 80–110/kg
 // com concentração 18–25%. Referência de sugestão: centro da faixa.
-const QUALIDADE_ALTA = { usd_min: 80, usd_max: 110, conc_min: 0.18, conc_max: 0.25, usd_ref: 95 }
+
+=======
 =======
 
 // Extrai o número do tamanho: "30g" -> 30, "500mL" -> 500, "1L" -> 1000
