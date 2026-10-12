@@ -18,6 +18,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Input } from '@/components/ui/input'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import tabelaCustos from '@/data/tabela-custos.json'
 
 interface ItemProduto {
@@ -66,6 +69,46 @@ interface SugestaoIndustrializacao {
   nivel: string
   custoUnitario: number
 }
+
+// Emenda champion (12/10/2026): sugestão completa de Industrialização —
+// base + fragrância (US$/kg → R$ pelo câmbio confirmado) + % + serviços de
+// acabamento marcados pelo vendedor. Custo = base×(1−%) + fragrância + MO + serviços.
+interface OpcaoIndustrializacao {
+  rotulo: string
+  base: string
+  baseKg: number
+  usdFrag: number
+  conc: number
+  concPresumida: boolean
+  custoFlorus: number
+  custoFrag: number
+  custoTotal: number
+}
+
+interface ServicoAcabamento {
+  id: string
+  descricao: string
+  mao_obra: number
+}
+
+// Câmbio governado (champion 12/10): valor INDICADO com fonte/data — o vendedor
+// confirma ou digita outro antes do cálculo. Nunca automático, nunca inventado.
+const CAMBIO_FONTE = 'R$ 4,99 · comercial 12/10/2026 (Renova/Wise/Valor)'
+const CAMBIO_VALOR = 4.99
+const CAMBIO_IDADE_DIAS = 0 // dias desde a data do câmbio indicado
+
+// Padrões de concentração por tipo (champion 12/10: o cliente raramente declara o %
+// — o sistema PRESUME e mostra que presumiu; o % informado na descrição sempre vence).
+const CONC_PADRAO: Record<string, number> = {
+  perfume: 0.2,
+  body_splash: 0.1,
+  aromatizador: 0.1,
+}
+
+// Faixa de QUALIDADE ALTA definida pelo champion (12/10): fragrância US$ 80–110/kg
+// com concentração 18–25%. Referência de sugestão: centro da faixa.
+const QUALIDADE_ALTA = { usd_min: 80, usd_max: 110, conc_min: 0.18, conc_max: 0.25, usd_ref: 95 }
+=======
 
 // Extrai o número do tamanho: "30g" -> 30, "500mL" -> 500, "1L" -> 1000
 function extrairTamanho(tamanho: string): { numero: number | null; rotulo: string } {
@@ -355,6 +398,88 @@ function custoPerfumaria(p: ProdutoPerfumaria, vol: number): number | null {
   return (p.valor_kg / 1000) * vol + mo
 }
 
+// Emenda champion (12/10): custo da FLORUS na Industrialização — base×(1−%) + MO + celofane
+// (fórmula da planilha "Calculando o Custo de um Perfume", validada centavo a centavo:
+// 100mL Standard 10% → 1,89 + 8,50 + 1,00 = R$ 11,39 = célula D19).
+function custoFlorusInd(tipo: string, vol: number, conc: number, baseKg: number): number | null {
+  const mo = INDUSTRIALIZACAO?.mao_de_obra?.[tipo]?.[faixaDeVolume(vol)]
+  if (mo === undefined || mo === null) return null
+  return (baseKg / 1000) * vol * (1 - conc) + mo + 1.0
+}
+
+// Custo da fragrância por unidade: US$/kg × câmbio ÷ 1000 × mL × %
+function custoFragancia(vol: number, conc: number, usdKg: number, cambio: number): number {
+  return (usdKg * cambio * vol * conc) / 1000
+}
+
+// Máximo US$/kg de fragrância que cabe no objetivo (Popular, base mais barata —
+// champion: objetivo apertado libera verba para a fragrância, termo dominante).
+function usdMaxParaObjetivo(
+  tipo: string,
+  vol: number,
+  conc: number,
+  objetivo: number,
+  cambio: number,
+): number | null {
+  const mo = INDUSTRIALIZACAO?.mao_de_obra?.[tipo]?.[faixaDeVolume(vol)]
+  if (mo === undefined || mo === null) return null
+  const fixo = (BASES_IND.Popular / 1000) * vol * (1 - conc) + mo + 1.0
+  const sobra = objetivo - fixo
+  if (sobra <= 0) return 0
+  return sobra / ((cambio / 1000) * vol * conc)
+}
+
+const BASES_IND: Record<string, number> = INDUSTRIALIZACAO?.bases ?? {
+  Premium: 27,
+  Standard: 21,
+  Popular: 12,
+}
+
+// Monta as 3 opções de sugestão (champion 12/10): Qualidade alta (Premium + centro da
+// faixa US$80–110), Equilibrada (Standard + US$80) e Ajustada ao objetivo (Popular +
+// o máximo US$/kg que cabe no objetivo, arredondado a US$5). % presumido por tipo
+// quando o cliente não informou — e o alerta MOSTRA que presumiu.
+function sugerirIndustrializacao(
+  tipo: string,
+  vol: number,
+  objetivo: number,
+  conc: number,
+  cambio: number,
+): OpcaoIndustrializacao[] | null {
+  const montar = (
+    rotulo: string,
+    baseNome: string,
+    usd: number,
+  ): OpcaoIndustrializacao | null => {
+    const baseKg = BASES_IND[baseNome]
+    const custoFlorus = custoFlorusInd(tipo, vol, conc, baseKg)
+    if (custoFlorus === null) return null
+    const custoFrag = custoFragancia(vol, conc, usd, cambio)
+    return {
+      rotulo,
+      base: baseNome,
+      baseKg,
+      usdFrag: usd,
+      conc,
+      concPresumida: false,
+      custoFlorus,
+      custoFrag,
+      custoTotal: custoFlorus + custoFrag,
+    }
+  }
+  const alta = montar('Qualidade alta', 'Premium', QUALIDADE_ALTA.usd_ref)
+  const equil = montar('Equilibrada', 'Standard', QUALIDADE_ALTA.usd_min)
+  const usdMax = usdMaxParaObjetivo(tipo, vol, conc, objetivo, cambio)
+  const usdPop = usdMax === null ? null : Math.min(QUALIDADE_ALTA.usd_max, Math.round(usdMax / 5) * 5)
+  const ajustada =
+    usdPop && usdPop > 0 ? montar('Ajustada ao objetivo', 'Popular', usdPop) : null
+  const ops = [alta, equil, ajustada].filter(
+    (o): o is OpcaoIndustrializacao => o !== null,
+  )
+  return ops.length ? ops : null
+}
+=======
+
 // Custo unitário na Industrialização; null se a faixa não é ofertada (nunca inventar).
 function custoIndustrializacao(
   tipo: string,
@@ -387,6 +512,22 @@ export default function Cotacao({ produtos }: CotacaoProps) {
   // alerta VOLTAR se o vendedor mudar a descrição depois de confirmar (nova
   // orientação precisa de nova confirmação).
   const [selecoes, setSelecoes] = useState<Record<string, { idx: string; desc: string }>>({})
+
+  // Emenda champion (12/10): câmbio CONFIRMADO pelo vendedor (indicado com fonte/data,
+  // digitável) + serviços de acabamento marcados por linha (custo final p/ aprovar/revisar).
+  const [cambioConfirmado, setCambioConfirmado] = useState<number | null>(null)
+  const [cambioDigitado, setCambioDigitado] = useState('')
+  const [servicosPorLinha, setServicosPorLinha] = useState<Record<string, string[]>>({})
+  const cambio = cambioConfirmado ?? CAMBIO_VALOR
+
+  function confirmarCambio() {
+    const n = parseFloat(cambioDigitado.replace(',', '.'))
+    if (!isNaN(n) && n > 0) {
+      setCambioConfirmado(n)
+    } else {
+      setCambioConfirmado(CAMBIO_VALOR)
+    }
+  }
 
   const linhas = useMemo(() => {
     return produtos
@@ -482,29 +623,27 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                 : tipoPerf === 'body_splash'
                   ? 'body splash'
                   : 'aromatizador de ambientes'
-            // concentração exigida do cliente — sem ela não calcula
+            // Concentração: se o cliente informou (% na descrição), usa; senão PRESUME o
+            // padrão do tipo e mostra que presumiu (champion 12/10: o cliente raramente
+            // declara o % — exigir é erro conceitual; a qualidade mora no CUSTO da fragrância).
             const concMatch = item.produto.toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*%/)
-            const concentracao = concMatch ? parseFloat(concMatch[1].replace(',', '.')) / 100 : null
-            if (concentracao === null) {
-              alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o ideal é o formato de INDUSTRIALIZAÇÃO (o cliente fornece a fragrância). Para calcular, informe a concentração da fragrância (ex.: "20%") e confirme o tamanho do frasco na Avaliação do Pedido.`
+            const concentracao = concMatch
+              ? parseFloat(concMatch[1].replace(',', '.')) / 100
+              : (CONC_PADRAO[tipoPerf] ?? 0.2)
+            const concPresumida = !concMatch
+
+            const moFaixa = INDUSTRIALIZACAO?.mao_de_obra?.[tipoPerf]?.[faixaDeVolume(numero)]
+            if (moFaixa === undefined || moFaixa === null) {
+              alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). O formato de INDUSTRIALIZAÇÃO pode resolver, mas não há faixa de mão-de-obra ofertada para esse tamanho — confirme o tamanho do frasco ou consulte a equipe técnica.`
             } else {
-              const bases = INDUSTRIALIZACAO?.bases ?? {}
-              industrializacao = Object.entries(bases)
-                .map(([nivel, baseKg]) => ({
-                  nivel,
-                  custoUnitario: custoIndustrializacao(tipoPerf, numero, concentracao, baseKg),
-                }))
-                .filter(
-                  (x): x is { nivel: string; custoUnitario: number } => x.custoUnitario !== null,
-                )
-                .map((x) => ({ nivel: x.nivel, custoUnitario: x.custoUnitario as number }))
-              if (industrializacao.length > 0) {
-                const lista = industrializacao
-                  .map((x) => `${x.nivel} ${formatarMoeda(x.custoUnitario)}/un`)
-                  .join(' · ')
-                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o ideal é o formato de INDUSTRIALIZAÇÃO — o cliente fornece fragrância, frasco, tampa, válvula e caixa, e o custo cai bastante. Sugestões (concentração ${Math.round(concentracao * 100)}%): ${lista}.`
+              industrializacao = sugerirIndustrializacao(tipoPerf, numero, objetivo, concentracao, cambio)
+              if (industrializacao && industrializacao.length > 0) {
+                const concTxt = concPresumida
+                  ? `concentração padrão de ${Math.round(concentracao * 100)}% (o cliente raramente informa o % — se ele informar, escreva na descrição)`
+                  : `concentração de ${Math.round(concentracao * 100)}% (informada pelo cliente)`
+                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o formato de INDUSTRIALIZAÇÃO costuma resolver — o cliente fornece fragrância, frasco, tampa, válvula e caixa; a Florus fornece base, mão-de-obra e acabamento. A qualidade percebida vem do CUSTO da fragrância, não da concentração: cliente quer QUALIDADE ALTA → fragrância US$ ${QUALIDADE_ALTA.usd_min}–${QUALIDADE_ALTA.usd_max}/kg com ${Math.round(QUALIDADE_ALTA.conc_min * 100)}–${Math.round(QUALIDADE_ALTA.conc_max * 100)}% (base Premium); objetivo apertado → base mais barata libera verba para a fragrância. Sugestões para ${numero} mL, ${concTxt}:`
               } else {
-                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o ideal é o formato de INDUSTRIALIZAÇÃO, mas não há faixa de mão-de-obra ofertada para esse tamanho — confirme o tamanho do frasco ou consulte a equipe técnica.`
+                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). O formato de INDUSTRIALIZAÇÃO pode resolver, mas o objetivo não cobre nem a opção mais barata — revise o objetivo com o cliente ou consulte a equipe técnica.`
               }
             }
           }
@@ -575,7 +714,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           subtotal,
         }
       })
-  }, [produtos, selecoes])
+  }, [produtos, selecoes, cambio])
 
   const totalGeral = linhas.reduce((acc, l) => acc + (l.subtotal ?? 0), 0)
 
@@ -595,8 +734,14 @@ export default function Cotacao({ produtos }: CotacaoProps) {
             <div key={l.item.id} className="border rounded-lg overflow-hidden">
               {/* Alerta de INDUSTRIALIZAÇÃO (objetivo de custo muito abaixo da Perfumaria) */}
               {l.alertaIndustrializacao && (
-                <div className="bg-blue-50 border border-blue-300 text-blue-900 text-sm px-3 py-2 m-3 rounded">
-                  {l.alertaIndustrializacao}
+                <div className="bg-blue-50 border border-blue-300 text-blue-900 text-sm px-3 py-2 m-3 rounded space-y-3">
+                  <p>{l.alertaIndustrializacao}</p>
+                  {l.industrializacao && (
+                    <IndustriaOpcoes
+                      opcoes={l.industrializacao}
+                      concPresumida={!/\d\s*%/.test(l.item.produto)}
+                    />
+                  )}
                 </div>
               )}
 
@@ -728,6 +873,111 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           </div>
         </div>
       )}
+
+      {/* Emenda champion (12/10): câmbio CONFIRMADO pelo vendedor — indicado com fonte
+          e data; ele confirma ou digita outro. Vencido (>1 dia) pede confirmação. */}
+      {(linhas.some((l) => l.industrializacao) || cambioConfirmado !== null) && (
+        <div className="border rounded-lg bg-muted/30 px-3 py-2 text-sm flex flex-wrap items-center gap-3">
+          <span className="text-muted-foreground">Câmbio para fragrância (US$ → R$):</span>
+          <span className="font-medium">{CAMBIO_FONTE}</span>
+          {cambioConfirmado !== null && cambioConfirmado !== CAMBIO_VALOR && (
+            <span className="font-medium">(confirmado: R$ {cambioConfirmado.toFixed(2)})</span>
+          )}
+          <Input
+            className="w-28 h-8"
+            placeholder="Outro câmbio"
+            inputMode="decimal"
+            value={cambioDigitado}
+            onChange={(e) => setCambioDigitado(e.target.value)}
+          />
+          <Button variant="outline" size="sm" className="h-8" onClick={confirmarCambio}>
+            Confirmar câmbio
+          </Button>
+          {CAMBIO_IDADE_DIAS > 1 && cambioConfirmado === null && (
+            <span className="text-amber-700">Câmbio vencido — confirme ou digite o valor de hoje.</span>
+          )}
+        </div>
+      )}
     </section>
+  )
+}
+
+// Emenda champion (12/10): tabela das opções de Industrialização — base + fragrância
+// (US$/kg com conversão R$) + concentração + custo Florus + custo fragrância + TOTAL,
+// mais os serviços de acabamento marcados pelo vendedor (custo final p/ aprovar/revisar).
+function IndustriaOpcoes({
+  opcoes,
+  concPresumida,
+}: {
+  opcoes: OpcaoIndustrializacao[]
+  concPresumida: boolean
+}) {
+  const servicosDisponiveis: ServicoAcabamento[] = (tabelaCustos.servicos ?? []) as ServicoAcabamento[]
+  const [marcados, setMarcados] = useState<string[]>([])
+  const servicoValor = (id: string) =>
+    servicosDisponiveis.find((s) => s.id === id)?.mao_obra ?? 0
+  const totalServicos = marcados.reduce((acc, id) => acc + servicoValor(id), 0)
+
+  return (
+    <div className="space-y-2">
+      <table className="w-full text-xs border rounded overflow-hidden">
+        <thead>
+          <tr className="bg-blue-100/60">
+            <th className="text-left px-2 py-1 font-medium">Opção</th>
+            <th className="text-left px-2 py-1 font-medium">Base</th>
+            <th className="text-left px-2 py-1 font-medium">Fragrância</th>
+            <th className="text-right px-2 py-1 font-medium">Florus</th>
+            <th className="text-right px-2 py-1 font-medium">Fragrância</th>
+            <th className="text-right px-2 py-1 font-medium">Total/un</th>
+          </tr>
+        </thead>
+        <tbody>
+          {opcoes.map((o) => (
+            <tr key={o.rotulo} className="border-t">
+              <td className="px-2 py-1 font-medium">{o.rotulo}</td>
+              <td className="px-2 py-1">
+                {o.base} (R$ {o.baseKg.toFixed(0)}/kg)
+              </td>
+              <td className="px-2 py-1">
+                US$ {o.usdFrag}/kg ≈ R$ {(o.usdFrag * CAMBIO_VALOR).toFixed(0)}/kg @{' '}
+                {Math.round(o.conc * 100)}%
+                {concPresumida && <span className="text-muted-foreground"> (padrão)</span>}
+              </td>
+              <td className="px-2 py-1 text-right">{formatarMoeda(o.custoFlorus)}</td>
+              <td className="px-2 py-1 text-right">{formatarMoeda(o.custoFrag)}</td>
+              <td className="px-2 py-1 text-right font-semibold">{formatarMoeda(o.custoTotal)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {servicosDisponiveis.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs text-muted-foreground">
+            Serviços de acabamento (marque os necessários):
+          </span>
+          {servicosDisponiveis.map((s) => (
+            <label key={s.id} className="flex items-center gap-1 text-xs">
+              <Checkbox
+                checked={marcados.includes(s.id)}
+                onCheckedChange={(v) =>
+                  setMarcados((m) => (v ? [...m, s.id] : m.filter((x) => x !== s.id)))
+                }
+              />
+              {s.descricao.split(' - ')[0].replace('Serviço de ', '')} ({formatarMoeda(s.mao_obra)})
+            </label>
+          ))}
+          {marcados.length > 0 && (
+            <span className="text-xs font-medium">
+              + {formatarMoeda(totalServicos)}/un — confira o custo final antes de aprovar.
+            </span>
+          )}
+        </div>
+      )}
+      <p className="text-xs text-blue-800/80">
+        Fixação e característica da fragrância (ex.: alta fixação, leve/refrescante) ficam
+        anotadas em "Sobre o projeto" — são características, não qualidade. Serviço sem valor na
+        tabela (ex.: corte de válvula): consulte a equipe técnica — nunca inventar valor.
+      </p>
+    </div>
   )
 }
