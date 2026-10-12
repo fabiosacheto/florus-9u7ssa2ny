@@ -1,4 +1,6 @@
-/* Cotação — Tabela derivada da Avaliação do Pedido
+=======
+=======
+=======/* Cotação — Tabela derivada da Avaliação do Pedido
    - Para cada linha de produto da Avaliação, mostra ANTES a linha do cliente
      (o que ele pediu: descrição, tamanho, objetivo de custo, quantidade)
      e, embaixo, a SUGESTÃO de produtos da tabela de custos compatíveis com a
