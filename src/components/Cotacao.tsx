@@ -1005,6 +1005,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                     <IndustriaOpcoes
                       opcoes={l.industrializacao}
                       concPresumida={!/\d\s*%/.test(l.item.produto)}
+                      cambio={cambio}
                     />
                   )}
                 </div>
@@ -1169,9 +1170,11 @@ export default function Cotacao({ produtos }: CotacaoProps) {
 function IndustriaOpcoes({
   opcoes,
   concPresumida,
+  cambio,
 }: {
   opcoes: OpcaoIndustrializacao[]
   concPresumida: boolean
+  cambio: number
 }) {
   const servicosDisponiveis: ServicoAcabamento[] = (tabelaCustos.servicos ??
     []) as ServicoAcabamento[]
@@ -1200,7 +1203,7 @@ function IndustriaOpcoes({
                 {o.base} (R$ {o.baseKg.toFixed(0)}/kg)
               </td>
               <td className="px-2 py-1">
-                US$ {o.usdFrag}/kg ≈ R$ {(o.usdFrag * CAMBIO_VALOR).toFixed(0)}/kg @{' '}
+                US$ {o.usdFrag}/kg ≈ R$ {(o.usdFrag * cambio).toFixed(0)}/kg @{' '}
                 {Math.round(o.conc * 100)}%
                 {concPresumida && <span className="text-muted-foreground"> (padrão)</span>}
               </td>
