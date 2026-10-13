@@ -940,17 +940,15 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           const catProd = identificarCategoria(s.produto.descricao)
           if (catProd && catProd.noun === catPedido.noun) {
             // Emenda champion (13/10, foto): "Perfume a 20%" (corporal) NÃO pode
-            // sugerir "Perfume para Cabelo" — uso incompatível é EXCLUÍDO, não
-            // apenas rebaixado. Uso declarado no pedido decide: se o pedido não
-            // menciona o uso do candidato (ex.: cabelo), o candidato não aparece.
-            const usosCandidato = catProd.usos.length ? catProd.usos : ['generico']
-            const pedidoTemUso = usosPedido.length > 0
-            const compativel = !pedidoTemUso
-              ? true
-              : usosCandidato.some((u) => usosPedido.includes(u)) ||
-                usosCandidato.includes('generico')
-            if (pedidoTemUso && !compativel) return 0
-            return compativel ? 2 : 1
+            // sugerir "Perfume para Cabelo". Regra pela DESCRIÇÃO do candidato
+            // (a categoria dele herda 'perfumaria' e não distingue): se o candidato
+            // é específico de um uso (cabelo/capilar) e o pedido NÃO menciona esse
+            // uso, o candidato é EXCLUÍDO — perfume a seco = corporal (champion).
+            const descCandidato = desc
+            const candCapilar = /cabelo|capilar/.test(descCandidato)
+            const pedidoCapilar = /cabelo|capilar/.test(normalizar(item.produto))
+            if (candCapilar && !pedidoCapilar) return 0
+            return 2
           }
           return 0
         }
