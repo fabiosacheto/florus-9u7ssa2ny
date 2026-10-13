@@ -85,6 +85,9 @@ interface OpcaoIndustrializacao {
   custoFlorus: number
   custoFrag: number
   custoTotal: number
+  // F2 (champion 13/10): "Cliente fornece a fragrância" — a fragrância sai do custo
+  // Florus (cliente envia); a linha da Cotação usa o TOTAL Florus e anota em Sobre o projeto.
+  fragCliente?: boolean
 }
 
 interface ServicoAcabamento {
@@ -776,7 +779,28 @@ function sugerirIndustrializacao(
   const usdPop =
     usdMax === null ? null : Math.min(QUALIDADE_ALTA.usd_max, Math.round(usdMax / 5) * 5)
   const ajustada = usdPop && usdPop > 0 ? montar('Ajustada ao objetivo', 'Popular', usdPop) : null
-  const ops = [alta, equil, ajustada].filter((o): o is OpcaoIndustrializacao => o !== null)
+  // F2 (champion 13/10): opção "Cliente fornece a fragrância" — custo Florus sem fragrância
+  // (cliente envia); usdFrag=0 só para a coluna não mostrar valor inventado.
+  const fragCliente: OpcaoIndustrializacao | null = (() => {
+    const baseKg = BASES_IND.Premium
+    const custoFlorus = custoFlorusInd(tipo, vol, conc, baseKg)
+    if (custoFlorus === null) return null
+    return {
+      rotulo: 'Cliente fornece a fragrância',
+      base: 'Premium',
+      baseKg,
+      usdFrag: 0,
+      conc,
+      concPresumida: false,
+      custoFlorus,
+      custoFrag: 0,
+      custoTotal: custoFlorus,
+      fragCliente: true,
+    }
+  })()
+  const ops = [alta, equil, ajustada, fragCliente].filter(
+    (o): o is OpcaoIndustrializacao => o !== null,
+  )
   return ops.length ? ops : null
 }
 
@@ -800,7 +824,10 @@ interface CotacaoProps {
 export default function Cotacao({ produtos }: CotacaoProps) {
   // Emenda champion (29/09): confirmação por linha = { idx do produto escolhido,
   // descrição pedida no momento da confirmação }. Guardar a descrição permite o
-  // alerta VOLTAR se o vendedor mudar a descrição depois de confirmar (nova
+  // alerta VOLTAR se o vendedor mudar a descriç
+  // F1 (champion 13/10): opção de INDUSTRIALIZAÇÃO escolhida pelo vendedor por linha —
+  // preenche a linha da Cotação (produto, custo total/un, anvisa) para aprovar/revisar.
+  const [indEscolhidas, setIndEscolhidas] = useState<Record<string, OpcaoIndustrializacao>>({})ão depois de confirmar (nova
   // orientação precisa de nova confirmação).
   const [selecoes, setSelecoes] = useState<Record<string, { idx: string; desc: string }>>({})
 
@@ -920,7 +947,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                 const concTxt = concPresumida
                   ? `concentração padrão de ${Math.round(concentracao * 100)}% (o cliente raramente informa o % — se ele informar, escreva na descrição)`
                   : `concentração de ${Math.round(concentracao * 100)}% (informada pelo cliente)`
-                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o formato de INDUSTRIALIZAÇÃO costuma resolver — o cliente fornece fragrância, frasco, tampa, válvula e caixa; a Florus fornece base, mão-de-obra e acabamento. A qualidade percebida vem do CUSTO da fragrância, não da concentração: cliente quer QUALIDADE ALTA → fragrância US$ ${QUALIDADE_ALTA.usd_min}–${QUALIDADE_ALTA.usd_max}/kg com ${Math.round(QUALIDADE_ALTA.conc_min * 100)}–${Math.round(QUALIDADE_ALTA.conc_max * 100)}% (base Premium); objetivo apertado → base mais barata libera verba para a fragrância. Sugestões para ${numero} mL, ${concTxt}:`
+                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o formato de INDUSTRIALIZAÇÃO costuma resolver — a Florus fornece base, mão-de-obra e acabamento; a fragrância pode ser fornecida pelo cliente (última opção) ou contratada por nós. A qualidade percebida vem do CUSTO da fragrância, não da concentração: cliente quer QUALIDADE ALTA → fragrância US$ ${QUALIDADE_ALTA.usd_min}–${QUALIDADE_ALTA.usd_max}/kg com ${Math.round(QUALIDADE_ALTA.conc_min * 100)}–${Math.round(QUALIDADE_ALTA.conc_max * 100)}% (base Premium); objetivo apertado → base mais barata libera verba para a fragrância. Escolha uma opção abaixo para preencher a cotação. Sugestões para ${numero} mL, ${concTxt}:`
               } else {
                 alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). O formato de INDUSTRIALIZAÇÃO pode resolver, mas o objetivo não cobre nem a opção mais barata — revise o objetivo com o cliente ou consulte a equipe técnica.`
               }
@@ -952,11 +979,46 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           }
           return 0
         }
-        const sugestoesOrdenadas = sugestoes
+        let sugestoesOrdenadas = sugestoes
           .map((s) => ({ ...s, af: afinidade(s) }))
           .filter((s) => s.af > 0)
           .sort((a, b) => b.af - a.af || (b.score ?? 0) - (a.score ?? 0))
           .slice(0, 8)
+
+        // F3 (champion 13/10): pedido de PERFUMARIA (perfume corporal/body splash/
+        // aromatizador) sugere da tabela de PERFUMARIA — os produtos desse tipo na
+        // tabela geral são só os capilares (12582/125821), que a exclusão do uso
+        // incompatível remove. Custo pela fórmula da perfumaria (valor_kg/1000×vol + MO).
+        const tipoPerfPedido = tipoPerfumaria(item.produto)
+        if (tipoPerfPedido && sugestoesOrdenadas.length === 0 && numero !== null && PERFUMARIA.length > 0) {
+          const padraoTipo: Record<string, RegExp> = {
+            perfume: /perfume corporal/i,
+            body_splash: /body splash/i,
+            aromatizador: /aromatizador/i,
+          }
+          const rgx = padraoTipo[tipoPerfPedido as string]
+          sugestoesOrdenadas = PERFUMARIA.filter((p) => !rgx || rgx.test(p.descricao))
+            .map((p) => {
+              const custo = custoPerfumaria(p, numero!)
+              return {
+                idx: `pf-${p.id}`,
+                produto: {
+                  id: p.id,
+                  descricao: p.descricao,
+                  valor_kg: p.valor_kg,
+                  minimo_kg: p.minimo_kg,
+                  anvisa: p.anvisa,
+                  mao_obra_ate_300ml: p.mao_obra_faixas?.['ate_20ml'] ?? p.mao_obra_faixas?.['21_50ml'] ?? 0,
+                  mao_obra_mais_300ml: p.mao_obra_faixas?.['251_500ml'] ?? 0,
+                } as ProdutoTabela & { idx: string },
+                score: custo === null ? 0 : -custo,
+                custoUnitario: custo ?? 0,
+                af: 2,
+              }
+            })
+            .filter((s) => s.custoUnitario > 0)
+            .sort((a, b) => a.custoUnitario - b.custoUnitario)
+        }
 
         // Emenda champion (29/09): o alerta orienta a ESCOLHA — some quando o vendedor
         // ABRIR o seletor e CONFIRMAR o produto (mesmo que seja o já sugerido) e volta
@@ -967,6 +1029,24 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         const selecionado = sugestoes.find((s) => s.idx === conf?.idx) ?? null
         const selecaoValida = !!conf && conf.desc === item.produto
         const alertaVisivel = alerta && !selecaoValida ? alerta : null
+
+        // F1 (champion 13/10): opção de industrialização escolhida governa a linha —
+        // custo unitário = TOTAL da opção (base + fragrância + MO) + serviços marcados;
+        // anvisa = tabela de industrialização (450/un); ID "IND-" para diferenciar.
+        const indOp = indEscolhidas[item.id]
+        const servicosMarcados = servicosPorLinha[item.id] ?? []
+        const servicosUn = servicosMarcados.reduce(
+          (acc, id) => acc + ((tabelaCustos.servicos ?? []).find((s) => s.id === id)?.mao_obra ?? 0),
+          0,
+        )
+        const custoUnitInd =
+          indOp && numero !== null ? indOp.custoTotal + servicosUn : null
+        const totalProducaoInd =
+          custoUnitInd !== null && quantidade !== null ? custoUnitInd * quantidade : null
+        const subtotalInd =
+          totalProducaoInd !== null
+            ? totalProducaoInd + (INDUSTRIALIZACAO?.anvisa ?? 0)
+            : null
 
         const maoObra =
           selecionado && numero !== null
@@ -990,6 +1070,12 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           alerta: alertaVisivel,
           alertaIndustrializacao,
           industrializacao: opcoesIndustria,
+          // F1: valores da linha quando a opção de industrialização é escolhida
+          indOp,
+          custoUnitInd,
+          totalProducaoInd,
+          subtotalInd,
+          servicosMarcados,
           tamanho: rotulo,
           quantidade,
           objetivo,
@@ -998,7 +1084,7 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           subtotal,
         }
       })
-  }, [produtos, selecoes, cambio])
+  }, [produtos, selecoes, indEscolhidas, servicosPorLinha, cambio])
 
   const totalGeral = linhas.reduce((acc, l) => acc + (l.subtotal ?? 0), 0)
 
@@ -1025,6 +1111,15 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                       opcoes={l.industrializacao}
                       concPresumida={!/\d\s*%/.test(l.item.produto)}
                       cambio={cambio}
+                      escolhida={l.indOp ?? null}
+                      onEscolher={(o) =>
+                        setIndEscolhidas((m) => {
+                          const novo = { ...m }
+                          if (o) novo[l.item.id] = o
+                          else delete novo[l.item.id]
+                          return novo
+                        })
+                      }
                     />
                   )}
                 </div>
@@ -1082,10 +1177,29 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                   <tbody>
                     <tr className="border-t">
                       <td className="px-3 py-2">
-                        {l.selecionado ? l.selecionado.produto.id : '—'}
+                        {/* F1: opção de industrialização escolhida preenche a linha */}
+                        {l.indOp
+                          ? 'IND-' + l.indOp.base
+                          : l.selecionado
+                            ? l.selecionado.produto.id
+                            : '—'}
                       </td>
                       <td className="px-3 py-2 min-w-[280px]">
-                        {l.sugestoes.length > 0 ? (
+                        {/* F1: opção de industrialização escolhida — mostra a escolha */}
+                        {l.indOp ? (
+                          <div className="text-sm">
+                            <div className="font-medium">
+                              {l.item.produto} — Industrialização ({l.indOp.base}
+                              {l.indOp.fragCliente ? ', fragrância do cliente' : ''})
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {l.indOp.fragCliente
+                                ? 'Fragrância fornecida pelo cliente (não entra no custo Florus)'
+                                : `Fragrância US$ ${l.indOp.usdFrag}/kg @ ${Math.round(l.indOp.conc * 100)}%`}{' '}
+                              · {l.servicosMarcados.length > 0 ? `${l.servicosMarcados.length} serviço(s) incluído(s)` : 'sem serviços de acabamento'}
+                            </div>
+                          </div>
+                        ) : l.sugestoes.length > 0 ? (
                           <Select
                             value={selecoes[l.item.id]?.idx ?? ''}
                             onValueChange={(v) => {
@@ -1121,14 +1235,20 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                         )}
                       </td>
                       <td className="px-3 py-2">{l.tamanho || '—'}</td>
-                      <td className="px-3 py-2 text-right">{formatarMoeda(l.custoUnitario)}</td>
-                      <td className="px-3 py-2 text-right">{l.quantidade ?? '—'}</td>
-                      <td className="px-3 py-2 text-right">{formatarMoeda(l.totalProducao)}</td>
                       <td className="px-3 py-2 text-right">
-                        {formatarMoeda(l.selecionado ? l.selecionado.produto.anvisa : null)}
+                        {formatarMoeda(l.indOp ? l.custoUnitInd : l.custoUnitario)}
+                      </td>
+                      <td className="px-3 py-2 text-right">{l.quantidade ?? '—'}</td>
+                      <td className="px-3 py-2 text-right">
+                        {formatarMoeda(l.indOp ? l.totalProducaoInd : l.totalProducao)}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {l.indOp
+                          ? formatarMoeda(INDUSTRIALIZACAO?.anvisa ?? null)
+                          : formatarMoeda(l.selecionado ? l.selecionado.produto.anvisa : null)}
                       </td>
                       <td className="px-3 py-2 text-right font-medium">
-                        {formatarMoeda(l.subtotal)}
+                        {formatarMoeda(l.indOp ? l.subtotalInd : l.subtotal)}
                       </td>
                     </tr>
                   </tbody>
@@ -1190,10 +1310,14 @@ function IndustriaOpcoes({
   opcoes,
   concPresumida,
   cambio,
+  onEscolher,
+  escolhida,
 }: {
   opcoes: OpcaoIndustrializacao[]
   concPresumida: boolean
   cambio: number
+  onEscolher: (o: OpcaoIndustrializacao | null) => void
+  escolhida: OpcaoIndustrializacao | null
 }) {
   const servicosDisponiveis: ServicoAcabamento[] = (tabelaCustos.servicos ??
     []) as ServicoAcabamento[]
@@ -1212,23 +1336,66 @@ function IndustriaOpcoes({
             <th className="text-right px-2 py-1 font-medium">Florus</th>
             <th className="text-right px-2 py-1 font-medium">Fragrância</th>
             <th className="text-right px-2 py-1 font-medium">Total/un</th>
+            <th className="text-right px-2 py-1 font-medium">Escolher</th>
           </tr>
         </thead>
         <tbody>
           {opcoes.map((o) => (
-            <tr key={o.rotulo} className="border-t">
-              <td className="px-2 py-1 font-medium">{o.rotulo}</td>
+            <tr
+              key={o.rotulo}
+              className={
+                'border-t ' + (escolhida?.rotulo === o.rotulo ? 'bg-blue-100/70' : '')
+              }
+            >
+              <td className="px-2 py-1 font-medium">
+                {o.rotulo}
+                {o.fragCliente && (
+                  <span className="block text-muted-foreground">
+                    Fragrância não entra no custo — cliente envia
+                  </span>
+                )}
+              </td>
               <td className="px-2 py-1">
                 {o.base} (R$ {o.baseKg.toFixed(0)}/kg)
               </td>
               <td className="px-2 py-1">
-                US$ {o.usdFrag}/kg ≈ R$ {(o.usdFrag * cambio).toFixed(0)}/kg @{' '}
-                {Math.round(o.conc * 100)}%
-                {concPresumida && <span className="text-muted-foreground"> (padrão)</span>}
+                {o.fragCliente ? (
+                  <span className="text-muted-foreground">—</span>
+                ) : (
+                  <>
+                    US$ {o.usdFrag}/kg ≈ R$ {(o.usdFrag * cambio).toFixed(0)}/kg @{' '}
+                    {Math.round(o.conc * 100)}%
+                    {concPresumida && <span className="text-muted-foreground"> (padrão)</span>}
+                  </>
+                )}
               </td>
               <td className="px-2 py-1 text-right">{formatarMoeda(o.custoFlorus)}</td>
-              <td className="px-2 py-1 text-right">{formatarMoeda(o.custoFrag)}</td>
+              <td className="px-2 py-1 text-right">
+                {o.fragCliente ? <span className="text-muted-foreground">—</span> : formatarMoeda(o.custoFrag)}
+              </td>
               <td className="px-2 py-1 text-right font-semibold">{formatarMoeda(o.custoTotal)}</td>
+              <td className="px-2 py-1 text-right">
+                {/* F1 (champion 13/10): a opção é SELECIONÁVEL — preenche a linha da Cotação */}
+                {escolhida?.rotulo === o.rotulo ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-xs"
+                    onClick={() => onEscolher(null)}
+                  >
+                    Remover
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-6 text-xs"
+                    onClick={() => onEscolher(o)}
+                  >
+                    Usar esta opção
+                  </Button>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
