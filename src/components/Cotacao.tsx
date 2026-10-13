@@ -145,6 +145,14 @@ function extrairTamanho(tamanho: string): { numero: number | null; rotulo: strin
     const kg = g[2] === 'kg'
     return { numero: kg ? n * 1000 : n, rotulo: `${n}${kg ? 'kg' : 'g'}` }
   }
+  // Número SEM unidade (ex.: "100") — o champion digitou "100" e o alerta de
+  // Industrialização não saía (silêncio = violação do princípio do sistema).
+  // Trata como o número puro (mL/g pelo valor): nunca silêncio.
+  const puro = s.match(/^(\d+(?:[.,]\d+)?)$/)
+  if (puro) {
+    const v = parseFloat(puro[1].replace(',', '.'))
+    return { numero: v, rotulo: `${v}` }
+  }
   return { numero: null, rotulo: tamanho.trim() }
 }
 
