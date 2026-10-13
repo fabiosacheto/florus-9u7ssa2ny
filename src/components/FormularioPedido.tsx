@@ -88,9 +88,13 @@ async function gerarProximoNumero(): Promise<string | null> {
     let proximo = 1
     if (regs.length > 0) {
       const ultimo = regs[0].pedido_id.split('-')[1]
-      proximo = parseInt(ultimo, 10) + 1
+      const n = parseInt(ultimo, 10)
+      // Debug 13/10 ("20261013-0NaN"): registros de prova com sufixo não numérico
+      // (ex.: "TESTE") viravam NaN e o padStart gerava "0NaN" — número inválido
+      // em silêncio. Sufixo não numérico NUNCA entra na sequência.
+      proximo = isNaN(n) ? 1 : n + 1
     }
-    return `${hoje}-${String(proximo).padStart(4, '0')}`
+    return `${hoje}-` + String(proximo).padStart(4, '0')
   } catch {
     return null
   }
@@ -505,6 +509,11 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
   function dadosParaSalvar(estado: EstadoPedido) {
     return {
       ...pedido,
+      // Debug 13/10 (400 "Cannot be blank" no Salvar Rascunho): o CREATE novo nunca
+      // levava vendedor_id — o campo é required na coleção; rascunhos antigos só
+      // existiam porque fluxos anteriores gravavam por outros caminhos. Sempre
+      // carimbar o vendedor logado (a tentativa restaurada pode ter vindo sem ele).
+      vendedor_id: pedido.vendedor_id || vendedorId,
       intencao: 'pedido de orçamento',
       empresa: pedido.razao_social || pedido.nome_fantasia || MARCADOR_PENDENTE,
       contato: pedido.contato_nome || MARCADOR_PENDENTE,

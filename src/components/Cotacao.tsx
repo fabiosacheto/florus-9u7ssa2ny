@@ -939,11 +939,18 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           if (!catPedido) return 0
           const catProd = identificarCategoria(s.produto.descricao)
           if (catProd && catProd.noun === catPedido.noun) {
-            const mesmoUso =
-              usosPedido.length === 0 ||
-              !catProd.usos.length ||
-              catProd.usos.some((u) => usosPedido.includes(u))
-            return mesmoUso ? 2 : 1
+            // Emenda champion (13/10, foto): "Perfume a 20%" (corporal) NÃO pode
+            // sugerir "Perfume para Cabelo" — uso incompatível é EXCLUÍDO, não
+            // apenas rebaixado. Uso declarado no pedido decide: se o pedido não
+            // menciona o uso do candidato (ex.: cabelo), o candidato não aparece.
+            const usosCandidato = catProd.usos.length ? catProd.usos : ['generico']
+            const pedidoTemUso = usosPedido.length > 0
+            const compativel = !pedidoTemUso
+              ? true
+              : usosCandidato.some((u) => usosPedido.includes(u)) ||
+                usosCandidato.includes('generico')
+            if (pedidoTemUso && !compativel) return 0
+            return compativel ? 2 : 1
           }
           return 0
         }
