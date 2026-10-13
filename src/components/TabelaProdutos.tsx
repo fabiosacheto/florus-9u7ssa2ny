@@ -2,12 +2,54 @@
    - Cada linha: Produto, Tamanho (mL/g), Objetivo de custo, Quantidade, Referência
    - Múltiplas entradas por produto (diferentes tamanhos)
    - Adicionar/remover linhas
-   - Sem julgamento — apenas coleta */
+   - Sem julgamento — apenas coleta
+   - Emenda champion (13/10/2026): máscaras padronizadas — Tamanho ganha unidade
+     automática (mL para líquidos: perfume/sérum/body splash/aromatizador/
+     desodorante spray; g para pastosos: hidratante/condicionador/máscara/creme/
+     desodorante creme), evitando "1L" vs "1000mL"; Obj. Custo com R$ e Qtd. com un. */
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Trash2, Plus } from 'lucide-react'
+
+// Líquidos (mL) × pastosos (g) — emenda champion 13/10. O sufixo é fixado pela
+// descrição do produto; o vendedor digita só o número (ex.: "100" → "100 mL").
+const LIQUIDOS =
+  /perfume|serum|sérum|body splash|aromatizador|spray|col[oó]nia|home spray|difusor|[oó]leo essencial|cleansing oil|[aá]gua micelar|t[oô]nico|micelar/i
+const PASTOSOS =
+  /hidratante|condicionador|m[aá]scara|creme|desodorante creme|pomada|b[aá]lsamo|gel|pasta|sabonete (creme|barra)/i
+
+function unidadeDe(produto: string): 'mL' | 'g' {
+  const s = produto.toLowerCase()
+  if (LIQUIDOS.test(s)) return 'mL'
+  if (PASTOSOS.test(s)) return 'g'
+  return 'mL' // líquido é o padrão da indústria; sem proibição — nunca bloquear
+}
+
+function mascararNumeroBR(v: string): string {
+  if (!v) return ''
+  const n = v.replace(/[^\d,]/g, '').replace(/,/, ',')
+  if (!n) return ''
+  return n
+}
+
+function mascararMoeda(v: string): string {
+  if (!v) return ''
+  let s = v.replace(/[^\d,]/g, '')
+  if (!s) return ''
+  // normaliza múltiplas vírgulas: mantém a última
+  const ultima = s.lastIndexOf(',')
+  if (s.indexOf(',') !== ultima) s = s.slice(0, ultima).replace(/,/g, '') + s.slice(ultima)
+  return 'R$ ' + s
+}
+
+function mascararQuantidade(v: string): string {
+  if (!v) return ''
+  const s = v.replace(/[^\d]/g, '')
+  if (!s) return ''
+  return s + ' un'
+}
 
 export interface ItemProduto {
   id: string
@@ -87,18 +129,25 @@ export default function TabelaProdutos({ itens, onChange }: TabelaProdutosProps)
 
           <div className="space-y-1">
             <Label className="text-xs md:sr-only">Tamanho</Label>
-            <Input
-              value={item.tamanho}
-              onChange={(e) => atualizar(item.id, 'tamanho', e.target.value)}
-              placeholder="Ex: 1L, 500mL, 100g"
-            />
+            <div className="flex items-center gap-1">
+              <Input
+                value={item.tamanho}
+                onChange={(e) => atualizar(item.id, 'tamanho', mascararNumeroBR(e.target.value))}
+                inputMode="decimal"
+                placeholder={unidadeDe(item.produto) === 'mL' ? 'Ex: 100 (mL)' : 'Ex: 100 (g)'}
+              />
+              <span className="text-xs text-muted-foreground w-8 shrink-0">
+                {unidadeDe(item.produto)}
+              </span>
+            </div>
           </div>
 
           <div className="space-y-1">
             <Label className="text-xs md:sr-only">Obj. Custo (R$)</Label>
             <Input
               value={item.objetivo_custo}
-              onChange={(e) => atualizar(item.id, 'objetivo_custo', e.target.value)}
+              onChange={(e) => atualizar(item.id, 'objetivo_custo', mascararMoeda(e.target.value))}
+              inputMode="decimal"
               placeholder="Ex: 90,00"
             />
           </div>
@@ -107,7 +156,8 @@ export default function TabelaProdutos({ itens, onChange }: TabelaProdutosProps)
             <Label className="text-xs md:sr-only">Qtd.</Label>
             <Input
               value={item.quantidade}
-              onChange={(e) => atualizar(item.id, 'quantidade', e.target.value)}
+              onChange={(e) => atualizar(item.id, 'quantidade', mascararQuantidade(e.target.value))}
+              inputMode="numeric"
               placeholder="Ex: 300"
             />
           </div>

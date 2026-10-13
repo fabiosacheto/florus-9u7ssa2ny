@@ -674,12 +674,18 @@ const SINONIMOS: Record<string, string> = {
 }
 
 /* Tipo de produto de PERFUMARIA pela descrição pedida (emenda 07/10):
-   perfume × body splash × aromatizador — cada um tem tabela e mão-de-obra próprias. */
+   perfume × body splash × aromatizador — cada um tem tabela e mão-de-obra próprias.
+   Emenda champion (13/10): "perfume" a seco = PERFUME CORPORAL (erro primário
+   corrigido — sempre foi assim); "perfume para cabelo" é produto CAPILAR da tabela
+   de cosméticos (12582/125821), NÃO perfumaria. Na dúvida, o sistema PERGUNTA. */
 function tipoPerfumaria(descricao: string): string | null {
   const s = normalizar(descricao)
-  if (/\bperfume\b|\bperfumes\b/.test(s)) return 'perfume'
   if (/body splash|bodysplash/.test(s)) return 'body_splash'
   if (/aromatizador/.test(s)) return 'aromatizador'
+  if (/\bperfume\b|\bperfumes\b/.test(s)) {
+    if (/cabelo|capilar/.test(s)) return null // perfume para cabelo = capilar (tabela de cosméticos)
+    return 'perfume' // perfume a seco = perfume corporal
+  }
   return null
 }
 
