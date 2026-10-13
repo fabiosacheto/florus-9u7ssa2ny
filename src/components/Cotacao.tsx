@@ -824,11 +824,11 @@ interface CotacaoProps {
 export default function Cotacao({ produtos }: CotacaoProps) {
   // Emenda champion (29/09): confirmação por linha = { idx do produto escolhido,
   // descrição pedida no momento da confirmação }. Guardar a descrição permite o
-  // alerta VOLTAR se o vendedor mudar a descriç
+  // alerta VOLTAR se o vendedor mudar a descrição depois de confirmar (nova
+  // orientação precisa de nova confirmação).
   // F1 (champion 13/10): opção de INDUSTRIALIZAÇÃO escolhida pelo vendedor por linha —
   // preenche a linha da Cotação (produto, custo total/un, anvisa) para aprovar/revisar.
-  const [indEscolhidas, setIndEscolhidas] = useState<Record<string, OpcaoIndustrializacao>>({})ão depois de confirmar (nova
-  // orientação precisa de nova confirmação).
+  const [indEscolhidas, setIndEscolhidas] = useState<Record<string, OpcaoIndustrializacao>>({})
   const [selecoes, setSelecoes] = useState<Record<string, { idx: string; desc: string }>>({})
 
   // Emenda champion (12/10): câmbio CONFIRMADO pelo vendedor (indicado com fonte/data,
@@ -990,7 +990,12 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         // tabela geral são só os capilares (12582/125821), que a exclusão do uso
         // incompatível remove. Custo pela fórmula da perfumaria (valor_kg/1000×vol + MO).
         const tipoPerfPedido = tipoPerfumaria(item.produto)
-        if (tipoPerfPedido && sugestoesOrdenadas.length === 0 && numero !== null && PERFUMARIA.length > 0) {
+        if (
+          tipoPerfPedido &&
+          sugestoesOrdenadas.length === 0 &&
+          numero !== null &&
+          PERFUMARIA.length > 0
+        ) {
           const padraoTipo: Record<string, RegExp> = {
             perfume: /perfume corporal/i,
             body_splash: /body splash/i,
@@ -1008,7 +1013,8 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                   valor_kg: p.valor_kg,
                   minimo_kg: p.minimo_kg,
                   anvisa: p.anvisa,
-                  mao_obra_ate_300ml: p.mao_obra_faixas?.['ate_20ml'] ?? p.mao_obra_faixas?.['21_50ml'] ?? 0,
+                  mao_obra_ate_300ml:
+                    p.mao_obra_faixas?.['ate_20ml'] ?? p.mao_obra_faixas?.['21_50ml'] ?? 0,
                   mao_obra_mais_300ml: p.mao_obra_faixas?.['251_500ml'] ?? 0,
                 } as ProdutoTabela & { idx: string },
                 score: custo === null ? 0 : -custo,
@@ -1036,17 +1042,15 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         const indOp = indEscolhidas[item.id]
         const servicosMarcados = servicosPorLinha[item.id] ?? []
         const servicosUn = servicosMarcados.reduce(
-          (acc, id) => acc + ((tabelaCustos.servicos ?? []).find((s) => s.id === id)?.mao_obra ?? 0),
+          (acc, id) =>
+            acc + ((tabelaCustos.servicos ?? []).find((s) => s.id === id)?.mao_obra ?? 0),
           0,
         )
-        const custoUnitInd =
-          indOp && numero !== null ? indOp.custoTotal + servicosUn : null
+        const custoUnitInd = indOp && numero !== null ? indOp.custoTotal + servicosUn : null
         const totalProducaoInd =
           custoUnitInd !== null && quantidade !== null ? custoUnitInd * quantidade : null
         const subtotalInd =
-          totalProducaoInd !== null
-            ? totalProducaoInd + (INDUSTRIALIZACAO?.anvisa ?? 0)
-            : null
+          totalProducaoInd !== null ? totalProducaoInd + (INDUSTRIALIZACAO?.anvisa ?? 0) : null
 
         const maoObra =
           selecionado && numero !== null
@@ -1196,7 +1200,10 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                               {l.indOp.fragCliente
                                 ? 'Fragrância fornecida pelo cliente (não entra no custo Florus)'
                                 : `Fragrância US$ ${l.indOp.usdFrag}/kg @ ${Math.round(l.indOp.conc * 100)}%`}{' '}
-                              · {l.servicosMarcados.length > 0 ? `${l.servicosMarcados.length} serviço(s) incluído(s)` : 'sem serviços de acabamento'}
+                              ·{' '}
+                              {l.servicosMarcados.length > 0
+                                ? `${l.servicosMarcados.length} serviço(s) incluído(s)`
+                                : 'sem serviços de acabamento'}
                             </div>
                           </div>
                         ) : l.sugestoes.length > 0 ? (
@@ -1343,9 +1350,7 @@ function IndustriaOpcoes({
           {opcoes.map((o) => (
             <tr
               key={o.rotulo}
-              className={
-                'border-t ' + (escolhida?.rotulo === o.rotulo ? 'bg-blue-100/70' : '')
-              }
+              className={'border-t ' + (escolhida?.rotulo === o.rotulo ? 'bg-blue-100/70' : '')}
             >
               <td className="px-2 py-1 font-medium">
                 {o.rotulo}
@@ -1371,7 +1376,11 @@ function IndustriaOpcoes({
               </td>
               <td className="px-2 py-1 text-right">{formatarMoeda(o.custoFlorus)}</td>
               <td className="px-2 py-1 text-right">
-                {o.fragCliente ? <span className="text-muted-foreground">—</span> : formatarMoeda(o.custoFrag)}
+                {o.fragCliente ? (
+                  <span className="text-muted-foreground">—</span>
+                ) : (
+                  formatarMoeda(o.custoFrag)
+                )}
               </td>
               <td className="px-2 py-1 text-right font-semibold">{formatarMoeda(o.custoTotal)}</td>
               <td className="px-2 py-1 text-right">
