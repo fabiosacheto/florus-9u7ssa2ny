@@ -1090,7 +1090,11 @@ export default function Cotacao({ produtos }: CotacaoProps) {
       })
   }, [produtos, selecoes, indEscolhidas, servicosPorLinha, cambio])
 
-  const totalGeral = linhas.reduce((acc, l) => acc + (l.subtotal ?? 0), 0)
+  // F1 (13/10): o Total Geral soma a linha de industrialização escolhida também.
+  const totalGeral = linhas.reduce(
+    (acc, l) => acc + (l.indOp ? (l.subtotalInd ?? 0) : (l.subtotal ?? 0)),
+    0,
+  )
 
   return (
     <section className="space-y-4">
