@@ -1120,6 +1120,10 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                       concPresumida={!/\d\s*%/.test(l.item.produto)}
                       cambio={cambio}
                       escolhida={l.indOp ?? null}
+                      marcados={servicosPorLinha[l.item.id] ?? []}
+                      setMarcados={(ids) =>
+                        setServicosPorLinha((m) => ({ ...m, [l.item.id]: ids }))
+                      }
                       onEscolher={(o) =>
                         setIndEscolhidas((m) => {
                           const novo = { ...m }
@@ -1323,16 +1327,22 @@ function IndustriaOpcoes({
   cambio,
   onEscolher,
   escolhida,
+  marcados,
+  setMarcados,
 }: {
   opcoes: OpcaoIndustrializacao[]
   concPresumida: boolean
   cambio: number
   onEscolher: (o: OpcaoIndustrializacao | null) => void
   escolhida: OpcaoIndustrializacao | null
+  // Debug 13/10 (champion: serviços marcados não entravam no cálculo): o estado
+  // dos serviços vive na Cotação (servicosPorLinha, por linha) — o estado local
+  // aqui fazia a marcação aparecer na tela mas NUNCA chegar à linha da Cotação.
+  marcados: string[]
+  setMarcados: (ids: string[]) => void
 }) {
   const servicosDisponiveis: ServicoAcabamento[] = (tabelaCustos.servicos ??
     []) as ServicoAcabamento[]
-  const [marcados, setMarcados] = useState<string[]>([])
   const servicoValor = (id: string) => servicosDisponiveis.find((s) => s.id === id)?.mao_obra ?? 0
   const totalServicos = marcados.reduce((acc, id) => acc + servicoValor(id), 0)
 
@@ -1423,7 +1433,7 @@ function IndustriaOpcoes({
               <Checkbox
                 checked={marcados.includes(s.id)}
                 onCheckedChange={(v) =>
-                  setMarcados((m) => (v ? [...m, s.id] : m.filter((x) => x !== s.id)))
+                  setMarcados(v ? [...marcados, s.id] : marcados.filter((x) => x !== s.id))
                 }
               />
               {s.descricao.split(' - ')[0].replace('Serviço de ', '')} ({formatarMoeda(s.mao_obra)})
