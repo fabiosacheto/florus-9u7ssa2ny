@@ -871,7 +871,13 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           for (const w of palavras) {
             if (desc.includes(w)) score += 3
           }
-          const custo = (p.valor_kg / 1000) * (numero ?? 0)
+          // Debug 14/10 (champion: sugestão R$ 6,83 → selecionado R$ 10,83): o item do
+          // seletor mostrava o custo SEM a mão-de-obra; a linha calcula COM (fórmula
+          // oficial: (valor_kg÷1000)×tamanho + mão-de-obra). A sugestão usa a MESMA
+          // fórmula — o valor visto na sugestão é exatamente o que vira a linha.
+          const moSug =
+            numero !== null ? (numero <= 300 ? p.mao_obra_ate_300ml : p.mao_obra_mais_300ml) : 0
+          const custo = (p.valor_kg / 1000) * (numero ?? 0) + (moSug ?? 0)
           const diffObjetivo = objetivo > 0 && !isNaN(objetivo) ? Math.abs(custo - objetivo) : 0
           return {
             idx: p.idx,
