@@ -372,8 +372,8 @@ export default function CatalogoProdutos({
               <section id="form-cadastro-produto" className="space-y-3 print:hidden">
                 <h3 className="text-base font-semibold border-b pb-1">
                   {editandoId
-                    ? 'Completar item pendente (salvar substitui o status — auditoria registra)'
-                    : 'Cadastrar novo item (linha piloto)'}
+                    ? 'Editar item (salvar registra o motivo na auditoria — histórico preservado)'
+                    : 'Cadastrar novo item'}
                 </h3>
                 {editandoId && (
                   <Button
