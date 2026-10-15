@@ -186,12 +186,13 @@ export default function CatalogoProdutos({
         motivo,
       }
       if (editandoId) {
-        // UPDATE do item pendente → aprovado (histórico preservado, auditoria server-side)
+        // UPDATE do item (completar pendente OU editar vigente — champion 14/10):
+        // histórico preservado, auditoria server-side com motivo obrigatório.
         await pb.collection('produtos').update(editandoId, body)
         toast({
-          title: 'Item completado e aprovado',
+          title: 'Item atualizado',
           description:
-            'Status aprovado — agora visível ao vendedor. Alteração registrada na auditoria.',
+            'Alteração registrada na auditoria com o motivo. O histórico é preservado (nada é apagado).',
         })
       } else {
         await pb.collection('produtos').create(body)
@@ -337,7 +338,11 @@ export default function CatalogoProdutos({
                             {gestor && (
                               <td className="px-3 py-2 text-xs max-w-[220px]">
                                 {pend.length === 0 ? '—' : pend.map(rotuloPendencia).join('; ')}
-                                {p.status === 'pendente_aprovacao' && (
+                                {/* Considerações do champion (14/10): botão EDITAR para
+                                    itens vigentes (aprovado ou pendente) — carrega no form
+                                    e salva como UPDATE com motivo (auditoria); substituído
+                                    NUNCA é editável (histórico). */}
+                                {p.status !== 'substituido' && (
                                   <div className="mt-1">
                                     <Button
                                       variant="outline"
@@ -345,7 +350,9 @@ export default function CatalogoProdutos({
                                       className="h-7 text-xs"
                                       onClick={() => iniciarEdicao(p)}
                                     >
-                                      Completar e aprovar
+                                      {p.status === 'pendente_aprovacao'
+                                        ? 'Completar e aprovar'
+                                        : 'Editar'}
                                     </Button>
                                   </div>
                                 )}
@@ -522,7 +529,11 @@ export default function CatalogoProdutos({
                 </div>{' '}
                 <div className="flex flex-wrap items-center gap-3">
                   <Button onClick={salvar} disabled={salvando}>
-                    {salvando ? 'Salvando…' : 'Cadastrar produto'}
+                    {salvando
+                      ? 'Salvando…'
+                      : editandoId
+                        ? 'Salvar alterações'
+                        : 'Cadastrar produto'}
                   </Button>
                   {pendenciasForm.length > 0 ? (
                     <p className="text-xs text-amber-600">

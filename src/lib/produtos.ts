@@ -61,10 +61,19 @@ export function visivelAoVendedor(p: Produto): boolean {
   return p.status === 'aprovado' && calcularPendencias(p).length === 0
 }
 
-/** RN-2.004: mesmo SKU na mesma linha já existe (entre vigentes)? */
-export function skuDuplicado(novo: { sku: string; linha: string }, vigentes: Produto[]): boolean {
+/** RN-2.004: mesmo SKU na mesma linha já existe (entre vigentes)?
+    Considerações do champion (14/10): ao EDITAR um item existente, o próprio item
+    não conta como duplicata (o SKU dele é o mesmo dele). */
+export function skuDuplicado(
+  novo: { sku: string; linha: string; id?: string },
+  vigentes: Produto[],
+): boolean {
   return vigentes.some(
-    (e) => e.sku === novo.sku && e.linha === novo.linha && e.status !== 'substituido',
+    (e) =>
+      e.sku === novo.sku &&
+      e.linha === novo.linha &&
+      e.status !== 'substituido' &&
+      e.id !== novo.id,
   )
 }
 
