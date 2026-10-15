@@ -58,6 +58,12 @@ interface Industrializacao {
   anvisa: number
   mao_de_obra: Record<string, Record<string, number>>
   bases: Record<string, number>
+  // IDs reais da Tabela jan-2025 (considerações do champion 14/10: a linha usa o ID
+  // da tabela, não rótulo interno) — MO do tipo e bases Premium/Standard/Popular.
+  ids_fonte?: {
+    mao_de_obra?: Record<string, string>
+    bases?: Record<string, string>
+  }
 }
 
 interface Sugestao {
@@ -78,6 +84,10 @@ interface SugestaoIndustrializacao {
 interface OpcaoIndustrializacao {
   rotulo: string
   base: string
+  // ID real do item de Mão-de-Obra do tipo na Tabela jan-2025 (ex.: perfume = 13650)
+  idTabela: string
+  // ID real da base usada na opção (Premium = 13654, Standard = 13655, Popular = 13656)
+  idBaseTabela: string
   baseKg: number
   usdFrag: number
   conc: number
@@ -764,6 +774,10 @@ function sugerirIndustrializacao(
     return {
       rotulo,
       base: baseNome,
+      // ID real da tabela jan-2025 (champion 14/10): a linha exibe o ID do item de
+      // Mão-de-Obra do tipo (ex.: perfume = 13650) — nunca rótulo interno "IND-".
+      idTabela: INDUSTRIALIZACAO?.ids_fonte?.mao_de_obra?.[tipo] ?? '',
+      idBaseTabela: INDUSTRIALIZACAO?.ids_fonte?.bases?.[baseNome] ?? '',
       baseKg,
       usdFrag: usd,
       conc,
@@ -788,6 +802,8 @@ function sugerirIndustrializacao(
     return {
       rotulo: 'Cliente fornece a fragrância',
       base: 'Premium',
+      idTabela: INDUSTRIALIZACAO?.ids_fonte?.mao_de_obra?.[tipo] ?? '',
+      idBaseTabela: INDUSTRIALIZACAO?.ids_fonte?.bases?.Premium ?? '',
       baseKg,
       usdFrag: 0,
       conc,
@@ -1195,9 +1211,11 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                   <tbody>
                     <tr className="border-t">
                       <td className="px-3 py-2">
-                        {/* F1: opção de industrialização escolhida preenche a linha */}
+                        {/* F1: opção de industrialização escolhida preenche a linha —
+                            ID REAL da tabela jan-2025 (champion 14/10): MO do tipo
+                            (ex.: perfume = 13650); nunca rótulo interno "IND-". */}
                         {l.indOp
-                          ? 'IND-' + l.indOp.base
+                          ? l.indOp.idTabela || '—'
                           : l.selecionado
                             ? l.selecionado.produto.id
                             : '—'}
