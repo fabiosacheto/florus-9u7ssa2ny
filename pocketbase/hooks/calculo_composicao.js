@@ -3,7 +3,8 @@
 // RN-2.006: linha identificável com conversão pela fórmula do catálogo.
 // RN-2.007: sem densidade/unidade/tamanho/quantidade → nao_calculavel com pendência
 //           nomeada — NUNCA presumir equivalência mL/g/kg.
-// RN-2.008: abaixo do mínimo → sugerido + alerta nomeado, sem bloquear a linha.
+// RN-2.008: abaixo do mínimo → sugerido + alerta nomeado, sem bloquear a linha;
+//           manter o pedido do cliente abaixo do mínimo é EXCEÇÃO com motivo ≥ 10.
 // RN-2.009: precedência do champion (15/10/2026, palavra registrada):
 //           "Sugira o maior lote possível que seja mais próximo do que o cliente
 //           pediu, desde que o cliente tenha pedido mais que o pedido mínimo.
@@ -15,11 +16,10 @@
 //           (o create/update de uma linha nunca lê nem altera as outras).
 // Fórmula de conversão (fonte: catálogo SPEC-2-001 + densidade g/mL):
 //   mL:  kg = quantidade × tamanho(mL) × densidade(g/mL) ÷ 1000
-//   g:   kg = quantidade × tamanho(g) ÷ 1000   (g é massa — não usa densidade)
+//   g:   kg = quantidade × tamanho(g) ÷ 1000    (g é massa — não usa densidade)
 // A fórmula usada fica visível na linha (fomula_usada) — CA-2-009.
-// ATENÇÃO JSVM: toda a lógica INLINE nos callbacks (lição T-F1-007).
-// Auditoria: criar/editar/negar na coleção auditoria (padrão da Fase 1);
-// e.next() ANTES de gravar o evento (lição T-F1-009 — sem evento órfão).
+// ATENÇÃO JSVM: TODA a lógica INLINE nos callbacks — declarações top-level
+// (funções/constantes) NÃO são visíveis dentro dos callbacks (QA v0.0.122 pegou).
 
 // ---------- CREATE: calcula a linha no servidor ----------
 onRecordCreateRequest((e) => {
@@ -33,6 +33,34 @@ onRecordCreateRequest((e) => {
   if (!r.getString('responsavel_id') && auth) r.set('responsavel_id', auth.id)
   if (!r.getString('responsavel_nome') && auth)
     r.set('responsavel_nome', auth.get('name') || auth.get('email') || '')
+
+  function arred(v) {
+    return Math.round(v * 1000) / 1000
+  }
+  function registrarEvento(acao, campo, antes, depois, resultado) {
+    try {
+      const col = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(col)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth ? auth.id : '')
+      ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      ev.set('ator_papel', auth ? auth.get('role') || '' : '')
+      ev.set('acao', acao)
+      ev.set('pedido_id_ref', r.getString('pedido_id'))
+      ev.set('campo', campo)
+      ev.set('antes', antes || '')
+      ev.set('depois', depois || '')
+      ev.set('motivo', motivo || '')
+      ev.set('versao', r.getInt('versao') || 1)
+      ev.set('resultado', resultado)
+      $app.save(ev)
+    } catch (err) {
+      console.error('composicao: falha ao registrar evento', err)
+    }
+  }
 
   // produto do catálogo — SOMENTE aprovado (SPEC-2-001); leitura server-side
   const pid = r.getString('produto_id')
@@ -51,16 +79,12 @@ onRecordCreateRequest((e) => {
   }
 
   const pend = []
-  if (!prod) {
-    pend.push('produto_nao_aprovado_ou_inexistente:' + pid)
-  }
-
+  if (!prod) pend.push('produto_nao_aprovado_ou_inexistente:' + pid)
   const unidade = prod ? prod.getString('unidade') : r.getString('unidade')
   const densidade = prod ? prod.getFloat('densidade') : 0
   const loteMin = prod ? prod.getFloat('lote_minimo') : 0
   const tamanho = r.getFloat('tamanho')
   const quantidade = r.getFloat('quantidade')
-
   if (prod) {
     if (!unidade) pend.push('campo_minimo_ausente:unidade')
     if (!loteMin || loteMin <= 0) pend.push('campo_minimo_ausente:lote_minimo')
@@ -84,12 +108,12 @@ onRecordCreateRequest((e) => {
     r.set('fonte', prod ? prod.getString('fonte') : '')
     r.set('versao', 1)
     const res = e.next()
-    registrarEvento(auth, r, 'criar', '', '', JSON.stringify(pend), motivo, 'permitido')
+    registrarEvento('criar', '', '', JSON.stringify(pend), 'permitido')
     return res
   }
 
   // conversão com a fórmula do catálogo — INLINE
-  const kgPorUn = unidade === 'mL' ? (tamanho * densidade) / 1000 : tamanho / 1000 // g → kg (massa; densidade não se aplica)
+  const kgPorUn = unidade === 'mL' ? (tamanho * densidade) / 1000 : tamanho / 1000
   const pedidoKg = kgPorUn * quantidade
   let fomula =
     unidade === 'mL'
@@ -116,7 +140,7 @@ onRecordCreateRequest((e) => {
   } else {
     dentro = false
     sugKg = loteMin
-    sugUn = loteMin / kgPorUn > 0 ? Math.ceil(loteMin / kgPorUn) : 0
+    sugUn = kgPorUn > 0 ? Math.ceil(loteMin / kgPorUn) : 0
     regra = 'lote_minimo'
     alerta =
       'Pedido abaixo do lote mínimo: ' +
@@ -149,17 +173,21 @@ onRecordCreateRequest((e) => {
   r.set('versao', 1)
 
   const res = e.next()
-  registrarEvento(auth, r, 'criar', '', 'qtd_kg=' + arred(pedidoKg), regra, motivo, 'permitido')
+  registrarEvento('criar', '', '', regra, 'permitido')
   return res
 }, 'composicao')
 
-// ---------- UPDATE: recalcula do zero (idempotente); ajuste abaixo do mínimo exige motivo ----------
+// ---------- UPDATE: recalcula do zero (idempotente); exceção abaixo do mínimo exige motivo ----------
 onRecordUpdateRequest((e) => {
   if (e.collection.name !== 'composicao') return e.next()
   const auth = e.auth
   const r = e.record
   const original = e.record.original()
   const motivo = e.requestInfo().body?.motivo || ''
+
+  function arred(v) {
+    return Math.round(v * 1000) / 1000
+  }
 
   // recalcula com os dados atuais da linha (mesma lógica do CREATE) — INLINE
   const pid = r.getString('produto_id')
@@ -233,7 +261,7 @@ onRecordUpdateRequest((e) => {
   } else {
     dentro = false
     sugKg = loteMin
-    sugUn = loteMin / kgPorUn > 0 ? Math.ceil(loteMin / kgPorUn) : 0
+    sugUn = kgPorUn > 0 ? Math.ceil(loteMin / kgPorUn) : 0
     regra = 'lote_minimo'
     alerta =
       'Pedido abaixo do lote mínimo: ' +
@@ -247,7 +275,7 @@ onRecordUpdateRequest((e) => {
       ' un. Confirme com o cliente antes de seguir.'
   }
 
-  // RN-2.008: aceitar linha abaixo do mínimo (mantendo o pedido do cliente) é
+  // RN-2.008: aceitar a linha abaixo do mínimo (mantendo o pedido do cliente) é
   // EXCEÇÃO — exige motivo ≥ 10 (auditado). Sem motivo, a sugestão do mínimo prevalece.
   const manterPedido = r.getString('manter_pedido_abaixo_minimo') === 'sim'
   if (manterPedido && !dentro) {
@@ -319,34 +347,3 @@ onRecordDeleteRequest((e) => {
     'Linhas de composição não podem ser excluídas (retenção) — desative/ajuste com trilha (RN-2.005).',
   )
 }, 'composicao')
-
-// ---------- auditoria (INLINE — JSVM não vê declarações top-level nos callbacks,
-// mas funções top-level declaradas NESTE arquivo são visíveis: mesmo pool do arquivo) ----------
-function registrarEvento(auth, r, acao, campo, antes, depois, motivo, resultado) {
-  try {
-    const col = $app.findCollectionByNameOrId('auditoria')
-    const ev = new Record(col)
-    ev.set(
-      'event_id',
-      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
-    )
-    ev.set('ator_id', auth ? auth.id : '')
-    ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
-    ev.set('ator_papel', auth ? auth.get('role') || '' : '')
-    ev.set('acao', acao)
-    ev.set('pedido_id_ref', r.getString('pedido_id'))
-    ev.set('campo', campo)
-    ev.set('antes', antes || '')
-    ev.set('depois', depois || '')
-    ev.set('motivo', motivo || '')
-    ev.set('versao', r.getInt('versao') || 1)
-    ev.set('resultado', resultado)
-    $app.save(ev)
-  } catch (err) {
-    console.error('composicao: falha ao registrar evento', err)
-  }
-}
-
-function arred(v) {
-  return Math.round(v * 1000) / 1000
-}
