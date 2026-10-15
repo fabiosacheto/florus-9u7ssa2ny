@@ -64,7 +64,7 @@ interface LinhaComposicao {
 }
 
 const ROTULO_PEND: Record<string, string> = {
-  densidade_ausente: 'Densidade não cadastrada no catálogo',
+  // EMENDA champion 15/10: densidade não é exigida — g e mL são iguais no cálculo
   'campo_minimo_ausente:unidade': 'Unidade ausente no catálogo',
   'campo_minimo_ausente:lote_minimo': 'Lote mínimo ausente no catálogo',
   'dado_ausente:tamanho': 'Tamanho não informado na linha',
