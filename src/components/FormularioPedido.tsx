@@ -30,7 +30,8 @@ import pb from '@/lib/pocketbase/client'
 import { ClientResponseError } from 'pocketbase'
 import TabelaProdutos, { ItemProduto, novaLinha } from './TabelaProdutos'
 import Cotacao from './Cotacao'
-import Composicao from './Composicao'import {
+import Composicao from './Composicao'
+import {
   carregarTentativa,
   limparTentativa,
   salvarTentativa,
