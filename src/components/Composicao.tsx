@@ -114,10 +114,11 @@ export default function Composicao({
     setCarregando(true)
     try {
       const ps = await pb.collection('composicao').getFullList<LinhaComposicao & { id: string }>({
-        filter: "pedido_id = '" + pedidoId + "' && substituido_por = ''",
+        filter: "pedido_id = '" + pedidoId + "'",
         sort: 'created',
       })
-      setLinhas(ps)
+      // linhas de prova/limpeza (substituido_por) ficam fora da tela — histórico preservado
+      setLinhas(ps.filter((x) => !x.substituido_por))
       setErro(false)
     } catch {
       setErro(true)
