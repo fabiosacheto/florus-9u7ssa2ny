@@ -276,12 +276,15 @@ onRecordUpdateRequest((e) => {
   }
 
   // RN-2.008: aceitar a linha abaixo do mínimo (mantendo o pedido do cliente) é
-  // EXCEÇÃO — exige motivo ≥ 10 (auditado). Sem motivo, a sugestão do mínimo prevalece.
-  const manterPedido = r.getString('manter_pedido_abaixo_minimo') === 'sim'
+  // EXCEÇÃO — exige motivo ≥ 10 no campo motivo_ajuste (auditado). Sem motivo, 400.
+  // Correção da prova CP-F2-005 (v0.0.124): a flag vem do campo PERSISTIDO excecao_minimo
+  // (a flag só no body não sobrevivia ao PATCH) e o motivo é o motivo_ajuste da linha.
+  const manterPedido = r.getBool('excecao_minimo')
+  const motivoAjuste = r.getString('motivo_ajuste') || motivo
   if (manterPedido && !dentro) {
-    if (!motivo || motivo.length < 10) {
+    if (!motivoAjuste || motivoAjuste.length < 10) {
       throw new BadRequestError(
-        'Manter pedido abaixo do lote mínimo exige motivo (mín. 10 caracteres) — exceção auditada (RN-2.008).',
+        'Manter pedido abaixo do lote mínimo exige motivo (mín. 10 caracteres em motivo_ajuste) — exceção auditada (RN-2.008).',
       )
     }
     r.set('dentro_do_minimo', false)
