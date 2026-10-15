@@ -14,10 +14,12 @@
 //             + equivalente em unidades (regra_aplicada = lote_minimo) + alerta.
 // RN-2.010: falha de cálculo deixa a linha nao_calculavel — nunca trava as demais
 //           (o create/update de uma linha nunca lê nem altera as outras).
-// Fórmula de conversão (fonte: catálogo SPEC-2-001 + densidade g/mL):
-//   mL:  kg = quantidade × tamanho(mL) × densidade(g/mL) ÷ 1000
-//   g:   kg = quantidade × tamanho(g) ÷ 1000    (g é massa — não usa densidade)
-// A fórmula usada fica visível na linha (fomula_usada) — CA-2-009.
+// Fórmula de conversão — EMENDA DO CHAMPION (15/10/2026, 07:01): "Não precisa de
+// densidade. Em termos de valor para cálculo, considere g e mL iguais."
+//   kg = quantidade × tamanho ÷ 1000   (mL e g tratados como equivalentes: 1 mL = 1 g)
+// A densidade NÃO é mais lida nem exigida; a fórmula usada fica visível na linha
+// (fomula_usada) — CA-2-009. Nunca presumir equivalência além desta (RN-2.007 mantida
+// para unidades fora de mL/g).
 // ATENÇÃO JSVM: TODA a lógica INLINE nos callbacks — declarações top-level
 // (funções/constantes) NÃO são visíveis dentro dos callbacks (QA v0.0.122 pegou).
 
@@ -80,8 +82,8 @@ onRecordCreateRequest((e) => {
 
   const pend = []
   if (!prod) pend.push('produto_nao_aprovado_ou_inexistente:' + pid)
+  // EMENDA champion 15/10: densidade NÃO é exigida — g e mL são iguais no cálculo.
   const unidade = prod ? prod.getString('unidade') : r.getString('unidade')
-  const densidade = prod ? prod.getFloat('densidade') : 0
   const loteMin = prod ? prod.getFloat('lote_minimo') : 0
   const tamanho = r.getFloat('tamanho')
   const quantidade = r.getFloat('quantidade')
@@ -90,7 +92,6 @@ onRecordCreateRequest((e) => {
     if (!loteMin || loteMin <= 0) pend.push('campo_minimo_ausente:lote_minimo')
     if (!tamanho || tamanho <= 0) pend.push('dado_ausente:tamanho')
     if (!quantidade || quantidade <= 0) pend.push('dado_ausente:quantidade')
-    if (unidade === 'mL' && (!densidade || densidade <= 0)) pend.push('densidade_ausente')
   }
 
   // RN-2.010: linha com pendência fica nao_calculavel — preservada, nunca viável
@@ -112,13 +113,10 @@ onRecordCreateRequest((e) => {
     return res
   }
 
-  // conversão com a fórmula do catálogo — INLINE
-  const kgPorUn = unidade === 'mL' ? (tamanho * densidade) / 1000 : tamanho / 1000
+  // conversão — EMENDA champion 15/10: g e mL iguais (1 mL = 1 g), sem densidade
+  const kgPorUn = tamanho / 1000
   const pedidoKg = kgPorUn * quantidade
-  let fomula =
-    unidade === 'mL'
-      ? 'kg = qtd × ' + tamanho + ' mL × densidade ' + densidade + ' g/mL ÷ 1000'
-      : 'kg = qtd × ' + tamanho + ' g ÷ 1000'
+  let fomula = 'kg = qtd × ' + tamanho + ' ' + unidade + ' ÷ 1000 (mL e g equivalentes)'
 
   // RN-2.009 — precedência do champion (15/10/2026)
   let dentro = false
@@ -156,7 +154,7 @@ onRecordCreateRequest((e) => {
 
   r.set('pendencias', JSON.stringify([]))
   r.set('estado', 'calculado')
-  r.set('densidade', densidade)
+  r.set('densidade', 1)
   r.set('quantidade_kg', arred(pedidoKg))
   r.set('lote_minimo_kg', arred(loteMin))
   r.set('dentro_do_minimo', dentro)
@@ -207,8 +205,8 @@ onRecordUpdateRequest((e) => {
 
   const pend = []
   if (!prod) pend.push('produto_nao_aprovado_ou_inexistente:' + pid)
+  // EMENDA champion 15/10: densidade NÃO é exigida — g e mL são iguais no cálculo.
   const unidade = prod ? prod.getString('unidade') : r.getString('unidade')
-  const densidade = prod ? prod.getFloat('densidade') : 0
   const loteMin = prod ? prod.getFloat('lote_minimo') : 0
   const tamanho = r.getFloat('tamanho')
   const quantidade = r.getFloat('quantidade')
@@ -217,7 +215,6 @@ onRecordUpdateRequest((e) => {
     if (!loteMin || loteMin <= 0) pend.push('campo_minimo_ausente:lote_minimo')
     if (!tamanho || tamanho <= 0) pend.push('dado_ausente:tamanho')
     if (!quantidade || quantidade <= 0) pend.push('dado_ausente:quantidade')
-    if (unidade === 'mL' && (!densidade || densidade <= 0)) pend.push('densidade_ausente')
   }
 
   if (pend.length > 0 || !prod) {
@@ -235,12 +232,9 @@ onRecordUpdateRequest((e) => {
     return e.next()
   }
 
-  const kgPorUn = unidade === 'mL' ? (tamanho * densidade) / 1000 : tamanho / 1000
+  const kgPorUn = tamanho / 1000
   const pedidoKg = kgPorUn * quantidade
-  let fomula =
-    unidade === 'mL'
-      ? 'kg = qtd × ' + tamanho + ' mL × densidade ' + densidade + ' g/mL ÷ 1000'
-      : 'kg = qtd × ' + tamanho + ' g ÷ 1000'
+  let fomula = 'kg = qtd × ' + tamanho + ' ' + unidade + ' ÷ 1000 (mL e g equivalentes)'
 
   let dentro = false
   let sugKg = 0
@@ -299,7 +293,7 @@ onRecordUpdateRequest((e) => {
 
   r.set('pendencias', JSON.stringify([]))
   r.set('estado', 'calculado')
-  r.set('densidade', densidade)
+  r.set('densidade', 1)
   r.set('quantidade_kg', arred(pedidoKg))
   r.set('lote_minimo_kg', arred(loteMin))
   if (!manterPedido) {
