@@ -1078,7 +1078,19 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
         </section>
 
         {/* ======== COTAÇÃO ======== */}
-        <Cotacao produtos={pedido.produtos} />
+        {/* E2 (champion 18/10): a seleção da Cotação grava o produto da tabela no
+            item da Avaliação (produto_id) — é o vínculo único com o catálogo. */}
+        <Cotacao
+          produtos={pedido.produtos}
+          onSelecionarProduto={(itemProdutoId, produtoId) =>
+            setPedido((p) => ({
+              ...p,
+              produtos: p.produtos.map((it) =>
+                it.id === itemProdutoId ? { ...it, produto_id: produtoId } : it,
+              ),
+            }))
+          }
+        />
 
         {/* ======== COMPOSIÇÃO E CÁLCULO DE LOTE (T-F2-003) ======== */}
         <Composicao pedidoId={pedido.pedido_id} produtos={pedido.produtos} />

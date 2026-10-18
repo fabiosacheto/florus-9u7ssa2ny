@@ -10,7 +10,7 @@
        mao_de_obra = coluna G (até 300 mL) ou coluna H (mais que 300 mL)
    - Fonte: src/data/tabela-custos.json (Tabela de Preços jan-2025) */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Select,
   SelectContent,
@@ -835,9 +835,13 @@ function custoIndustrializacao(
 
 interface CotacaoProps {
   produtos: ItemProduto[]
+  // E2 (champion 18/10, v0.0.133): a seleção da Cotação É o vínculo com o catálogo —
+  // gravada no item da Avaliação (produto_id) e persistida com o pedido. Fim do
+  // vínculo manual na Composição.
+  onSelecionarProduto?: (itemProdutoId: string, produtoId: string) => void
 }
 
-export default function Cotacao({ produtos }: CotacaoProps) {
+export default function Cotacao({ produtos, onSelecionarProduto }: CotacaoProps) {
   // Emenda champion (29/09): confirmação por linha = { idx do produto escolhido,
   // descrição pedida no momento da confirmação }. Guardar a descrição permite o
   // alerta VOLTAR se o vendedor mudar a descrição depois de confirmar (nova
@@ -846,6 +850,20 @@ export default function Cotacao({ produtos }: CotacaoProps) {
   // preenche a linha da Cotação (produto, custo total/un, anvisa) para aprovar/revisar.
   const [indEscolhidas, setIndEscolhidas] = useState<Record<string, OpcaoIndustrializacao>>({})
   const [selecoes, setSelecoes] = useState<Record<string, { idx: string; desc: string }>>({})
+
+  // E3 (champion 18/10, v0.0.133): a seleção da Cotação PERSISTE com o pedido —
+  // ao reabrir (rascunho salvo), restaura do produto_id gravado no item da Avaliação.
+  useEffect(() => {
+    const restauradas: Record<string, { idx: string; desc: string }> = {}
+    for (const item of produtos) {
+      if (!item.produto_id) continue
+      const t = TABELA.find((p) => p.id === item.produto_id)
+      if (t && !selecoes[item.id]) restauradas[item.id] = { idx: t.idx, desc: item.produto }
+    }
+    if (Object.keys(restauradas).length > 0) setSelecoes((m) => ({ ...restauradas, ...m }))
+    // roda na montagem e quando os itens mudam de identidade (pedido carregado)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [produtos.map((p) => p.id).join('|')])
 
   // Emenda champion (12/10): câmbio CONFIRMADO pelo vendedor (indicado com fonte/data,
   // digitável) + serviços de acabamento marcados por linha (custo final p/ aprovar/revisar).
@@ -1272,11 +1290,16 @@ export default function Cotacao({ produtos }: CotacaoProps) {
                             value={selecoes[l.item.id]?.idx ?? ''}
                             onValueChange={(v) => {
                               const s = l.sugestoes.find((x) => x.idx === v)
-                              if (s)
+                              if (s) {
                                 setSelecoes((m) => ({
                                   ...m,
                                   [l.item.id]: { idx: v, desc: l.item.produto },
                                 }))
+                                // E2: a seleção da Cotação grava o produto da tabela
+                                // no item da Avaliação (persistente, audita no pedido)
+                                if (onSelecionarProduto)
+                                  onSelecionarProduto(l.item.id, s.produto.id)
+                              }
                             }}
                           >
                             <SelectTrigger className="h-8">

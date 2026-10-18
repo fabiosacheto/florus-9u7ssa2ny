@@ -8,7 +8,7 @@
    fica `nao_calculavel` com a pendência nomeada — nunca viável, nunca trava as demais.
    Exceção (manter pedido abaixo do mínimo) exige motivo ≥ 10 — auditada (RN-2.008).
    NÃO altera a Cotação (trava 16/09) nem a Avaliação (trava 26/08) — leitura delas. */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 // BUG corrigido (relato do champion 18/10): "import pb from 'pocketbase'" criava uma
 // instância NOVA do SDK, sem o authStore do app — toda leitura de composição/produtos
 // caía no catch e a seção mostrava "Falha ao carregar a composição". O padrão do app
@@ -17,13 +17,6 @@ import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
 
 interface ProdutoCatalogo {
@@ -87,10 +80,11 @@ export default function Composicao({
   produtos,
 }: {
   pedidoId: string
-  produtos: { produto: string; tamanho: string; quantidade: string }[]
+  produtos: { produto: string; tamanho: string; quantidade: string; produto_id?: string }[]
 }) {
   const [catalogo, setCatalogo] = useState<ProdutoCatalogo[]>([])
-  const [vinculos, setVinculos] = useState<Record<number, string>>({}) // idx → produto_id
+  // E2 (champion 18/10, v0.0.133): FIM DO VÍNCULO MANUAL — o produto escolhido na
+  // Cotação (gravado em produto_id no item da Avaliação) é o vínculo único.
   const [linhas, setLinhas] = useState<LinhaComposicao[]>([])
   const [carregando, setCarregando] = useState(false)
   const [erro, setErro] = useState(false)
@@ -136,17 +130,17 @@ export default function Composicao({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pedidoId])
 
-  const catalogoOrdenado = useMemo(() => catalogo, [catalogo])
-
   // Cria/atualiza a linha de composição de UM produto da Avaliação (cálculo server-side)
   async function calcularLinha(idx: number) {
     const item = produtos[idx]
     if (!item) return
-    const pidVinc = vinculos[idx]
+    // E2: o vínculo vem da seleção da Cotação (produto_id no item) — nunca pedido de novo
+    const pidVinc = item.produto_id
     if (!pidVinc) {
       toast({
-        title: 'Vincule o produto do catálogo',
-        description: 'Selecione na lista o produto da tabela que corresponde à descrição.',
+        title: 'Selecione o produto na Cotação acima',
+        description:
+          'A composição usa o produto escolhido na Cotação — selecione-o lá e clique em Calcular aqui.',
         variant: 'destructive',
       })
       return
@@ -274,8 +268,9 @@ export default function Composicao({
             </thead>
             <tbody>
               {produtos.map((item, idx) => {
-                const pidVinc = vinculos[idx]
+                const pidVinc = item.produto_id
                 const l = linhas.find((x) => x.produto_id === pidVinc)
+                const prodVinculado = catalogo.find((p) => p.produto_id === pidVinc)
                 return (
                   <tr key={idx} className="border-t align-top">
                     <td className="px-3 py-2">
@@ -286,21 +281,22 @@ export default function Composicao({
                       </div>
                     </td>
                     <td className="px-3 py-2">
-                      <Select
-                        value={pidVinc || undefined}
-                        onValueChange={(v) => setVinculos((vi) => ({ ...vi, [idx]: v }))}
-                      >
-                        <SelectTrigger className="w-[200px]">
-                          <SelectValue placeholder="Vincular ao catálogo" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {catalogoOrdenado.map((p) => (
-                            <SelectItem key={p.id} value={p.produto_id}>
-                              {p.nome}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      {/* E2 (champion 18/10): vínculo único = seleção da Cotação.
+                          Mostra o produto escolhido lá; sem seletor duplicado. */}
+                      {prodVinculado ? (
+                        <div className="text-sm">
+                          <div className="font-medium">{prodVinculado.nome}</div>
+                          <div className="text-xs text-muted-foreground">
+                            Selecionado na Cotação · ID {prodVinculado.produto_id}
+                          </div>
+                        </div>
+                      ) : pidVinc ? (
+                        <div className="text-xs text-muted-foreground">ID {pidVinc}</div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          Selecione o produto na Cotação acima
+                        </span>
+                      )}
                     </td>
                     {!l || l.estado === 'nao_calculavel' ? (
                       <td

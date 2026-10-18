@@ -58,6 +58,9 @@ export interface ItemProduto {
   objetivo_custo: string
   quantidade: string
   referencia: string
+  // E2 (champion 18/10): produto da tabela jan-2025 escolhido na Cotação —
+  // é o vínculo único com o catálogo (a Composição usa este campo).
+  produto_id?: string
 }
 
 interface TabelaProdutosProps {
