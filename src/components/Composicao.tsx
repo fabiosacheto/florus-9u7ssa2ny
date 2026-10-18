@@ -9,7 +9,11 @@
    Exceção (manter pedido abaixo do mínimo) exige motivo ≥ 10 — auditada (RN-2.008).
    NÃO altera a Cotação (trava 16/09) nem a Avaliação (trava 26/08) — leitura delas. */
 import { useEffect, useMemo, useState } from 'react'
-import pb from 'pocketbase'
+// BUG corrigido (relato do champion 18/10): "import pb from 'pocketbase'" criava uma
+// instância NOVA do SDK, sem o authStore do app — toda leitura de composição/produtos
+// caía no catch e a seção mostrava "Falha ao carregar a composição". O padrão do app
+// (TrelloBoard/CatalogoProdutos/FormularioPedido) é a instância autenticada do client.
+import pb from '@/lib/pocketbase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
