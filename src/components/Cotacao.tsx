@@ -1072,7 +1072,14 @@ export default function Cotacao({ produtos, onSelecionarProduto }: CotacaoProps)
         // com a sugestão, por isso a confirmação é capturada em onOpenChange (abrir +
         // fechar sem trocar = confirmou) e não só em onValueChange.
         const conf = selecoes[item.id]
-        const selecionado = sugestoes.find((s) => s.idx === conf?.idx) ?? null
+        // Debug 19/10 (champion: perfume sem alerta de mínimo): quando a sugestão vem da
+        // tabela de PERFUMARIA (F3, idx "pf-..."), a busca só na tabela geral (sugestoes)
+        // não achava a seleção → selecionado null → sem alerta E1 e ID "—" na linha.
+        // A seleção é achada na MESMA lista que o seletor renderiza (sugestoesOrdenadas).
+        const selecionado =
+          sugestoes.find((s) => s.idx === conf?.idx) ??
+          sugestoesOrdenadas.find((s) => s.idx === conf?.idx) ??
+          null
         const selecaoValida = !!conf && conf.desc === item.produto
         const alertaVisivel = alerta && !selecaoValida ? alerta : null
 
@@ -1083,8 +1090,11 @@ export default function Cotacao({ produtos, onSelecionarProduto }: CotacaoProps)
         // Nunca bloqueia a linha; a exceção auditada continua na Composição (RN-2.008).
         const kgPedidoE1 =
           numero !== null && quantidade !== null ? (numero * quantidade) / 1000 : null
+        // GAP B (debug 19/10): a escolha de INDUSTRIALIZAÇÃO (quadro azul, "Usar esta
+        // opção") não é produto da tabela geral — o mínimo dela é o da PERFUMARIA:
+        // 100 kg (todos os itens de perfumaria da tabela jan-2025 têm mínimo 100 kg).
         const prodSelE1 = selecionado?.produto ?? null
-        const minimoE1 = prodSelE1?.minimo_kg ?? null
+        const minimoE1 = indOp ? 100 : (prodSelE1?.minimo_kg ?? null)
         const unPorKgE1 =
           minimoE1 !== null && kgPedidoE1 !== null && kgPedidoE1 > 0
             ? Math.ceil(minimoE1 / (kgPedidoE1 / quantidade))
