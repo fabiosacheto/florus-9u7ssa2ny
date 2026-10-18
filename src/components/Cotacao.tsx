@@ -1058,6 +1058,24 @@ export default function Cotacao({ produtos }: CotacaoProps) {
         const selecaoValida = !!conf && conf.desc === item.produto
         const alertaVisivel = alerta && !selecaoValida ? alerta : null
 
+        // E1 (champion 18/10, v0.0.132): ALERTA DE LOTE MÍNIMO na Cotação — a regra de
+        // precedência do champion (15/10) passa a valer AQUI, na hora da seleção:
+        // pedido convertido (qtd × tamanho ÷ 1000; g e mL iguais — emenda 15/10) abaixo
+        // do mínimo do produto selecionado → alerta com o mínimo e o equivalente em un.
+        // Nunca bloqueia a linha; a exceção auditada continua na Composição (RN-2.008).
+        const kgPedidoE1 =
+          numero !== null && quantidade !== null ? (numero * quantidade) / 1000 : null
+        const prodSelE1 = selecionado?.produto ?? null
+        const minimoE1 = prodSelE1?.minimo_kg ?? null
+        const unPorKgE1 =
+          minimoE1 !== null && kgPedidoE1 !== null && kgPedidoE1 > 0
+            ? Math.ceil(minimoE1 / (kgPedidoE1 / quantidade))
+            : null
+        const alertaMinimoE1 =
+          prodSelE1 && kgPedidoE1 !== null && minimoE1 !== null && kgPedidoE1 < minimoE1
+            ? `Pedido abaixo do lote mínimo: ${Math.round(kgPedidoE1 * 1000) / 1000} kg pedidos × mínimo ${minimoE1} kg — sugerido ${minimoE1} kg ≈ ${unPorKgE1 ?? '—'} un. Confirme com o cliente antes de seguir.`
+            : null
+
         // F1 (champion 13/10): opção de industrialização escolhida governa a linha —
         // custo unitário = TOTAL da opção (base + fragrância + MO) + serviços marcados;
         // anvisa = tabela de industrialização (450/un); ID "IND-" para diferenciar.
@@ -1108,6 +1126,8 @@ export default function Cotacao({ produtos }: CotacaoProps) {
           custoUnitario,
           totalProducao,
           subtotal,
+          // E1: alerta de lote mínimo na Cotação (champion 18/10)
+          alertaMinimoE1,
         }
       })
   }, [produtos, selecoes, indEscolhidas, servicosPorLinha, cambio])
@@ -1163,6 +1183,15 @@ export default function Cotacao({ produtos }: CotacaoProps) {
               {l.alerta && (
                 <div className="bg-amber-50 border border-amber-300 text-amber-900 text-sm px-3 py-2 m-3 rounded">
                   ⚠️ {l.alerta}
+                </div>
+              )}
+
+              {/* E1 (champion 18/10): alerta de LOTE MÍNIMO na Cotação — pedido
+                  convertido abaixo do mínimo do produto selecionado (regra de
+                  precedência do champion 15/10, agora visível na seleção) */}
+              {l.alertaMinimoE1 && (
+                <div className="bg-amber-50 border border-amber-300 text-amber-900 text-sm px-3 py-2 m-3 rounded">
+                  ⚠️ {l.alertaMinimoE1}
                 </div>
               )}
 
