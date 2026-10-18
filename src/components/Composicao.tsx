@@ -229,10 +229,11 @@ export default function Composicao({
     <section className="space-y-3">
       <h3 className="text-base font-semibold border-b pb-1">Composição e cálculo de lote</h3>
       <p className="text-sm text-muted-foreground">
-        Uma linha por produto da Avaliação: vincule o produto do catálogo e calcule — conversão para
-        kg com a fórmula do catálogo, lote mínimo, diferença e quantidade sugerida. Regra do
-        champion: pedido ≥ mínimo → sugere o pedido do cliente; abaixo → sugere o mínimo e alerta o
-        vendedor.
+        Uma linha por produto da Avaliação: o produto já vem da sua seleção na Cotação — clique em
+        Calcular e o sistema converte para kg (g e mL são iguais), compara com o lote mínimo e
+        sugere a quantidade. Regra do champion: pedido ≥ mínimo → sugere o pedido do cliente; abaixo
+        → sugere o mínimo e alerta o vendedor. Para produzir menos que o mínimo, use a exceção com
+        motivo (fica auditada).
       </p>
 
       {produtos.length === 0 ? (
