@@ -40,7 +40,7 @@
     },
     {
       "id": "12523",
-      "descricao": "Hidratante Corporal Vegano Standard",
+      "descricao": "Hidratante Vegano Standard",
       "valor_kg": 55.89,
       "minimo_kg": 200.0,
       "anvisa": 450.0,
@@ -49,7 +49,7 @@
     },
     {
       "id": "125231",
-      "descricao": "Hidratante Corporal Vegano Standard Premium",
+      "descricao": "Hidratante Vegano Premium",
       "valor_kg": 68.25,
       "minimo_kg": 200.0,
       "anvisa": 450.0,
@@ -58,7 +58,7 @@
     },
     {
       "id": "125232",
-      "descricao": "Hidratante Corporal Vegano Standard Popular",
+      "descricao": "Hidratante Vegano Popular",
       "valor_kg": 45.1,
       "minimo_kg": 200.0,
       "anvisa": 450.0,
@@ -874,7 +874,11 @@
       "valor_kg": 590.0,
       "minimo_kg": 100.0,
       "anvisa": 450.0,
-      "mao_obra_faixas": { "ate_20ml": 2.5, "21_50ml": 3.7, "51_100ml": 6.0 }
+      "mao_obra_faixas": {
+        "ate_20ml": 2.5,
+        "21_50ml": 3.7,
+        "51_100ml": 6.0
+      }
     },
     {
       "id": "13643",
@@ -882,7 +886,11 @@
       "valor_kg": 470.0,
       "minimo_kg": 100.0,
       "anvisa": 450.0,
-      "mao_obra_faixas": { "ate_20ml": 2.5, "21_50ml": 3.7, "51_100ml": 6.0 }
+      "mao_obra_faixas": {
+        "ate_20ml": 2.5,
+        "21_50ml": 3.7,
+        "51_100ml": 6.0
+      }
     },
     {
       "id": "13644",
@@ -890,7 +898,11 @@
       "valor_kg": 360.0,
       "minimo_kg": 100.0,
       "anvisa": 450.0,
-      "mao_obra_faixas": { "ate_20ml": 2.5, "21_50ml": 3.7, "51_100ml": 6.0 }
+      "mao_obra_faixas": {
+        "ate_20ml": 2.5,
+        "21_50ml": 3.7,
+        "51_100ml": 6.0
+      }
     },
     {
       "id": "11604",
@@ -898,7 +910,12 @@
       "valor_kg": 77.9,
       "minimo_kg": 100.0,
       "anvisa": 450.0,
-      "mao_obra_faixas": { "21_50ml": 2.5, "51_100ml": 3.0, "101_250ml": 4.0, "251_500ml": 5.0 }
+      "mao_obra_faixas": {
+        "21_50ml": 2.5,
+        "51_100ml": 3.0,
+        "101_250ml": 4.0,
+        "251_500ml": 5.0
+      }
     },
     {
       "id": "13646",
@@ -906,7 +923,12 @@
       "valor_kg": 51.2,
       "minimo_kg": 100.0,
       "anvisa": 450.0,
-      "mao_obra_faixas": { "21_50ml": 2.5, "51_100ml": 3.0, "101_250ml": 4.0, "251_500ml": 5.0 }
+      "mao_obra_faixas": {
+        "21_50ml": 2.5,
+        "51_100ml": 3.0,
+        "101_250ml": 4.0,
+        "251_500ml": 5.0
+      }
     },
     {
       "id": "8497",
@@ -914,7 +936,11 @@
       "valor_kg": 310.0,
       "minimo_kg": 100.0,
       "anvisa": 450.0,
-      "mao_obra_faixas": { "101_250ml": 4.5, "251_500ml": 6.0, "mais_500ml": 8.0 }
+      "mao_obra_faixas": {
+        "101_250ml": 4.5,
+        "251_500ml": 6.0,
+        "mais_500ml": 8.0
+      }
     },
     {
       "id": "13649",
@@ -922,7 +948,11 @@
       "valor_kg": 190.0,
       "minimo_kg": 100.0,
       "anvisa": 450.0,
-      "mao_obra_faixas": { "101_250ml": 4.5, "251_500ml": 6.0, "mais_500ml": 8.0 }
+      "mao_obra_faixas": {
+        "101_250ml": 4.5,
+        "251_500ml": 6.0,
+        "mais_500ml": 8.0
+      }
     },
     {
       "id": "13648",
@@ -930,19 +960,42 @@
       "valor_kg": 90.0,
       "minimo_kg": 100.0,
       "anvisa": 450.0,
-      "mao_obra_faixas": { "101_250ml": 4.5, "251_500ml": 6.0, "mais_500ml": 8.0 }
+      "mao_obra_faixas": {
+        "101_250ml": 4.5,
+        "251_500ml": 6.0,
+        "mais_500ml": 8.0
+      }
     }
   ],
   "industrializacao": {
     "faturamento_minimo": 4500.0,
     "anvisa": 450.0,
     "mao_de_obra": {
-      "perfume": { "ate_20ml": 3.5, "21_50ml": 6.5, "51_100ml": 8.5 },
-      "body_splash": { "21_50ml": 2.5, "51_100ml": 3.0, "101_250ml": 4.0, "251_500ml": 5.0 },
-      "aromatizador": { "101_250ml": 4.5, "251_500ml": 6.0, "mais_500ml": 8.0 },
-      "oleo_essencial": { "ate_20ml": 3.5 }
+      "perfume": {
+        "ate_20ml": 3.5,
+        "21_50ml": 6.5,
+        "51_100ml": 8.5
+      },
+      "body_splash": {
+        "21_50ml": 2.5,
+        "51_100ml": 3.0,
+        "101_250ml": 4.0,
+        "251_500ml": 5.0
+      },
+      "aromatizador": {
+        "101_250ml": 4.5,
+        "251_500ml": 6.0,
+        "mais_500ml": 8.0
+      },
+      "oleo_essencial": {
+        "ate_20ml": 3.5
+      }
     },
-    "bases": { "Premium": 27.0, "Standard": 21.0, "Popular": 12.0 },
+    "bases": {
+      "Premium": 27.0,
+      "Standard": 21.0,
+      "Popular": 12.0
+    },
     "ids_fonte": {
       "mao_de_obra": {
         "perfume": "13650",
@@ -950,7 +1003,11 @@
         "aromatizador": "13652",
         "oleo_essencial": "13653"
       },
-      "bases": { "Premium": "13654", "Standard": "13655", "Popular": "13656" }
+      "bases": {
+        "Premium": "13654",
+        "Standard": "13655",
+        "Popular": "13656"
+      }
     }
   },
   "servicos": [
