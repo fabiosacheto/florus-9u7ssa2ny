@@ -45,6 +45,17 @@ interface Investimento {
   versao: number
 }
 
+// PocketBase devolve campos JSON já parseados (objeto/lista) em algumas versões —
+// aceitar ambos; JSON.parse em objeto lança TypeError e derruba a tela em silêncio.
+function parseJson<T>(v: unknown, fallback: T): T {
+  if (v && typeof v === 'object') return v as T
+  try {
+    return JSON.parse(String(v ?? '')) as T
+  } catch {
+    return fallback
+  }
+}
+
 function fmt(v: number | null | undefined): string {
   if (v === null || v === undefined) return '—'
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -112,9 +123,11 @@ export default function Investimento({ pedidoId }: { pedidoId: string }) {
 
   if (!pedidoId) return null
 
-  const linhas: LinhaInvestimento[] = inv ? JSON.parse(inv.total_linhas || '[]') : []
-  const comps = inv ? JSON.parse(inv.componentes_projeto || '{}') : {}
-  const pend: string[] = inv ? JSON.parse(inv.pendencias || '[]') : []
+  const linhas: LinhaInvestimento[] = inv
+    ? parseJson<LinhaInvestimento[]>(inv.total_linhas, [])
+    : []
+  const comps = inv ? parseJson<Record<string, number>>(inv.componentes_projeto, {}) : {}
+  const pend: string[] = inv ? parseJson<string[]>(inv.pendencias, []) : []
   const revisao = inv?.estado === 'revisao_de_preco'
 
   return (
