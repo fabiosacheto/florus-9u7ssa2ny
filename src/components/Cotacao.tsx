@@ -1094,20 +1094,32 @@ export default function Cotacao({ produtos, onSelecionarProduto }: CotacaoProps)
         // opção") não é produto da tabela geral — o mínimo dela é o da PERFUMARIA:
         // 100 kg (todos os itens de perfumaria da tabela jan-2025 têm mínimo 100 kg).
         const prodSelE1 = selecionado?.produto ?? null
-        const minimoE1 = indOp ? 100 : (prodSelE1?.minimo_kg ?? null)
-        const unPorKgE1 =
-          minimoE1 !== null && kgPedidoE1 !== null && kgPedidoE1 > 0
-            ? Math.ceil(minimoE1 / (kgPedidoE1 / quantidade))
-            : null
-        const alertaMinimoE1 =
-          prodSelE1 && kgPedidoE1 !== null && minimoE1 !== null && kgPedidoE1 < minimoE1
-            ? `Pedido abaixo do lote mínimo: ${Math.round(kgPedidoE1 * 1000) / 1000} kg pedidos × mínimo ${minimoE1} kg — sugerido ${minimoE1} kg ≈ ${unPorKgE1 ?? '—'} un. Confirme com o cliente antes de seguir.`
-            : null
+        const minimoE1 = prodSelE1?.minimo_kg ?? null
+        // ATENÇÃO (debug 19/10 noite): o mínimo final e o alerta E1 são calculados
+        // APÓS a declaração de indOp (bloco F1 abaixo) — referenciar indOp aqui,
+        // antes da declaração, era erro TDZ e derrubava a página (tela branca).
 
         // F1 (champion 13/10): opção de industrialização escolhida governa a linha —
         // custo unitário = TOTAL da opção (base + fragrância + MO) + serviços marcados;
         // anvisa = tabela de industrialização (450/un); ID "IND-" para diferenciar.
         const indOp = indEscolhidas[item.id]
+
+        // E1 (champion 18/10, v0.0.132): ALERTA DE LOTE MÍNIMO na Cotação — calculado
+        // AQUI (após indOp) para cobrir os 3 caminhos de seleção: tabela geral,
+        // PERFUMARIA (F3, idx "pf-") e opção de Industrialização (mínimo 100 kg da
+        // perfumaria na tabela jan-2025). Referenciar indOp antes daqui era erro TDZ
+        // e derrubava a página (tela branca — debug 19/10 noite).
+        const minimoFinalE1 = indOp ? 100 : minimoE1
+        const temSelE1 = !!indOp || !!prodSelE1
+        const unPorKgE1 =
+          minimoFinalE1 !== null && kgPedidoE1 !== null && kgPedidoE1 > 0 && quantidade
+            ? Math.ceil(minimoFinalE1 / (kgPedidoE1 / quantidade))
+            : null
+        const alertaMinimoE1 =
+          temSelE1 && kgPedidoE1 !== null && minimoFinalE1 !== null && kgPedidoE1 < minimoFinalE1
+            ? `Pedido abaixo do lote mínimo: ${Math.round(kgPedidoE1 * 1000) / 1000} kg pedidos × mínimo ${minimoFinalE1} kg — sugerido ${minimoFinalE1} kg ≈ ${unPorKgE1 ?? '—'} un. Confirme com o cliente antes de seguir.`
+            : null
+
         const servicosMarcados = servicosPorLinha[item.id] ?? []
         const servicosUn = servicosMarcados.reduce(
           (acc, id) =>
