@@ -67,7 +67,7 @@ onRecordCreateRequest((e) => {
     const found = $app.findRecordsByFilter(
       'pedidos',
       "pedido_id = '" + r.getString('pedido_id') + "'",
-      '-versao',
+      '-versao,-created',
       1,
       0,
     )
@@ -352,7 +352,7 @@ onRecordUpdateRequest((e) => {
     const found = $app.findRecordsByFilter(
       'pedidos',
       "pedido_id = '" + r.getString('pedido_id') + "'",
-      '-versao',
+      '-versao,-created',
       1,
       0,
     )
