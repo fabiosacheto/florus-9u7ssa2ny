@@ -30,7 +30,7 @@ import pb from '@/lib/pocketbase/client'
 import { ClientResponseError } from 'pocketbase'
 import TabelaProdutos, { ItemProduto, novaLinha } from './TabelaProdutos'
 import Cotacao from './Cotacao'
-import Composicao from './Composicao'
+
 import {
   carregarTentativa,
   limparTentativa,
@@ -1091,9 +1091,6 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
             }))
           }
         />
-
-        {/* ======== COMPOSIÇÃO E CÁLCULO DE LOTE (T-F2-003) ======== */}
-        <Composicao pedidoId={pedido.pedido_id} produtos={pedido.produtos} />
 
         {/* ======== AVISO DE DUPLICIDADE ======== */}
         {erros.duplicidade && (
