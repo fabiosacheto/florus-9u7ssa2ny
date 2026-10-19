@@ -1090,6 +1090,17 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
               ),
             }))
           }
+          /* T-F2-005 (I5 do champion): serviços de acabamento marcados na Cotação
+             persistem no item da Avaliação (com o pedido) — o motor de investimento
+             os lê server-side. Lógica de custo da Cotação intocada (trava 16/09). */
+          onServicosPorLinha={(itemProdutoId, servicos) =>
+            setPedido((p) => ({
+              ...p,
+              produtos: p.produtos.map((it) =>
+                it.id === itemProdutoId ? { ...it, servicos: servicos.join(',') } : it,
+              ),
+            }))
+          }
         />
 
         {/* ======== AVISO DE DUPLICIDADE ======== */}

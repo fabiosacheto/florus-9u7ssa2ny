@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-15T09:52:00.613Z",
+  "generatedAt": "2026-10-19T23:25:12.132Z",
   "collections": [
     {
       "name": "users",
@@ -29,21 +29,31 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "role",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["lead", "vendedor", "gestor", "admin"]
+          "selectValues": [
+            "lead",
+            "vendedor",
+            "gestor",
+            "admin"
+          ]
         }
       ],
       "indexes": [
@@ -139,7 +149,12 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["rascunho", "pendente", "revisao_necessaria", "pronto_para_atendimento"]
+          "selectValues": [
+            "rascunho",
+            "pendente",
+            "revisao_necessaria",
+            "pronto_para_atendimento"
+          ]
         },
         {
           "name": "vendedor_id",
@@ -153,14 +168,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "razao_social",
@@ -263,7 +283,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["sim", "nao"]
+          "selectValues": [
+            "sim",
+            "nao"
+          ]
         },
         {
           "name": "decisor_nome",
@@ -300,7 +323,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["baixa", "normal", "alta", "urgente"]
+          "selectValues": [
+            "baixa",
+            "normal",
+            "alta",
+            "urgente"
+          ]
         },
         {
           "name": "proxima_acao",
@@ -319,7 +347,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["nao_enviado", "pendente", "sincronizado", "erro"]
+          "selectValues": [
+            "nao_enviado",
+            "pendente",
+            "sincronizado",
+            "erro"
+          ]
         },
         {
           "name": "integracao_external_id",
@@ -497,17 +530,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_auditoria_event_id ON auditoria (event_id)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_auditoria_event_id ON auditoria (event_id)"
+      ]
     },
     {
       "name": "produtos",
@@ -549,7 +589,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["mL", "g"]
+          "selectValues": [
+            "mL",
+            "g"
+          ]
         },
         {
           "name": "densidade",
@@ -592,7 +635,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["rascunho", "pendente_aprovacao", "aprovado", "substituido"]
+          "selectValues": [
+            "rascunho",
+            "pendente_aprovacao",
+            "aprovado",
+            "substituido"
+          ]
         },
         {
           "name": "pendencias",
@@ -630,14 +678,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -662,7 +715,10 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["linha", "fonte"]
+          "selectValues": [
+            "linha",
+            "fonte"
+          ]
         },
         {
           "name": "valor",
@@ -700,14 +756,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -768,7 +829,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["mL", "g"]
+          "selectValues": [
+            "mL",
+            "g"
+          ]
         },
         {
           "name": "tamanho",
@@ -835,7 +899,11 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["calculado", "nao_calculavel", "revisao_necessaria"]
+          "selectValues": [
+            "calculado",
+            "nao_calculavel",
+            "revisao_necessaria"
+          ]
         },
         {
           "name": "pendencias",
@@ -891,14 +959,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "excecao_minimo",
@@ -911,6 +984,356 @@
         "CREATE INDEX idx_composicao_pedido ON composicao (pedido_id)",
         "CREATE INDEX idx_composicao_produto ON composicao (produto_id)",
         "CREATE INDEX idx_composicao_estado ON composicao (estado)"
+      ]
+    },
+    {
+      "name": "investimento",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (vendedor_id = @request.auth.id && @request.auth.role = 'vendedor')",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (vendedor_id = @request.auth.id && @request.auth.role = 'vendedor')",
+        "create": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || @request.auth.role = 'vendedor'",
+        "update": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (vendedor_id = @request.auth.id && @request.auth.role = 'vendedor')",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "pedido_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "vendedor_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "total_linhas",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total_projeto",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "componentes_projeto",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "componentes_resumo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estado",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "calculado",
+            "revisao_de_preco",
+            "excecao",
+            "aprovado"
+          ]
+        },
+        {
+          "name": "pendencias",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comparacao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fomula_usada",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fonte",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "responsavel_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "substituido_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_investimento_pedido ON investimento (pedido_id)",
+        "CREATE INDEX idx_investimento_estado ON investimento (estado)"
+      ]
+    },
+    {
+      "name": "componentes_investimento",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "create": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "update": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "componente_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "regra",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "valor_fixo",
+            "por_unidade",
+            "formula"
+          ]
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "formula",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fonte",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "vigencia_fim",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pendencias",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "responsavel_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "substituido_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_componentes_id ON componentes_investimento (componente_id)",
+        "CREATE INDEX idx_componentes_ativo ON componentes_investimento (ativo)"
+      ]
+    },
+    {
+      "name": "politica_investimento",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "create": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "update": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "limiares",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fonte",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vigencia_fim",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pendencias",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "responsavel_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "substituido_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_politica_ativo ON politica_investimento (ativo)"
       ]
     }
   ]

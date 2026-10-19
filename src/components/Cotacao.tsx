@@ -841,7 +841,13 @@ interface CotacaoProps {
   onSelecionarProduto?: (itemProdutoId: string, produtoId: string) => void
 }
 
-export default function Cotacao({ produtos, onSelecionarProduto }: CotacaoProps) {
+export default function Cotacao({
+  produtos,
+  onSelecionarProduto,
+  onServicosPorLinha,
+}: CotacaoProps & {
+  onServicosPorLinha?: (itemProdutoId: string, servicos: string[]) => void
+}) {
   // Emenda champion (29/09): confirmação por linha = { idx do produto escolhido,
   // descrição pedida no momento da confirmação }. Guardar a descrição permite o
   // alerta VOLTAR se o vendedor mudar a descrição depois de confirmar (nova
@@ -1203,9 +1209,13 @@ export default function Cotacao({ produtos, onSelecionarProduto }: CotacaoProps)
                       cambio={cambio}
                       escolhida={l.indOp ?? null}
                       marcados={servicosPorLinha[l.item.id] ?? []}
-                      setMarcados={(ids) =>
+                      setMarcados={(ids) => {
                         setServicosPorLinha((m) => ({ ...m, [l.item.id]: ids }))
-                      }
+                        // T-F2-005 (I5 do champion): serviços por linha PERSISTEM no item
+                        // da Avaliação (com o pedido) — o motor de investimento os lê
+                        // server-side. A lógica de custo da Cotação não muda (trava 16/09).
+                        if (onServicosPorLinha) onServicosPorLinha(l.item.id, ids)
+                      }}
                       onEscolher={(o) =>
                         setIndEscolhidas((m) => {
                           const novo = { ...m }

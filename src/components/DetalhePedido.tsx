@@ -22,6 +22,7 @@ import pb from '@/lib/pocketbase/client'
 import { ClientResponseError } from 'pocketbase'
 import { podeTrocarResponsavel } from '@/lib/papeis'
 import { gerarProximoNumero } from '@/lib/numeroPedido'
+import Investimento from './Investimento'
 
 interface ItemProduto {
   id: string
@@ -587,6 +588,9 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
             </div>
           </section>
         )}
+
+        {/* ======== INVESTIMENTO DO PEDIDO (T-F2-005) — leitura gestor/admin ======== */}
+        {podeGovernar && <Investimento pedidoId={pedido.pedido_id} />}
 
         {/* Ação — versão substituída não abre edição: o banner do topo já explica; sem redundância */}
         <div className="flex gap-3 pt-2 border-t">
