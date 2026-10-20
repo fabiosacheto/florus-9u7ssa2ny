@@ -1339,19 +1339,22 @@ export default function Cotacao({
                                 if (onSelecionarProduto)
                                   onSelecionarProduto(l.item.id, s.produto.id)
                                 // T-F2-005 emenda do champion (20/10): grava também a
-                                // Mão-de-Obra (fórmula travada, G ≤300mL / H >300mL) e a
+                                // Mão-de-obra (fórmula travada, G ≤300mL / H >300mL) e a
                                 // Anvisa (valor POR PRODUTO — 1×, não diluído) no item.
                                 // O motor de investimento lê estes valores server-side.
+                                // MO calculada do PRODUTO ESCOLHIDO (s.produto) — no clique,
+                                // l.custoUnitario ainda é null (a linha só calcula depois
+                                // da seleção); a fórmula é a mesma travada da Cotação.
+                                const tamanhoNum =
+                                  parseFloat(String(l.item.tamanho).replace(',', '.')) || 0
+                                const moEscolhida =
+                                  tamanhoNum <= 300
+                                    ? s.produto.mao_obra_ate_300ml
+                                    : s.produto.mao_obra_mais_300ml
                                 if (onValoresPorLinha)
                                   onValoresPorLinha(
                                     l.item.id,
-                                    l.custoUnitario !== null
-                                      ? String(
-                                          l.custoUnitario -
-                                            (s.produto.valor_kg / 1000) *
-                                              (parseFloat(l.item.tamanho.replace(',', '.')) || 0),
-                                        )
-                                      : '',
+                                    String(moEscolhida ?? ''),
                                     String(s.produto.anvisa ?? ''),
                                   )
                               }
