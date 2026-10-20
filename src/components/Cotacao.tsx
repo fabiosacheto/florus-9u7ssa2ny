@@ -839,14 +839,21 @@ interface CotacaoProps {
   // gravada no item da Avaliação (produto_id) e persistida com o pedido. Fim do
   // vínculo manual na Composição.
   onSelecionarProduto?: (itemProdutoId: string, produtoId: string) => void
+  // T-F2-005 (emenda do champion 20/10): serviços por linha E valores por linha
+  // (Mão-de-Obra da fórmula travada + Anvisa POR PRODUTO) gravados no item da
+  // Avaliação — o motor de investimento lê server-side. Lógica de custo intocada.
+  onServicosPorLinha?: (itemProdutoId: string, servicos: string[]) => void
+  onValoresPorLinha?: (itemProdutoId: string, maoDeObra: string, anvisa: string) => void
 }
 
 export default function Cotacao({
   produtos,
   onSelecionarProduto,
   onServicosPorLinha,
+  onValoresPorLinha,
 }: CotacaoProps & {
   onServicosPorLinha?: (itemProdutoId: string, servicos: string[]) => void
+  onValoresPorLinha?: (itemProdutoId: string, maoDeObra: string, anvisa: string) => void
 }) {
   // Emenda champion (29/09): confirmação por linha = { idx do produto escolhido,
   // descrição pedida no momento da confirmação }. Guardar a descrição permite o
@@ -1331,6 +1338,22 @@ export default function Cotacao({
                                 // no item da Avaliação (persistente, audita no pedido)
                                 if (onSelecionarProduto)
                                   onSelecionarProduto(l.item.id, s.produto.id)
+                                // T-F2-005 emenda do champion (20/10): grava também a
+                                // Mão-de-Obra (fórmula travada, G ≤300mL / H >300mL) e a
+                                // Anvisa (valor POR PRODUTO — 1×, não diluído) no item.
+                                // O motor de investimento lê estes valores server-side.
+                                if (onValoresPorLinha)
+                                  onValoresPorLinha(
+                                    l.item.id,
+                                    l.custoUnitario !== null
+                                      ? String(
+                                          l.custoUnitario -
+                                            (s.produto.valor_kg / 1000) *
+                                              (parseFloat(l.item.tamanho.replace(',', '.')) || 0),
+                                        )
+                                      : '',
+                                    String(s.produto.anvisa ?? ''),
+                                  )
                               }
                             }}
                           >

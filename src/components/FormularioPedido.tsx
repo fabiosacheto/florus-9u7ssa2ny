@@ -1101,6 +1101,17 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
               ),
             }))
           }
+          /* T-F2-005 (emenda do champion 20/10): Mão-de-Obra (fórmula travada) e
+             Anvisa POR PRODUTO gravados no item ao confirmar a seleção — fecha a
+             lacuna de persistência (MO 0 / Anvisa 0 no motor). Custo intocado. */
+          onValoresPorLinha={(itemProdutoId, maoDeObra, anvisa) =>
+            setPedido((p) => ({
+              ...p,
+              produtos: p.produtos.map((it) =>
+                it.id === itemProdutoId ? { ...it, mao_de_obra: maoDeObra, anvisa } : it,
+              ),
+            }))
+          }
         />
 
         {/* ======== AVISO DE DUPLICIDADE ======== */}

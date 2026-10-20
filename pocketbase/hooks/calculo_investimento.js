@@ -175,7 +175,11 @@ onRecordCreateRequest((e) => {
     const valorKg = prod.getFloat('preco_kg')
     const custoUnitario = (valorKg / 1000) * tamanho + moUn
     const totalProducao = custoUnitario * qtd
-    const anvisaTotal = anvisaUn * qtd
+    // ANVISA = UMA VEZ POR PRODUTO (champion 20/10/2026): o valor informado pela
+    // Cotação é POR PRODUTO (R$ 450,00 na tabela jan-2025) — entra UMA única vez
+    // na linha, NUNCA multiplicado pela quantidade (igual ao subtotal da Cotação:
+    // produção + anvisa). Serviços adicionais SIM são por unidade.
+    const anvisaTotal = anvisaUn
 
     // serviços adicionais por unidade (componentes cadastrados; nunca estimados)
     const servicos = String(it.servicos || '')
@@ -457,7 +461,8 @@ onRecordUpdateRequest((e) => {
     const valorKg = prod.getFloat('preco_kg')
     const custoUnitario = (valorKg / 1000) * tamanho + moUn
     const totalProducao = custoUnitario * qtd
-    const anvisaTotal = anvisaUn * qtd
+    // ANVISA = UMA VEZ POR PRODUTO (champion 20/10/2026) — mesmo fix do CREATE
+    const anvisaTotal = anvisaUn
 
     const servicos = String(it.servicos || '')
       .split(',')
