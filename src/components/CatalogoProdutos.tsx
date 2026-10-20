@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -37,6 +38,24 @@ interface Dominio {
   tipo: 'linha' | 'fonte'
   valor: string
   ativo: boolean
+}
+
+// T-F2-006 — registro da trilha de preço (duas aprovações, exceções e rollback).
+interface TrilhaPreco {
+  id: string
+  produto_id: string
+  produto_nome: string
+  preco_antigo: number
+  preco_novo: number
+  motivo: string
+  excecao: boolean
+  excecao_motivo: string
+  estado: 'aguardando_2a_aprovacao' | 'vigente' | 'rejeitado' | 'rollback'
+  aprovador1_nome: string
+  aprovador1_papel: string
+  aprovador2_nome: string
+  rollback_de: string
+  versao: number
 }
 const VAZIO: Produto = {
   produto_id: '',
@@ -77,6 +96,20 @@ export default function CatalogoProdutos({
   // DIRETO na tela — carrega o item no formulário e salva como UPDATE (histórico
   // preservado: o item nunca é apagado, só atualizado com motivo na auditoria).
   const [editandoId, setEditandoId] = useState<string | null>(null)
+  // T-F2-006 — trilha de preço (só gestor/admin; RLS espelhada na UI)
+  const [trilha, setTrilha] = useState<TrilhaPreco[]>([])
+  const [formTrilha, setFormTrilha] = useState({
+    produto_id: '',
+    preco_novo: '',
+    motivo: '',
+    excecao: false,
+    excecao_motivo: '',
+  })
+  const [acaoPend, setAcaoPend] = useState<{ tipo: 'rejeitar' | 'rollback'; id: string } | null>(
+    null,
+  )
+  const [motivoAcao, setMotivoAcao] = useState('')
+  const [salvandoTrilha, setSalvandoTrilha] = useState(false)
   const gestor = podeVerTudo()
 
   async function carregar() {
@@ -98,6 +131,7 @@ export default function CatalogoProdutos({
   useEffect(() => {
     carregar()
     carregarDominios()
+    if (gestor) carregarTrilha()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -110,6 +144,156 @@ export default function CatalogoProdutos({
     } catch {
       // sem listas ainda: campos ficam texto livre (fallback seguro)
     }
+  }
+
+  // ===== T-F2-006 — Trilha de preço: duas aprovações, exceções e rollback =====
+  // Decisões do champion (20/10): D1 gestor+admin (2ª de pessoa distinta do outro
+  // papel) · D2 duas sempre · D3 exceção proposta pelo gestor, 2ª só admin ·
+  // D4 rollback gestor/admin com motivo · D5 sem vigência extra.
+  async function carregarTrilha() {
+    try {
+      const ts = await pb.collection('trilha_preco').getFullList<TrilhaPreco>({ sort: '-created' })
+      setTrilha(ts)
+    } catch {
+      // sem acesso ou sem registros — seção fica vazia (nunca quebra o catálogo)
+    }
+  }
+
+  async function proporAlteracao() {
+    if (!formTrilha.produto_id) {
+      toast({
+        title: 'Selecione o produto',
+        description: 'A alteração de preço é sempre sobre um item do catálogo.',
+        variant: 'destructive',
+      })
+      return
+    }
+    const novo = parseFloat(formTrilha.preco_novo.replace(',', '.'))
+    if (!(novo > 0)) {
+      toast({
+        title: 'Preço novo inválido',
+        description: 'Informe o preço novo em R$/kg (maior que zero).',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (formTrilha.motivo.trim().length < 10) {
+      toast({
+        title: 'Motivo obrigatório',
+        description: 'Mínimo de 10 caracteres — registra quem propôs e por quê (auditoria).',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (formTrilha.excecao && formTrilha.excecao_motivo.trim().length < 10) {
+      toast({
+        title: 'Motivo da exceção obrigatório',
+        description: 'A exceção de preço/piso exige justificativa própria (mín. 10).',
+        variant: 'destructive',
+      })
+      return
+    }
+    setSalvandoTrilha(true)
+    try {
+      await pb.collection('trilha_preco').create({
+        produto_id: formTrilha.produto_id,
+        preco_novo: novo,
+        motivo: formTrilha.motivo.trim(),
+        excecao: formTrilha.excecao,
+        excecao_motivo: formTrilha.excecao ? formTrilha.excecao_motivo.trim() : '',
+      })
+      toast({
+        title: '1ª aprovação registrada',
+        description:
+          'Aguardando a 2ª aprovação de pessoa distinta — o catálogo segue no preço atual até lá (AC-011).',
+      })
+      setFormTrilha({
+        produto_id: '',
+        preco_novo: '',
+        motivo: '',
+        excecao: false,
+        excecao_motivo: '',
+      })
+      await carregarTrilha()
+    } catch (e) {
+      toast({
+        title: 'Não foi possível propor a alteração',
+        description: e instanceof Error ? e.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSalvandoTrilha(false)
+    }
+  }
+
+  async function aprovar2Preco(t: TrilhaPreco) {
+    setSalvandoTrilha(true)
+    try {
+      await pb.collection('trilha_preco').update(t.id, { acao: 'aprovar2' })
+      toast({
+        title: 'Preço vigente',
+        description:
+          '2ª aprovação registrada — o preço novo já vale no catálogo e no cálculo de investimento.',
+      })
+      await Promise.all([carregar(), carregarTrilha()])
+    } catch (e) {
+      toast({
+        title: 'Aprovação não concluída',
+        description: e instanceof Error ? e.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSalvandoTrilha(false)
+    }
+  }
+
+  function confirmarAcao() {
+    if (!acaoPend) return
+    if (motivoAcao.trim().length < 10) {
+      toast({
+        title: 'Motivo obrigatório',
+        description: 'Mínimo de 10 caracteres — fica na auditoria.',
+        variant: 'destructive',
+      })
+      return
+    }
+    const alvo = trilha.find((t) => t.id === acaoPend.id)
+    if (!alvo) return
+    setSalvandoTrilha(true)
+    const tipo = acaoPend.tipo
+    const exec =
+      tipo === 'rejeitar'
+        ? pb
+            .collection('trilha_preco')
+            .update(alvo.id, { acao: 'rejeitar', motivo: motivoAcao.trim() })
+        : pb.collection('trilha_preco').create({
+            produto_id: alvo.produto_id,
+            preco_novo: alvo.preco_antigo,
+            motivo: motivoAcao.trim(),
+            estado: 'rollback',
+            rollback_de: alvo.id,
+          })
+    exec
+      .then(async () => {
+        toast({
+          title: tipo === 'rejeitar' ? 'Alteração rejeitada' : 'Rollback executado',
+          description:
+            tipo === 'rejeitar'
+              ? 'O preço vigente não mudou — o registro fica na trilha com o motivo.'
+              : 'Preço anterior restaurado como nova versão — histórico preservado (D4).',
+        })
+        setAcaoPend(null)
+        setMotivoAcao('')
+        await Promise.all([carregar(), carregarTrilha()])
+      })
+      .catch((e) => {
+        toast({
+          title: 'Ação não concluída',
+          description: e instanceof Error ? e.message : 'Tente novamente.',
+          variant: 'destructive',
+        })
+      })
+      .finally(() => setSalvandoTrilha(false))
   }
   const pendenciasForm = useMemo(() => calcularPendencias(form), [form])
   const statusForm = useMemo(() => statusDerivado(form), [form])
@@ -366,6 +550,200 @@ export default function CatalogoProdutos({
                 </div>
               )}
             </section>
+
+            {/* T-F2-006 — Trilha de preço: duas aprovações, exceções e rollback */}
+            {gestor && (
+              <section id="trilha-preco" className="space-y-3 print:hidden">
+                <h3 className="text-base font-semibold border-b pb-1">
+                  Trilha de preço — duas aprovações, exceções e rollback (T-F2-006)
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Toda alteração de preço passa por DUAS aprovações de pessoas distintas (D1: gestor
+                  + admin; D2: sempre, sem faixa de valor). Com uma aprovação só, o catálogo segue
+                  no preço antigo — o preço novo só fica disponível para consumo após a 2ª aprovação
+                  (AC-011). Exceção de preço/piso: proposta pelo gestor, 2ª aprovação só pelo admin
+                  (D3). Rollback restaura o preço anterior com motivo (D4). Sem vigência extra (D5).
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                  <div className="space-y-1">
+                    <Label>Produto</Label>
+                    <Select
+                      value={formTrilha.produto_id || undefined}
+                      onValueChange={(v) => setFormTrilha((f) => ({ ...f, produto_id: v }))}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Selecione o produto" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {produtos
+                          .filter((p) => p.status === 'aprovado')
+                          .map((p) => (
+                            <SelectItem key={p.produto_id} value={p.produto_id}>
+                              {p.produto_id} — {p.nome}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Preço novo (R$/kg)</Label>
+                    <Input
+                      inputMode="decimal"
+                      value={formTrilha.preco_novo}
+                      onChange={(e) => setFormTrilha((f) => ({ ...f, preco_novo: e.target.value }))}
+                      placeholder="Ex.: 68,50"
+                    />
+                  </div>
+                  <div className="space-y-1 md:col-span-2">
+                    <Label>Motivo da alteração</Label>
+                    <Input
+                      value={formTrilha.motivo}
+                      onChange={(e) => setFormTrilha((f) => ({ ...f, motivo: e.target.value }))}
+                      placeholder="Mín. 10 caracteres — fica na auditoria"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={formTrilha.excecao}
+                      onCheckedChange={(v) => setFormTrilha((f) => ({ ...f, excecao: v === true }))}
+                    />
+                    É exceção de preço/piso (2ª aprovação só pelo admin)
+                  </label>
+                  {formTrilha.excecao && (
+                    <Input
+                      className="max-w-[420px]"
+                      value={formTrilha.excecao_motivo}
+                      onChange={(e) =>
+                        setFormTrilha((f) => ({ ...f, excecao_motivo: e.target.value }))
+                      }
+                      placeholder="Motivo da exceção (mín. 10)"
+                    />
+                  )}
+                  <Button onClick={proporAlteracao} disabled={salvandoTrilha}>
+                    Propor alteração (1ª aprovação)
+                  </Button>
+                </div>
+                {trilha.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">
+                    Nenhuma alteração de preço na trilha ainda.
+                  </p>
+                ) : (
+                  <div className="border rounded-lg overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-muted/50">
+                          <th className="text-left px-3 py-2 font-medium">Produto</th>
+                          <th className="text-left px-3 py-2 font-medium">Preço (antigo → novo)</th>
+                          <th className="text-left px-3 py-2 font-medium">Estado</th>
+                          <th className="text-left px-3 py-2 font-medium">1ª aprovação</th>
+                          <th className="text-left px-3 py-2 font-medium">2ª aprovação</th>
+                          <th className="text-left px-3 py-2 font-medium">Motivo</th>
+                          <th className="text-left px-3 py-2 font-medium">Ações</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {trilha.map((t) => (
+                          <tr key={t.id} className="border-t align-top">
+                            <td className="px-3 py-2 font-medium">
+                              {t.produto_nome || t.produto_id}
+                            </td>
+                            <td className="px-3 py-2">
+                              R${' '}
+                              {t.preco_antigo?.toLocaleString('pt-BR', {
+                                minimumFractionDigits: 2,
+                              })}{' '}
+                              → R${' '}
+                              {t.preco_novo?.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                              {t.excecao && (
+                                <Badge variant="secondary" className="ml-1">
+                                  exceção
+                                </Badge>
+                              )}
+                            </td>
+                            <td className="px-3 py-2">
+                              <Badge
+                                variant={
+                                  t.estado === 'vigente'
+                                    ? 'default'
+                                    : t.estado === 'rejeitado'
+                                      ? 'destructive'
+                                      : t.estado === 'rollback'
+                                        ? 'outline'
+                                        : 'secondary'
+                                }
+                              >
+                                {t.estado}
+                              </Badge>
+                            </td>
+                            <td className="px-3 py-2 text-xs">
+                              {t.aprovador1_nome} ({t.aprovador1_papel})
+                            </td>
+                            <td className="px-3 py-2 text-xs">{t.aprovador2_nome || '—'}</td>
+                            <td className="px-3 py-2 text-xs max-w-[220px]">
+                              {t.motivo}
+                              {t.excecao_motivo ? ` — ${t.excecao_motivo}` : ''}
+                            </td>
+                            <td className="px-3 py-2">
+                              {t.estado === 'aguardando_2a_aprovacao' && (
+                                <div className="flex flex-wrap gap-1">
+                                  <Button
+                                    size="sm"
+                                    className="h-7 text-xs"
+                                    disabled={salvandoTrilha}
+                                    onClick={() => aprovar2Preco(t)}
+                                  >
+                                    Aprovar (2ª)
+                                  </Button>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 text-xs"
+                                    onClick={() => setAcaoPend({ tipo: 'rejeitar', id: t.id })}
+                                  >
+                                    Rejeitar
+                                  </Button>
+                                </div>
+                              )}
+                              {t.estado === 'vigente' && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 text-xs"
+                                  onClick={() => setAcaoPend({ tipo: 'rollback', id: t.id })}
+                                >
+                                  Rollback
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                {acaoPend && (
+                  <div className="flex flex-wrap items-center gap-2 border rounded-lg p-3">
+                    <span className="text-sm">
+                      {acaoPend.tipo === 'rejeitar' ? 'Motivo da rejeição' : 'Motivo do rollback'}{' '}
+                      (mín. 10):
+                    </span>
+                    <Input
+                      className="max-w-[420px]"
+                      value={motivoAcao}
+                      onChange={(e) => setMotivoAcao(e.target.value)}
+                    />
+                    <Button size="sm" disabled={salvandoTrilha} onClick={confirmarAcao}>
+                      Confirmar
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => setAcaoPend(null)}>
+                      Cancelar
+                    </Button>
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Cadastro — somente gestor/admin (RLS espelhada na UI) */}
             {gestor && (
