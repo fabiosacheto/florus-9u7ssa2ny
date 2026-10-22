@@ -19,7 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { toast } from '@/components/ui/use-toast'
-import { Printer } from 'lucide-react'
+import { Printer, Search, ArrowUpDown, X } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { podeVerTudo } from '@/lib/papeis'
 import {
@@ -110,6 +110,13 @@ export default function CatalogoProdutos({
   )
   const [motivoAcao, setMotivoAcao] = useState('')
   const [salvandoTrilha, setSalvandoTrilha] = useState(false)
+  // Emendas do champion (22/10): busca inteligente + ordenador multi-campo
+  // no Catálogo e na Trilha de preço; seletor de produto da trilha pesquisável.
+  const [busca, setBusca] = useState('')
+  const [ordens, setOrdens] = useState<{ campo: string; dir: 'asc' | 'desc' }[]>([])
+  const [buscaTrilha, setBuscaTrilha] = useState('')
+  const [ordensTrilha, setOrdensTrilha] = useState<{ campo: string; dir: 'asc' | 'desc' }[]>([])
+  const [seletorTrilha, setSeletorTrilha] = useState('')
   const gestor = podeVerTudo()
 
   async function carregar() {
@@ -406,9 +413,131 @@ export default function CatalogoProdutos({
   // ficam no banco (retenção permanente) mas somem da lista, como o Pipe faz desde a
   // v0.0.65. A massa de teste CP-F2-001 (marcada substituida na v0.0.95) deixou de
   // aparecer para o gestor.
-  const visiveis = produtos
-    .filter((p) => p.status !== 'substituido')
-    .filter((p) => visivelAoVendedor(p) || gestor)
+  // Emenda champion (22/10): busca inteligente — sem acento, minúsculas, em ID,
+  // SKU, nome e linha ("hidrat" acha tudo com hidrat no nome).
+  function normalizar(v: string): string {
+    return (v || '').toString().toLowerCase().normalize('NFD').replace(/[ -]/g, '')
+  }
+  function casaBusca(p: Produto, q: string): boolean {
+    if (!q) return true
+    const n = normalizar(q)
+    return (
+      normalizar(p.produto_id).includes(n) ||
+      normalizar(p.sku).includes(n) ||
+      normalizar(p.nome).includes(n) ||
+      normalizar(p.linha).includes(n)
+    )
+  }
+  // valor de ordenação por campo (números comparam numericamente)
+  function valorOrdem(p: Produto, campo: string): string | number {
+    switch (campo) {
+      case 'preco_kg':
+        return p.preco_kg ?? -1
+      case 'lote_minimo':
+        return p.lote_minimo ?? -1
+      case 'versao':
+        return p.versao ?? 0
+      default:
+        return normalizar(String((p as unknown as Record<string, unknown>)[campo] ?? ''))
+    }
+  }
+  function ordenar<T>(
+    lista: T[],
+    ordens: { campo: string; dir: 'asc' | 'desc' }[],
+    pegarValor: (item: T, campo: string) => string | number,
+  ): T[] {
+    if (ordens.length === 0) return lista
+    const copia = [...lista]
+    copia.sort((a, b) => {
+      for (const o of ordens) {
+        const va = pegarValor(a, o.campo)
+        const vb = pegarValor(b, o.campo)
+        if (va === vb) continue
+        const menor = va < vb
+        const resultado = (o.dir === 'asc' ? menor : !menor) ? -1 : 1
+        return resultado
+      }
+      return 0
+    })
+    return copia
+  }
+  const visiveis = ordenar(
+    produtos
+      .filter((p) => p.status !== 'substituido')
+      .filter((p) => visivelAoVendedor(p) || gestor)
+      .filter((p) => casaBusca(p, busca)),
+    ordens,
+    valorOrdem,
+  )
+  // produtos aprovados para o seletor da trilha (busca pesquisável)
+  const aprovadosSeletor = produtos
+    .filter((p) => p.status === 'aprovado')
+    .filter((p) => casaBusca(p, seletorTrilha))
+  // trilha filtrada + ordenada (busca em produto, estado, aprovadores e motivo)
+  const trilhaVisivel = ordenar(
+    trilha.filter((t) => {
+      if (!buscaTrilha) return true
+      const n = normalizar(buscaTrilha)
+      return (
+        normalizar(t.produto_nome).includes(n) ||
+        normalizar(t.produto_id).includes(n) ||
+        normalizar(t.estado).includes(n) ||
+        normalizar(t.aprovador1_nome).includes(n) ||
+        normalizar(t.aprovador2_nome || '').includes(n) ||
+        normalizar(t.motivo).includes(n)
+      )
+    }),
+    ordensTrilha,
+    (t, campo) => {
+      switch (campo) {
+        case 'preco_antigo':
+          return t.preco_antigo ?? -1
+        case 'preco_novo':
+          return t.preco_novo ?? -1
+        default:
+          return normalizar(String((t as unknown as Record<string, unknown>)[campo] ?? ''))
+      }
+    },
+  )
+  // campos disponíveis para ordenação (Catálogo / Trilha)
+  const CAMPOS_CATALOGO = [
+    { valor: 'produto_id', rotulo: 'ID' },
+    { valor: 'nome', rotulo: 'Produto' },
+    { valor: 'linha', rotulo: 'Linha' },
+    { valor: 'sku', rotulo: 'SKU' },
+    { valor: 'preco_kg', rotulo: 'Preço/kg' },
+    { valor: 'lote_minimo', rotulo: 'Lote mín.' },
+  ]
+  const CAMPOS_TRILHA = [
+    { valor: 'produto_nome', rotulo: 'Produto' },
+    { valor: 'preco_antigo', rotulo: 'Preço antigo' },
+    { valor: 'preco_novo', rotulo: 'Preço novo' },
+    { valor: 'estado', rotulo: 'Estado' },
+  ]
+  function alternarOrdem(
+    campo: string,
+    setOrdens: React.Dispatch<React.SetStateAction<{ campo: string; dir: 'asc' | 'desc' }[]>>,
+  ) {
+    setOrdens((atual) => {
+      const existente = atual.find((o) => o.campo === campo)
+      if (!existente) return [...atual, { campo, dir: 'asc' }]
+      if (existente.dir === 'asc')
+        return atual.map((o) => (o.campo === campo ? { campo, dir: 'desc' as const } : o))
+      return atual.filter((o) => o.campo !== campo) // 3º clique remove
+    })
+  }
+  function rotuloOrdem(
+    ordens: { campo: string; dir: 'asc' | 'desc' }[],
+    campos: { valor: string; rotulo: string }[],
+  ): string {
+    if (ordens.length === 0) return 'Ordem padrão (mais recentes)'
+    return ordens
+      .map(
+        (o, i) =>
+          `${i + 1}º ${campos.find((c) => c.valor === o.campo)?.rotulo ?? o.campo} ${o.dir === 'asc' ? '↑' : '↓'}`,
+      )
+      .join(' → ')
+  }
 
   return (
     <Card className="w-full max-w-6xl mx-auto print:border-0">
@@ -455,6 +584,51 @@ export default function CatalogoProdutos({
             {/* Consulta — todos os papéis */}
             <section className="space-y-3">
               <h3 className="text-base font-semibold border-b pb-1">Itens do catálogo</h3>
+              {/* Emendas champion (22/10): busca inteligente + ordenador multi-campo */}
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <div className="relative flex-1 min-w-[220px] max-w-sm">
+                  <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    className="pl-8"
+                    value={busca}
+                    onChange={(e) => setBusca(e.target.value)}
+                    placeholder="Buscar por ID, SKU, produto ou linha… (ex.: hidrat)"
+                  />
+                </div>
+                <Select
+                  value=""
+                  onValueChange={(v) => {
+                    if (v) alternarOrdem(v, setOrdens)
+                  }}
+                >
+                  <SelectTrigger className="w-[220px]">
+                    <ArrowUpDown className="mr-1 h-4 w-4" />
+                    Ordenar por…
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CAMPOS_CATALOGO.map((c) => (
+                      <SelectItem key={c.valor} value={c.valor}>
+                        {c.rotulo}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {ordens.length > 0 && (
+                  <>
+                    <span className="text-xs text-muted-foreground">
+                      {rotuloOrdem(ordens, CAMPOS_CATALOGO)}
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => setOrdens([])}
+                    >
+                      <X className="mr-1 h-3 w-3" /> Limpar ordem
+                    </Button>
+                  </>
+                )}
+              </div>
               {visiveis.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   Nenhum item{' '}
@@ -567,6 +741,13 @@ export default function CatalogoProdutos({
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
                   <div className="space-y-1">
                     <Label>Produto</Label>
+                    {/* Emenda champion (22/10): seletor pesquisável — digite para filtrar */}
+                    <Input
+                      value={seletorTrilha}
+                      onChange={(e) => setSeletorTrilha(e.target.value)}
+                      placeholder="Digite para buscar o produto…"
+                      className="mb-1"
+                    />
                     <Select
                       value={formTrilha.produto_id || undefined}
                       onValueChange={(v) => setFormTrilha((f) => ({ ...f, produto_id: v }))}
@@ -575,13 +756,17 @@ export default function CatalogoProdutos({
                         <SelectValue placeholder="Selecione o produto" />
                       </SelectTrigger>
                       <SelectContent>
-                        {produtos
-                          .filter((p) => p.status === 'aprovado')
-                          .map((p) => (
+                        {aprovadosSeletor.length === 0 ? (
+                          <p className="px-3 py-2 text-xs text-muted-foreground">
+                            Nenhum produto encontrado — revise a busca.
+                          </p>
+                        ) : (
+                          aprovadosSeletor.map((p) => (
                             <SelectItem key={p.produto_id} value={p.produto_id}>
                               {p.produto_id} — {p.nome}
                             </SelectItem>
-                          ))}
+                          ))
+                        )}
                       </SelectContent>
                     </Select>
                   </div>
@@ -625,9 +810,55 @@ export default function CatalogoProdutos({
                     Propor alteração (1ª aprovação)
                   </Button>
                 </div>
-                {trilha.length === 0 ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[220px] max-w-sm">
+                    <Search className="absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      className="pl-8"
+                      value={buscaTrilha}
+                      onChange={(e) => setBuscaTrilha(e.target.value)}
+                      placeholder="Buscar na trilha (produto, estado, aprovador, motivo)…"
+                    />
+                  </div>
+                  <Select
+                    value=""
+                    onValueChange={(v) => {
+                      if (v) alternarOrdem(v, setOrdensTrilha)
+                    }}
+                  >
+                    <SelectTrigger className="w-[200px]">
+                      <ArrowUpDown className="mr-1 h-4 w-4" />
+                      Ordenar por…
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CAMPOS_TRILHA.map((c) => (
+                        <SelectItem key={c.valor} value={c.valor}>
+                          {c.rotulo}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {ordensTrilha.length > 0 && (
+                    <>
+                      <span className="text-xs text-muted-foreground">
+                        {rotuloOrdem(ordensTrilha, CAMPOS_TRILHA)}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => setOrdensTrilha([])}
+                      >
+                        <X className="mr-1 h-3 w-3" /> Limpar ordem
+                      </Button>
+                    </>
+                  )}
+                </div>
+                {trilhaVisivel.length === 0 ? (
                   <p className="text-sm text-muted-foreground">
-                    Nenhuma alteração de preço na trilha ainda.
+                    {trilha.length === 0
+                      ? 'Nenhuma alteração de preço na trilha ainda.'
+                      : 'Nenhum registro encontrado com essa busca.'}
                   </p>
                 ) : (
                   <div className="border rounded-lg overflow-x-auto">
@@ -644,7 +875,7 @@ export default function CatalogoProdutos({
                         </tr>
                       </thead>
                       <tbody>
-                        {trilha.map((t) => (
+                        {trilhaVisivel.map((t) => (
                           <tr key={t.id} className="border-t align-top">
                             <td className="px-3 py-2 font-medium">
                               {t.produto_nome || t.produto_id}
