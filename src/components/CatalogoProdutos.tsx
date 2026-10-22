@@ -415,8 +415,15 @@ export default function CatalogoProdutos({
   // aparecer para o gestor.
   // Emenda champion (22/10): busca inteligente — sem acento, minúsculas, em ID,
   // SKU, nome e linha ("hidrat" acha tudo com hidrat no nome).
+  // ATENÇÃO: normalizar usa LOOP ASCII (sem regex com escapes \uXXXX) — a camada de
+  // transporte do MCP corrompeu o range unicode na v0.0.144 (byte NUL no arquivo).
   function normalizar(v: string): string {
-    return (v || '').toString().toLowerCase().normalize('NFD').replace(/[ -]/g, '')
+    const s = (v || '').toString().toLowerCase().normalize('NFD')
+    let saida = ''
+    for (const ch of s) {
+      if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch === ' ') saida += ch
+    }
+    return saida
   }
   function casaBusca(p: Produto, q: string): boolean {
     if (!q) return true
