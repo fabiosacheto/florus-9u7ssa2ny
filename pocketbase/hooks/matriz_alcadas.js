@@ -271,3 +271,96 @@ onRecordCreateRequest((e) => {
   }
   return e.next()
 }, 'investimento')
+
+// ---------- investimento: UPDATE (aprovar_investimento — mudança de estado passa pela matriz) ----------
+onRecordUpdateRequest((e) => {
+  const auth = e.auth
+  const papel = auth ? auth.get('role') || '' : ''
+  const original = e.record.original()
+  const estadoNovo = e.record.getString('estado')
+  const estadoAntes = original.getString('estado')
+  if (estadoNovo === estadoAntes) return e.next()
+  let linha = null
+  try {
+    const encontrados = $app.findRecordsByFilter(
+      'matriz_alcadas',
+      "superficie = 'investimento' && acao = 'aprovar_investimento'",
+      '',
+      1,
+      0,
+    )
+    linha = encontrados.length > 0 ? encontrados[0] : null
+  } catch (_) {
+    linha = null
+  }
+  if (!linha) {
+    try {
+      const col = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(col)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth ? auth.id : '')
+      ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      ev.set('ator_papel', papel)
+      ev.set('acao', 'aprovar_investimento')
+      ev.set('campo', 'investimento')
+      ev.set('antes', estadoAntes)
+      ev.set('depois', estadoNovo)
+      ev.set('resultado', 'negado')
+      ev.set('motivo', 'Sem alçada definida na matriz — negado por padrão (fail-closed, RN-2.019).')
+      $app.save(ev)
+    } catch (err2) {
+      throw new BadRequestError(
+        'Falha ao registrar a negação na auditoria — ação não concluída (RN-2.017).',
+      )
+    }
+    throw new BadRequestError(
+      'Ação "aprovar_investimento" sem alçada definida na matriz de alçadas — negada por padrão (fail-closed, RN-2.019).',
+    )
+  }
+  const minimo = linha.getString('papel_minimo')
+  const HIERARQUIA = { vendedor: 0, lead: 0, gestor: 1, admin: 2 }
+  const nivelPapel = HIERARQUIA[papel] !== undefined ? HIERARQUIA[papel] : -1
+  const nivelMinimo = HIERARQUIA[minimo] !== undefined ? HIERARQUIA[minimo] : 99
+  if (nivelPapel < nivelMinimo) {
+    try {
+      const col = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(col)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth ? auth.id : '')
+      ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      ev.set('ator_papel', papel)
+      ev.set('acao', 'aprovar_investimento')
+      ev.set('campo', 'investimento')
+      ev.set('antes', estadoAntes)
+      ev.set('depois', estadoNovo)
+      ev.set('resultado', 'negado')
+      ev.set(
+        'motivo',
+        'Papel "' +
+          (papel || 'sem papel') +
+          '" sem alçada para "aprovar_investimento" (exige ' +
+          minimo +
+          ') — RN-2.018.',
+      )
+      $app.save(ev)
+    } catch (err2) {
+      throw new BadRequestError(
+        'Falha ao registrar a negação na auditoria — ação não concluída (RN-2.017).',
+      )
+    }
+    throw new BadRequestError(
+      'Seu papel (' +
+        (papel || 'sem papel') +
+        ') não tem alçada para aprovar investimento — exige ' +
+        minimo +
+        ' (RN-2.018).',
+    )
+  }
+  return e.next()
+}, 'investimento')
