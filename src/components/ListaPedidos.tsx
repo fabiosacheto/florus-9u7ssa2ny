@@ -66,9 +66,11 @@ export default function ListaPedidos({
       const registros = await pb
         .collection('pedidos')
         .getFullList<Pedido>({ filter: filtro, sort: '-updated' })
-      // Emenda champion 28/09: registros de limpeza (LIMPEZA-PROVA) não são dados
-      // de negócio — não aparecem na lista (o Pipe já os esconde desde a v0.0.65).
-      setPedidos(registros.filter((r) => !(r.substituido_por || '').startsWith('LIMPEZA-PROVA')))
+      // Emenda champion 23/10 (T-F2-007, Parte B): versões substituídas não são
+      // dados de negócio — a lista mostra só a versão vigente de cada pedido
+      // (mesmo comportamento do Pipe desde a v0.0.65; LIMPEZA-PROVA incluído).
+      // Histórico preservado no banco e na auditoria (retenção, D4 do handoff).
+      setPedidos(registros.filter((r) => !r.substituido_por))
     } catch {
       toast({
         title: 'Erro ao carregar pedidos',
