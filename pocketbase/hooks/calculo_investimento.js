@@ -47,7 +47,15 @@ onRecordCreateRequest((e) => {
       ev.set('ator_id', auth ? auth.id : '')
       ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
       ev.set('ator_papel', auth ? auth.get('role') || '' : '')
-      ev.set('acao', acao)
+      // T-F2-007 (CA-2-019): evento NOMEADO por superfície — auditor distingue de onde veio
+      ev.set(
+        'acao',
+        acao === 'criar'
+          ? 'calcular_investimento'
+          : acao === 'editar'
+            ? 'recalcular_investimento'
+            : acao,
+      )
       ev.set('pedido_id_ref', r.getString('pedido_id'))
       ev.set('campo', campo)
       ev.set('antes', antes || '')

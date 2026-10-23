@@ -108,7 +108,8 @@ onRecordCreateRequest((e) => {
     ev.set('ator_id', auth ? auth.id : '')
     ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
     ev.set('ator_papel', auth ? auth.get('role') || '' : '')
-    ev.set('acao', 'criar')
+    // T-F2-007 (CA-2-019): evento NOMEADO por superfície
+    ev.set('acao', 'criar_produto')
     ev.set('pedido_id_ref', r.getString('produto_id'))
     ev.set('campo', '')
     ev.set('antes', '')
@@ -173,6 +174,40 @@ onRecordUpdateRequest((e) => {
       )
     }
     r.set('versao', original.getInt('versao') + 1)
+  }
+
+  // T-F2-007 (CA-2-019): UPDATE de produto hoje NÃO gerava evento na auditoria central
+  // (achado da T-F2-004) — agora gera evento nomeado com antes→depois do status.
+  if (statusNovo !== statusAntes || motivo) {
+    const res = e.next()
+    try {
+      const col = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(col)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth ? auth.id : '')
+      ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      ev.set('ator_papel', auth ? auth.get('role') || '' : '')
+      ev.set(
+        'acao',
+        statusNovo === 'aprovado' && statusAntes !== 'aprovado'
+          ? 'aprovar_produto'
+          : 'editar_produto',
+      )
+      ev.set('pedido_id_ref', r.getString('produto_id'))
+      ev.set('campo', 'status')
+      ev.set('antes', statusAntes)
+      ev.set('depois', statusNovo)
+      ev.set('motivo', motivo)
+      ev.set('versao', r.getInt('versao') || original.getInt('versao') || 1)
+      ev.set('resultado', 'permitido')
+      $app.save(ev)
+    } catch (err) {
+      console.error('produtos: falha ao registrar edição/aprovação', err)
+    }
+    return res
   }
 
   return e.next()
