@@ -1,21 +1,20 @@
 // pocketbase/hooks/matriz_alcadas.js
 // T-F2-007 (SPEC-2-004) — aplicação server-side da matriz de alçadas + fail-closed.
-// RN-2.019: ação SEM linha na matriz → NEGADA por padrão com pendência nomeada
-//           (nada é aprovado em silêncio; champion cadastra a alçada → ação liberada).
+// RN-2.019: ação SEM linha na matriz → NEGADA por padrão com pendência nomeada.
 // RN-2.018: papel abaixo do exigido → negativa com motivo do servidor + evento auditado.
-// RN-2.017: toda ação sensível gera evento de auditoria completo — falha de log NÃO conclui.
-// ATENÇÃO JSVM: toda a lógica INLINE nos callbacks (pool de VMs separado — lição T-F1-007
-// reafirmada pelo QA da v0.0.146: top-level 'checarAlcada' não é visível no callback).
-// Escopo: superfícies da Fase 2 (produtos, investimento). A trilha de preço (trilha_preco)
-// já tem alçada própria fail-closed no hook trilha_preco.js (T-F2-006). A Fase 1 (pedidos)
-// NÃO é tocada — auditoria_pedidos.js permanece como está.
+// RN-2.017: toda ação sensível gera evento de auditoria — falha de log NÃO conclui.
+// ATENÇÃO JSVM: toda a lógica INLINE nos callbacks (lição T-F1-007 reafirmada na v0.0.146).
+// LIÇÃO v0.0.146→147: onRecordCreateRequest SEM filtro de coleção intercepta TODOS os
+// creates do sistema (pedidos, dominios, trilha_preco... devolviam 404) — o handler
+// global roda para toda coleção e o e.next() dentro de try/catch engole o fluxo.
+// CORREÇÃO: um callback POR coleção, com filtro no registro (padrão dos hooks existentes).
+// Escopo: produtos (cadastrar/aprovar) e investimento (calcular). A trilha de preço já tem
+// alçada própria fail-closed (trilha_preco.js, T-F2-006); Fase 1 (pedidos) NÃO é tocada.
 
-// ---------- produtos: CREATE/UPDATE sensíveis passam pela matriz ----------
+// ---------- produtos: CREATE (cadastrar_produto) ----------
 onRecordCreateRequest((e) => {
-  if (e.collection.name !== 'produtos') return e.next()
   const auth = e.auth
   const papel = auth ? auth.get('role') || '' : ''
-  // 1) ler a alçada na matriz (INLINE)
   let linha = null
   try {
     const encontrados = $app.findRecordsByFilter(
@@ -29,7 +28,6 @@ onRecordCreateRequest((e) => {
   } catch (_) {
     linha = null
   }
-  // 2) fail-closed: sem alçada definida → negar por padrão (RN-2.019)
   if (!linha) {
     try {
       const col = $app.findCollectionByNameOrId('auditoria')
@@ -55,7 +53,6 @@ onRecordCreateRequest((e) => {
       'Ação "cadastrar_produto" sem alçada definida na matriz de alçadas — negada por padrão (fail-closed, RN-2.019). Peça ao administrador para cadastrar a alçada.',
     )
   }
-  // 3) papel abaixo do exigido → negativa com motivo do servidor (RN-2.018)
   const minimo = linha.getString('papel_minimo')
   const HIERARQUIA = { vendedor: 0, lead: 0, gestor: 1, admin: 2 }
   const nivelPapel = HIERARQUIA[papel] !== undefined ? HIERARQUIA[papel] : -1
@@ -96,17 +93,16 @@ onRecordCreateRequest((e) => {
         ' (RN-2.018).',
     )
   }
-  return e.next()
+  e.next()
 }, 'produtos')
 
+// ---------- produtos: UPDATE (aprovar_produto quando pendente/rascunho → aprovado) ----------
 onRecordUpdateRequest((e) => {
-  if (e.collection.name !== 'produtos') return e.next()
   const auth = e.auth
   const papel = auth ? auth.get('role') || '' : ''
   const original = e.record.original()
   const statusNovo = e.record.getString('status')
   const statusAntes = original.getString('status')
-  // aprovação de item (pendente/rascunho → aprovado) é ação de alçada
   if (!(statusNovo === 'aprovado' && statusAntes !== 'aprovado')) return e.next()
   let linha = null
   try {
@@ -189,9 +185,8 @@ onRecordUpdateRequest((e) => {
   return e.next()
 }, 'produtos')
 
-// ---------- investimento: cálculo é ação de gestor/admin ----------
+// ---------- investimento: CREATE (calcular_investimento) ----------
 onRecordCreateRequest((e) => {
-  if (e.collection.name !== 'investimento') return e.next()
   const auth = e.auth
   const papel = auth ? auth.get('role') || '' : ''
   let linha = null
@@ -274,7 +269,3 @@ onRecordCreateRequest((e) => {
   }
   return e.next()
 }, 'investimento')
-
-// ---------- composicao: cálculo segue a RLS do vendedor (dono do pedido) — sem alçada extra ----------
-// (a composição é calculada pelo vendedor no próprio pedido; a matriz não exige alçada
-//  para calcular, só para aprovar — e aprovação de composição não existe no fluxo atual)
