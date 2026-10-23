@@ -185,6 +185,8 @@ onRecordUpdateRequest((e) => {
   return e.next()
 }, 'produtos')
 
+// v0.0.149: recarga forçada dos hooks após o incidente do hook global (v0.0.146).
+
 // ---------- investimento: CREATE (calcular_investimento) ----------
 onRecordCreateRequest((e) => {
   const auth = e.auth
