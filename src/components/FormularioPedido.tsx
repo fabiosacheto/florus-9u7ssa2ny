@@ -356,6 +356,17 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
         pedido_id: '',
         pedido_origem: p.pedido_origem || p.pedido_id,
         versao: (p.versao || 1) + 1,
+        // FIX tela branca (relato do champion 23/10, pedido legado 20261001-9001):
+        // registros antigos podem ter produtos/condicoes/eventos_integracao NULL —
+        // o spread ...p sobrescreve o array do formulário com null e o
+        // pedido.produtos.filter() derruba o React em silêncio (root=0).
+        // Normalização defensiva: campos de lista/objeto NUNCA ficam null no form.
+        produtos:
+          Array.isArray(p.produtos) && p.produtos.length > 0
+            ? p.produtos
+            : novoPedidoVazio('').produtos,
+        condicoes: p.condicoes ?? '',
+        eventos_integracao: Array.isArray(p.eventos_integracao) ? p.eventos_integracao : [],
       } as Pedido)
       setVersaoDe(p)
       setNumeroGerado(false)
