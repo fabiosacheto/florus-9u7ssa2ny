@@ -23,22 +23,19 @@ routerAdd('GET', '/exportar-trilha', (e) => {
     })
   }
 
-  // query string: e.request.query() não existe nesta API (TypeError em runtime — log do servidor);
-  // parse manual da raw query (padrão seguro, sem dependência de API de Request)
-  const rawQuery = e.request.url().raw_query() || ''
-  const params = {}
-  for (const par of rawQuery.split('&')) {
-    if (!par) continue
-    const i = par.indexOf('=')
-    if (i < 0) {
-      params[par] = ''
-      continue
+  // query param: e.request.url.query().get("name") (API PocketBase v0.36 — guia de hooks §5;
+  // e.request.query() e e.request.url() como função dão TypeError em runtime — logs do servidor)
+  function qget(nome, padrao) {
+    try {
+      const v = e.request.url.query().get(nome)
+      return v === null || v === undefined || v === '' ? padrao : v
+    } catch (_) {
+      return padrao
     }
-    params[decodeURIComponent(par.slice(0, i))] = decodeURIComponent(par.slice(i + 1))
   }
-  const superficie = (params.superficie || '').trim()
-  const dias = parseInt(params.dias || '30', 10)
-  const limite = Math.min(parseInt(params.limite || '500', 10), 2000)
+  const superficie = String(qget('superficie', '')).trim()
+  const dias = parseInt(qget('dias', '30'), 10)
+  const limite = Math.min(parseInt(qget('limite', '500'), 10), 2000)
 
   // período: últimos N dias (padrão 30)
   const desde = new Date(Date.now() - dias * 24 * 60 * 60 * 1000)
