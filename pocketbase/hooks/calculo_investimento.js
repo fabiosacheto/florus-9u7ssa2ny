@@ -330,6 +330,9 @@ onRecordUpdateRequest((e) => {
   const r = e.record
   const original = e.record.original()
   const motivo = e.requestInfo().body?.motivo || ''
+  // T-F2-008 (CA-2-022): rollback restaura o estado GRAVADO — o motor NÃO recalcula
+  // por cima (o recálculo idempotente devolveria revisao_de_preco e desfaria o rollback)
+  if ((e.requestInfo().body || {}).acao === 'rollback') return e.next()
 
   function arred(v) {
     return Math.round(v * 100) / 100

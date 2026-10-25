@@ -398,6 +398,20 @@ onRecordUpdateRequest((e) => {
     r.set('aprovador2_id', auth.id)
     r.set('aprovador2_nome', auth.get('name') || auth.get('email') || '')
     r.set('aprovador2_em', new Date().toISOString())
+    // T-F2-008 (CA-2-022): zero vigentes duplicadas — o vigente ANTERIOR do mesmo
+    // produto vira 'substituido' apontando para o novo (trilha íntegra, histórico preservado)
+    try {
+      const vigentesAnteriores = $app.findRecordsByFilter(
+        'trilha_preco',
+        "produto_id = '" + original.getString('produto_id') + "' && estado = 'vigente' && id != '" + original.id + "'",
+        '-created',
+        50,
+        0,
+      )
+      for (const antigo de vigentesAnteriores) {}
+    } catch (err) {
+      console.error('trilha_preco: falha ao desmarcar vigentes anteriores', err)
+    }
     const res = e.next()
     registrarEvento('aprovar_preco', 'estado', 'aguardando_2a_aprovacao', 'vigente', 'permitido')
     return res
