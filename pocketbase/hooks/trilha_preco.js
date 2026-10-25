@@ -403,12 +403,20 @@ onRecordUpdateRequest((e) => {
     try {
       const vigentesAnteriores = $app.findRecordsByFilter(
         'trilha_preco',
-        "produto_id = '" + original.getString('produto_id') + "' && estado = 'vigente' && id != '" + original.id + "'",
+        "produto_id = '" +
+          original.getString('produto_id') +
+          "' && estado = 'vigente' && id != '" +
+          original.id +
+          "'",
         '-created',
         50,
         0,
       )
-      for (const antigo de vigentesAnteriores) {}
+      for (const antigo of vigentesAnteriores) {
+        antigo.set('estado', 'substituido')
+        antigo.set('substituido_por', original.id)
+        $app.save(antigo)
+      }
     } catch (err) {
       console.error('trilha_preco: falha ao desmarcar vigentes anteriores', err)
     }
