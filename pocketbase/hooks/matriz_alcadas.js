@@ -276,6 +276,10 @@ onRecordCreateRequest((e) => {
 onRecordUpdateRequest((e) => {
   const auth = e.auth
   const papel = auth ? auth.get('role') || '' : ''
+  const body = e.requestInfo().body || {}
+  // rollback tem alçada PRÓPRIA (rollback_investimento = gestor, hook rollback_transversal)
+  // — não pode cair na alçada de aprovar_investimento (admin)
+  if (body.acao === 'rollback') return e.next()
   const original = e.record.original()
   const estadoNovo = e.record.getString('estado')
   const estadoAntes = original.getString('estado')
