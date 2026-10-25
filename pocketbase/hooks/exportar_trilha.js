@@ -66,15 +66,16 @@ routerAdd('GET', '/exportar-trilha', (e) => {
     for (const k of Object.keys(MAPA)) acoes = acoes.concat(MAPA[k])
   }
 
-  // montar filtro: acao IN (...) && created >= desde
+  // montar filtro: created >= desde && (acao = 'a1' || acao = 'a2' ...)
+  // (PocketBase não suporta IN em filtros de API — usar OR de igualdades)
   let filtro = "created >= '" + desde + "'"
   if (acoes.length > 0) {
-    const lista = acoes
+    const clausulas = acoes
       .map(function (a) {
-        return "'" + a + "'"
+        return "acao = '" + a + "'"
       })
-      .join(', ')
-    filtro += ' && acao IN (' + lista + ')'
+      .join(' || ')
+    filtro += ' && (' + clausulas + ')'
   }
 
   let eventos = []
