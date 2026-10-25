@@ -6,15 +6,15 @@
 // Acesso: gestor/admin. Idempotente (leitura pura); erro → JSON com motivo.
 // ATENÇÃO JSVM: lógica toda INLINE no handler.
 
-function csvEscape(v) {
-  const s = String(v === null || v === undefined ? '' : v)
-  if (s.indexOf('"') >= 0 || s.indexOf(',') >= 0 || s.indexOf('\n') >= 0 || s.indexOf(';') >= 0) {
-    return '"' + s.replace(/"/g, '""') + '"'
-  }
-  return s
-}
-
 routerAdd('GET', '/exportar-trilha', (e) => {
+  // csvEscape INLINE (lição JSVM: top-level não é visível no callback)
+  function csvEscape(v) {
+    const s = String(v === null || v === undefined ? '' : v)
+    if (s.indexOf('"') >= 0 || s.indexOf(',') >= 0 || s.indexOf('\n') >= 0 || s.indexOf(';') >= 0) {
+      return '"' + s.replace(/"/g, '""') + '"'
+    }
+    return s
+  }
   const auth = e.auth
   const papel = auth ? auth.get('role') || '' : ''
   if (papel !== 'gestor' && papel !== 'admin') {
