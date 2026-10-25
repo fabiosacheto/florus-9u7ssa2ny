@@ -23,10 +23,22 @@ routerAdd('GET', '/exportar-trilha', (e) => {
     })
   }
 
-  const q = e.request.query()
-  const superficie = (q.get('superficie') || '').trim()
-  const dias = parseInt(q.get('dias') || '30', 10)
-  const limite = Math.min(parseInt(q.get('limite') || '500', 10), 2000)
+  // query string: e.request.query() não existe nesta API (TypeError em runtime — log do servidor);
+  // parse manual da raw query (padrão seguro, sem dependência de API de Request)
+  const rawQuery = e.request.url().raw_query() || ''
+  const params = {}
+  for (const par of rawQuery.split('&')) {
+    if (!par) continue
+    const i = par.indexOf('=')
+    if (i < 0) {
+      params[par] = ''
+      continue
+    }
+    params[decodeURIComponent(par.slice(0, i))] = decodeURIComponent(par.slice(i + 1))
+  }
+  const superficie = (params.superficie || '').trim()
+  const dias = parseInt(params.dias || '30', 10)
+  const limite = Math.min(parseInt(params.limite || '500', 10), 2000)
 
   // período: últimos N dias (padrão 30)
   const desde = new Date(Date.now() - dias * 24 * 60 * 60 * 1000)
