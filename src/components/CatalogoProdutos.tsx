@@ -1166,7 +1166,94 @@ export default function CatalogoProdutos({
             )}
           </>
         )}
+        {/* T-F2-008 — Fila de pendências da calculadora (CA-2-023) + Exportação CSV (CA-2-024) */}
+        {gestor && <PendenciasCalculadora />}
       </CardContent>
     </Card>
+  )
+}
+
+// ===== T-F2-008 — Fila de pendências + Exportação CSV da trilha (gestor/admin) =====
+// CA-2-023: fila com dono e motivo por item (sem SLA inventado — RN-2.021);
+// CA-2-024: CSV sanitizado (sem ator_nome — decisão do champion 23/10).
+// Rotas server-side (hooks fila_pendencias.js / exportar_trilha.js); provas fora da fila.
+function PendenciasCalculadora() {
+  const [itens, setItens] = useState<any[]>([])
+  const [carregando, setCarregando] = useState(true)
+  const [exportando, setExportando] = useState(false)
+
+  useEffect(() => {
+    ;(async () => {
+      try {
+        const res = await fetch('/fila-pendencias', {
+          headers: { Authorization: pb.authStore.token },
+        })
+        if (res.ok) {
+          const data = await res.json()
+          setItens(data.itens || [])
+        }
+      } catch {
+        // silencioso: fila é apoio de governança
+      } finally {
+        setCarregando(false)
+      }
+    })()
+  }, [])
+
+  async function exportarCsv() {
+    setExportando(true)
+    try {
+      const res = await fetch('/exportar-trilha', {
+        headers: { Authorization: pb.authStore.token },
+      })
+      if (!res.ok) throw new Error('falha')
+      const data = await res.json()
+      const blob = new Blob([data.csv || ''], { type: 'text/csv;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = data.arquivo || 'trilha.csv'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      alert('Falha ao exportar a trilha — tente novamente.')
+    } finally {
+      setExportando(false)
+    }
+  }
+
+  return (
+    <section className="mt-8 border-t pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <h3 className="text-base font-semibold border-b pb-1">
+          Pendências da calculadora — dono e motivo (T-F2-008)
+        </h3>
+        <Button size="sm" variant="outline" onClick={exportarCsv} disabled={exportando}>
+          {exportando ? 'Exportando…' : 'Exportar CSV da trilha'}
+        </Button>
+      </div>
+      {carregando ? (
+        <p className="text-sm text-muted-foreground">Carregando pendências…</p>
+      ) : itens.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Nenhuma pendência aberta fora dos pedidos de prova.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {itens.map((it, idx) => (
+            <div key={idx} className="rounded border p-3 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="text-xs">
+                  {it.superficie}
+                </Badge>
+                <span className="font-mono text-xs text-muted-foreground">{it.objeto}</span>
+                <span className="text-xs text-amber-700">Dono: {it.dono}</span>
+              </div>
+              <p className="text-xs mt-1 text-muted-foreground">{it.motivo}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
