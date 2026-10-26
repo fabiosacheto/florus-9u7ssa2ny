@@ -1181,19 +1181,25 @@ function PendenciasCalculadora() {
   const [itens, setItens] = useState<any[]>([])
   const [carregando, setCarregando] = useState(true)
   const [exportando, setExportando] = useState(false)
+  // T-F2-008 fix (25/10): fetch relativo cai no servidor estático do preview (HTML, não
+  // JSON) e o erro era engolido → usar o baseUrl do PocketBase que o app já usa
+  const api = pb.baseUrl
 
   useEffect(() => {
     ;(async () => {
       try {
-        const res = await fetch('/fila-pendencias', {
+        const res = await fetch(api + '/fila-pendencias', {
           headers: { Authorization: pb.authStore.token },
         })
         if (res.ok) {
           const data = await res.json()
           setItens(data.itens || [])
+        } else {
+          setItens([])
         }
-      } catch {
-        // silencioso: fila é apoio de governança
+      } catch (err) {
+        console.error('fila-pendencias: falha ao carregar', err)
+        setItens([])
       } finally {
         setCarregando(false)
       }
@@ -1203,7 +1209,7 @@ function PendenciasCalculadora() {
   async function exportarCsv() {
     setExportando(true)
     try {
-      const res = await fetch('/exportar-trilha', {
+      const res = await fetch(api + '/exportar-trilha', {
         headers: { Authorization: pb.authStore.token },
       })
       if (!res.ok) throw new Error('falha')
