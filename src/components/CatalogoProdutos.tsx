@@ -4,7 +4,7 @@
    bloqueado · RN-2.005: exclusão bloqueada. RLS server-side garante o filtro;
    a UI espelha a regra para feedback imediato. */
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -883,120 +883,124 @@ export default function CatalogoProdutos({
                       </thead>
                       <tbody>
                         {trilhaVisivel.map((t) => (
-                          <tr key={t.id} className="border-t align-top">
-                            <td className="px-3 py-2 font-medium">
-                              {t.produto_nome || t.produto_id}
-                            </td>
-                            <td className="px-3 py-2">
-                              R${' '}
-                              {t.preco_antigo?.toLocaleString('pt-BR', {
-                                minimumFractionDigits: 2,
-                              })}{' '}
-                              → R${' '}
-                              {t.preco_novo?.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                              {t.excecao && (
-                                <Badge variant="secondary" className="ml-1">
-                                  exceção
+                          <Fragment key={t.id}>
+                            <tr className="border-t align-top">
+                              <td className="px-3 py-2 font-medium">
+                                {t.produto_nome || t.produto_id}
+                              </td>
+                              <td className="px-3 py-2">
+                                R${' '}
+                                {t.preco_antigo?.toLocaleString('pt-BR', {
+                                  minimumFractionDigits: 2,
+                                })}{' '}
+                                → R${' '}
+                                {t.preco_novo?.toLocaleString('pt-BR', {
+                                  minimumFractionDigits: 2,
+                                })}
+                                {t.excecao && (
+                                  <Badge variant="secondary" className="ml-1">
+                                    exceção
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="px-3 py-2">
+                                <Badge
+                                  variant={
+                                    t.estado === 'vigente'
+                                      ? 'default'
+                                      : t.estado === 'rejeitado'
+                                        ? 'destructive'
+                                        : t.estado === 'rollback'
+                                          ? 'outline'
+                                          : 'secondary'
+                                  }
+                                >
+                                  {t.estado}
                                 </Badge>
-                              )}
-                            </td>
-                            <td className="px-3 py-2">
-                              <Badge
-                                variant={
-                                  t.estado === 'vigente'
-                                    ? 'default'
-                                    : t.estado === 'rejeitado'
-                                      ? 'destructive'
-                                      : t.estado === 'rollback'
-                                        ? 'outline'
-                                        : 'secondary'
-                                }
-                              >
-                                {t.estado}
-                              </Badge>
-                            </td>
-                            <td className="px-3 py-2 text-xs">
-                              {t.aprovador1_nome} ({t.aprovador1_papel})
-                            </td>
-                            <td className="px-3 py-2 text-xs">{t.aprovador2_nome || '—'}</td>
-                            <td className="px-3 py-2 text-xs max-w-[220px]">
-                              {t.motivo}
-                              {t.excecao_motivo ? ` — ${t.excecao_motivo}` : ''}
-                            </td>
-                            <td className="px-3 py-2">
-                              {t.estado === 'aguardando_2a_aprovacao' && (
-                                <div className="flex flex-wrap gap-1">
-                                  <Button
-                                    size="sm"
-                                    className="h-7 text-xs"
-                                    disabled={salvandoTrilha}
-                                    onClick={() => aprovar2Preco(t)}
-                                  >
-                                    Aprovar (2ª)
-                                  </Button>
+                              </td>
+                              <td className="px-3 py-2 text-xs">
+                                {t.aprovador1_nome} ({t.aprovador1_papel})
+                              </td>
+                              <td className="px-3 py-2 text-xs">{t.aprovador2_nome || '—'}</td>
+                              <td className="px-3 py-2 text-xs max-w-[220px]">
+                                {t.motivo}
+                                {t.excecao_motivo ? ` — ${t.excecao_motivo}` : ''}
+                              </td>
+                              <td className="px-3 py-2">
+                                {t.estado === 'aguardando_2a_aprovacao' && (
+                                  <div className="flex flex-wrap gap-1">
+                                    <Button
+                                      size="sm"
+                                      className="h-7 text-xs"
+                                      disabled={salvandoTrilha}
+                                      onClick={() => aprovar2Preco(t)}
+                                    >
+                                      Aprovar (2ª)
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="h-7 text-xs"
+                                      onClick={() => setAcaoPend({ tipo: 'rejeitar', id: t.id })}
+                                    >
+                                      Rejeitar
+                                    </Button>
+                                  </div>
+                                )}
+                                {t.estado === 'vigente' && (
                                   <Button
                                     variant="outline"
                                     size="sm"
                                     className="h-7 text-xs"
-                                    onClick={() => setAcaoPend({ tipo: 'rejeitar', id: t.id })}
+                                    onClick={() => setAcaoPend({ tipo: 'rollback', id: t.id })}
                                   >
-                                    Rejeitar
+                                    Rollback
                                   </Button>
-                                </div>
-                              )}
-                              {t.estado === 'vigente' && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-7 text-xs"
-                                  onClick={() => setAcaoPend({ tipo: 'rollback', id: t.id })}
-                                >
-                                  Rollback
-                                </Button>
-                              )}
-                            </td>
-                          </tr>
-                          {/* Emenda champion (26/10): campo de motivo NA PRÓPRIA LINHA —
+                                )}
+                              </td>
+                            </tr>
+                            {/* Emenda champion (26/10): campo de motivo NA PRÓPRIA LINHA —
                               o painel fixo no fim da seção não era percebido e o rollback
                               parecia "não fazer nada". Abre logo abaixo do botão clicado;
                               motivo continua obrigatório (mín. 10, fica na auditoria). */}
-                          {acaoPend && acaoPend.id === t.id && (
-                            <tr key={t.id + '-motivo'} className="bg-muted/40">
-                              <td colSpan={7} className="px-3 py-2">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-sm font-medium">
-                                    {acaoPend.tipo === 'rejeitar'
-                                      ? 'Motivo da rejeição'
-                                      : 'Motivo do rollback'}{' '}
-                                    (mín. 10):
-                                  </span>
-                                  <Input
-                                    autoFocus
-                                    className="max-w-[420px]"
-                                    value={motivoAcao}
-                                    onChange={(e) => setMotivoAcao(e.target.value)}
-                                  />
-                                  <Button
-                                    size="sm"
-                                    disabled={salvandoTrilha}
-                                    onClick={confirmarAcao}
-                                  >
-                                    Confirmar
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => {
-                                      setAcaoPend(null)
-                                      setMotivoAcao('')
-                                    }}
-                                  >
-                                    Cancelar
-                                  </Button>
-                                </div>
-                              </td>
-                            </tr>
-                          )}
+                            {acaoPend && acaoPend.id === t.id && (
+                              <tr className="bg-muted/40">
+                                <td colSpan={7} className="px-3 py-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-medium">
+                                      {acaoPend.tipo === 'rejeitar'
+                                        ? 'Motivo da rejeição'
+                                        : 'Motivo do rollback'}{' '}
+                                      (mín. 10):
+                                    </span>
+                                    <Input
+                                      autoFocus
+                                      className="max-w-[420px]"
+                                      value={motivoAcao}
+                                      onChange={(e) => setMotivoAcao(e.target.value)}
+                                    />
+                                    <Button
+                                      size="sm"
+                                      disabled={salvandoTrilha}
+                                      onClick={confirmarAcao}
+                                    >
+                                      Confirmar
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => {
+                                        setAcaoPend(null)
+                                        setMotivoAcao('')
+                                      }}
+                                    >
+                                      Cancelar
+                                    </Button>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
                         ))}
                       </tbody>
                     </table>
