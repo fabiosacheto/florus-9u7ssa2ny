@@ -956,28 +956,50 @@ export default function CatalogoProdutos({
                               )}
                             </td>
                           </tr>
+                          {/* Emenda champion (26/10): campo de motivo NA PRÓPRIA LINHA —
+                              o painel fixo no fim da seção não era percebido e o rollback
+                              parecia "não fazer nada". Abre logo abaixo do botão clicado;
+                              motivo continua obrigatório (mín. 10, fica na auditoria). */}
+                          {acaoPend && acaoPend.id === t.id && (
+                            <tr key={t.id + '-motivo'} className="bg-muted/40">
+                              <td colSpan={7} className="px-3 py-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-sm font-medium">
+                                    {acaoPend.tipo === 'rejeitar'
+                                      ? 'Motivo da rejeição'
+                                      : 'Motivo do rollback'}{' '}
+                                    (mín. 10):
+                                  </span>
+                                  <Input
+                                    autoFocus
+                                    className="max-w-[420px]"
+                                    value={motivoAcao}
+                                    onChange={(e) => setMotivoAcao(e.target.value)}
+                                  />
+                                  <Button
+                                    size="sm"
+                                    disabled={salvandoTrilha}
+                                    onClick={confirmarAcao}
+                                  >
+                                    Confirmar
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                      setAcaoPend(null)
+                                      setMotivoAcao('')
+                                    }}
+                                  >
+                                    Cancelar
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
                         ))}
                       </tbody>
                     </table>
-                  </div>
-                )}
-                {acaoPend && (
-                  <div className="flex flex-wrap items-center gap-2 border rounded-lg p-3">
-                    <span className="text-sm">
-                      {acaoPend.tipo === 'rejeitar' ? 'Motivo da rejeição' : 'Motivo do rollback'}{' '}
-                      (mín. 10):
-                    </span>
-                    <Input
-                      className="max-w-[420px]"
-                      value={motivoAcao}
-                      onChange={(e) => setMotivoAcao(e.target.value)}
-                    />
-                    <Button size="sm" disabled={salvandoTrilha} onClick={confirmarAcao}>
-                      Confirmar
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setAcaoPend(null)}>
-                      Cancelar
-                    </Button>
                   </div>
                 )}
               </section>
