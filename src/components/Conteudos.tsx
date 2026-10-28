@@ -87,6 +87,7 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
   // O toast do canto da tela passava despercebido ("não achei mensagem de bloco aprovado").
   const [confirmacaoBloco, setConfirmacaoBloco] = useState<{
     bloco: string
+    titulo: string
     texto: string
     tipo: 'sucesso' | 'erro'
   } | null>(null)
@@ -208,9 +209,12 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       setConfirmacaoBloco({
         bloco: form.bloco,
         tipo: 'sucesso',
+        /* O título precisa dizer o que ACONTECEU — "rascunho salvo" não é "aprovado"
+           (achado na prova da própria emenda, v0.0.170). */
+        titulo: aprovar ? 'Bloco aprovado' : 'Rascunho salvo',
         texto: aprovar
-          ? 'Bloco aprovado — visível ao vendedor a partir de agora, com ator, data e versão registrados.'
-          : 'Bloco salvo como rascunho — aprove quando o texto estiver fechado para liberar ao vendedor.',
+          ? 'Visível ao vendedor a partir de agora, com ator, data e versão registrados.'
+          : 'Aprove quando o texto estiver fechado para liberar ao vendedor.',
       })
       toast({
         title: aprovar ? 'Bloco aprovado' : 'Bloco salvo',
@@ -223,7 +227,12 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       await carregar()
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Tente novamente.'
-      setConfirmacaoBloco({ bloco: form.bloco, tipo: 'erro', texto: msg })
+      setConfirmacaoBloco({
+        bloco: form.bloco,
+        tipo: 'erro',
+        titulo: 'Não foi possível salvar',
+        texto: msg,
+      })
       toast({
         title: 'Erro ao salvar o bloco',
         description: msg,
@@ -252,6 +261,7 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       setConfirmacaoBloco({
         bloco: c.bloco,
         tipo: 'sucesso',
+        titulo: 'Bloco aprovado',
         texto: `${c.conteudo_id} aprovado — o vendedor passa a ver esta versão.`,
       })
       toast({
@@ -263,7 +273,12 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       await carregar()
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Tente novamente.'
-      setConfirmacaoBloco({ bloco: c.bloco, tipo: 'erro', texto: msg })
+      setConfirmacaoBloco({
+        bloco: c.bloco,
+        tipo: 'erro',
+        titulo: 'Não foi possível aprovar',
+        texto: msg,
+      })
       toast({
         title: 'Erro ao aprovar',
         description: msg,
@@ -424,9 +439,7 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                       <span>
                         <strong>
                           {confirmacaoBloco.tipo === 'sucesso' ? '✓ ' : '✕ '}
-                          {confirmacaoBloco.tipo === 'sucesso'
-                            ? 'Bloco aprovado'
-                            : 'Não foi possível'}
+                          {confirmacaoBloco.titulo}
                         </strong>{' '}
                         — {confirmacaoBloco.texto}
                       </span>
