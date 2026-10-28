@@ -3,7 +3,10 @@
    consulta SOMENTE blocos aprovados e sem pendência (RLS server-side + espelho na UI).
    RN-3.003: bloco aprovado não é editado no lugar — "Nova versão" parte da vigente e a
    anterior passa a "Substituído pelo conteúdo X" (histórico preservado).
-   Lição v0.0.163: o campo de motivo abre NA PRÓPRIA LINHA do botão clicado. */
+   Lição v0.0.163: campo de motivo abre NA PRÓPRIA LINHA do botão clicado.
+   Emenda 28/10 (autorizada pelo champion): (a) selo com COR SEMÂNTICA — verde aprovado,
+   âmbar pendente, cinza rascunho/substituído (o --primary deste tema é quase preto, então
+   "aprovado" saía preto); (b) confirmação NA PRÓPRIA LINHA do bloco, além do toast. */
 
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -54,6 +57,20 @@ const FORM_VAZIO: Formulario = {
   versao_anterior: '',
 }
 
+/** Emenda 28/10 — status legível de relance (o selo padrão herdava --primary quase preta). */
+function corDoStatus(status: Conteudo['status']): string {
+  if (status === 'aprovado') return 'border-transparent bg-emerald-600 text-white'
+  if (status === 'pendente_aprovacao') return 'border-transparent bg-amber-500 text-black'
+  if (status === 'substituido') return 'border-transparent bg-neutral-300 text-neutral-600'
+  return 'border-transparent bg-neutral-200 text-neutral-700'
+}
+
+function rotuloDoStatus(status: Conteudo['status']): string {
+  if (status === 'aprovado') return '✓ aprovado'
+  if (status === 'pendente_aprovacao') return 'pendente'
+  return status
+}
+
 export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
   const gestor = podeVerTudo()
   const [itens, setItens] = useState<Conteudo[]>([])
@@ -66,6 +83,13 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
   const [motivoAprovacao, setMotivoAprovacao] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [historicoBloco, setHistoricoBloco] = useState<string | null>(null)
+  // Emenda 28/10 (champion): a confirmação tem de aparecer NA PRÓPRIA LINHA do bloco.
+  // O toast do canto da tela passava despercebido ("não achei mensagem de bloco aprovado").
+  const [confirmacaoBloco, setConfirmacaoBloco] = useState<{
+    bloco: string
+    texto: string
+    tipo: 'sucesso' | 'erro'
+  } | null>(null)
 
   async function carregar() {
     setCarregando(true)
@@ -107,6 +131,7 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
   function abrirNovo(bloco: string, titulo: string) {
     setForm({ ...FORM_VAZIO, bloco, titulo, vigencia_fim: VIGENCIA_PADRAO })
     setMotivo('')
+    setConfirmacaoBloco(null)
   }
 
   function abrirEdicao(c: Conteudo) {
@@ -133,6 +158,7 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       versao_anterior: c.conteudo_id,
     })
     setMotivo('')
+    setConfirmacaoBloco(null)
   }
 
   async function salvar(aprovar: boolean) {
@@ -177,6 +203,15 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       } else {
         await pb.collection('conteudos').create(corpo)
       }
+      // Emenda 28/10: confirmação na própria linha do bloco (o toast continuava existindo,
+      // mas no canto inferior da janela ficava fora do campo de visão de quem acabou de salvar).
+      setConfirmacaoBloco({
+        bloco: form.bloco,
+        tipo: 'sucesso',
+        texto: aprovar
+          ? 'Bloco aprovado — visível ao vendedor a partir de agora, com ator, data e versão registrados.'
+          : 'Bloco salvo como rascunho — aprove quando o texto estiver fechado para liberar ao vendedor.',
+      })
       toast({
         title: aprovar ? 'Bloco aprovado' : 'Bloco salvo',
         description: aprovar
@@ -187,9 +222,11 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       setMotivo('')
       await carregar()
     } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Tente novamente.'
+      setConfirmacaoBloco({ bloco: form.bloco, tipo: 'erro', texto: msg })
       toast({
         title: 'Erro ao salvar o bloco',
-        description: e instanceof Error ? e.message : 'Tente novamente.',
+        description: msg,
         variant: 'destructive',
       })
     } finally {
@@ -212,6 +249,11 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
         status: 'aprovado',
         motivo: motivoAprovacao.trim(),
       })
+      setConfirmacaoBloco({
+        bloco: c.bloco,
+        tipo: 'sucesso',
+        texto: `${c.conteudo_id} aprovado — o vendedor passa a ver esta versão.`,
+      })
       toast({
         title: 'Bloco aprovado',
         description: `${c.conteudo_id} aprovado — o vendedor passa a ver esta versão.`,
@@ -220,9 +262,11 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       setMotivoAprovacao('')
       await carregar()
     } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Tente novamente.'
+      setConfirmacaoBloco({ bloco: c.bloco, tipo: 'erro', texto: msg })
       toast({
         title: 'Erro ao aprovar',
-        description: e instanceof Error ? e.message : 'Tente novamente.',
+        description: msg,
         variant: 'destructive',
       })
     } finally {
@@ -292,16 +336,12 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                         {b.bloco}
                       </Badge>
                       {vigente ? (
-                        <Badge
-                          variant={
-                            vigente.status === 'aprovado'
-                              ? 'default'
-                              : vigente.status === 'pendente_aprovacao'
-                                ? 'secondary'
-                                : 'outline'
-                          }
-                        >
-                          {vigente.status}
+                        /* Emenda 28/10 (champion): cor SEMÂNTICA no selo. O tema deste projeto
+                           tem --primary quase preta, então "aprovado" em default saía preto e não
+                           se distinguia de nada — o champion procurou um selo verde e não existia.
+                           Verde = aprovado · âmbar = pendente · cinza = rascunho/substituído. */
+                        <Badge className={corDoStatus(vigente.status)}>
+                          {rotuloDoStatus(vigente.status)}
                         </Badge>
                       ) : (
                         <Badge variant="outline">sem versão</Badge>
@@ -370,6 +410,36 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                       </div>
                     )}
                   </div>
+
+                  {/* Emenda 28/10: confirmação NA LINHA do bloco — o champion não encontrava
+                      a mensagem porque o toast nasce no canto inferior da janela. */}
+                  {confirmacaoBloco && confirmacaoBloco.bloco === b.bloco && (
+                    <div
+                      className={
+                        confirmacaoBloco.tipo === 'sucesso'
+                          ? 'flex items-start justify-between gap-2 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-900'
+                          : 'flex items-start justify-between gap-2 rounded-md border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-900'
+                      }
+                    >
+                      <span>
+                        <strong>
+                          {confirmacaoBloco.tipo === 'sucesso' ? '✓ ' : '✕ '}
+                          {confirmacaoBloco.tipo === 'sucesso'
+                            ? 'Bloco aprovado'
+                            : 'Não foi possível'}
+                        </strong>{' '}
+                        — {confirmacaoBloco.texto}
+                      </span>
+                      <button
+                        type="button"
+                        className="text-current opacity-60 hover:opacity-100"
+                        onClick={() => setConfirmacaoBloco(null)}
+                        aria-label="Fechar aviso"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
 
                   {vigente ? (
                     <div className="space-y-1">
