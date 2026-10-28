@@ -1,7 +1,7 @@
 /* Layout Component - Header with user info, role badge, admin access and logout */
 import { Outlet } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { BarChart3, LogOut, Package, ShieldCheck, User } from 'lucide-react'
+import { BarChart3, FileText, LogOut, Package, ShieldCheck, User } from 'lucide-react'
 import LogoFlorus from './LogoFlorus'
 import pb from '@/lib/pocketbase/client'
 import { papelAtual, podeVerTudo, podeGerenciarUsuarios, ROTULO_PAPEL } from '@/lib/papeis'
@@ -11,6 +11,7 @@ interface LayoutProps {
   onAbrirUsuarios?: () => void
   onAbrirBaseline?: () => void
   onAbrirCatalogo?: () => void
+  onAbrirConteudos?: () => void
 }
 
 export default function Layout({
@@ -18,6 +19,7 @@ export default function Layout({
   onAbrirUsuarios,
   onAbrirBaseline,
   onAbrirCatalogo,
+  onAbrirConteudos,
 }: LayoutProps) {
   const usuario = pb.authStore.model
 
@@ -45,6 +47,17 @@ export default function Layout({
               >
                 <Package className="h-3.5 w-3.5 mr-1" />
                 Catálogo
+              </Button>
+            )}
+            {onAbrirConteudos && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAbrirConteudos}
+                className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+              >
+                <FileText className="h-3.5 w-3.5 mr-1" />
+                Conteúdos
               </Button>
             )}
             {podeVerTudo() && onAbrirBaseline && (

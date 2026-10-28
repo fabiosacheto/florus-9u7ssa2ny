@@ -1,0 +1,563 @@
+/* T-F3-001 — Conteúdos: blocos aprovados da proposta e do folder (SPEC-3-001).
+   Gestor/admin cadastra, edita e aprova (motivo obrigatório ≥10, auditado); vendedor
+   consulta SOMENTE blocos aprovados e sem pendência (RLS server-side + espelho na UI).
+   RN-3.003: bloco aprovado não é editado no lugar — "Nova versão" parte da vigente e a
+   anterior passa a "Substituído pelo conteúdo X" (histórico preservado).
+   Lição v0.0.163: o campo de motivo abre NA PRÓPRIA LINHA do botão clicado. */
+
+import { useEffect, useMemo, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { toast } from '@/components/ui/use-toast'
+import { History, Pencil, Plus, X } from 'lucide-react'
+import pb from '@/lib/pocketbase/client'
+import { podeVerTudo } from '@/lib/papeis'
+import {
+  BLOCOS_FOLDER,
+  BLOCOS_PROPOSTA,
+  FONTES_CONTEUDO,
+  VIGENCIA_PADRAO,
+  rotuloPendenciaConteudo,
+  visivelAoVendedorConteudo,
+  type Conteudo,
+  type TipoConteudo,
+} from '@/lib/conteudos'
+
+interface Formulario {
+  id: string // id do registro em edição ('' = novo)
+  bloco: string
+  titulo: string
+  corpo: string
+  fonte: string
+  vigencia_fim: string
+  versao_anterior: string
+}
+
+const FORM_VAZIO: Formulario = {
+  id: '',
+  bloco: '',
+  titulo: '',
+  corpo: '',
+  fonte: '',
+  vigencia_fim: VIGENCIA_PADRAO,
+  versao_anterior: '',
+}
+
+export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
+  const gestor = podeVerTudo()
+  const [itens, setItens] = useState<Conteudo[]>([])
+  const [carregando, setCarregando] = useState(true)
+  const [erro, setErro] = useState(false)
+  const [tipo, setTipo] = useState<TipoConteudo>('proposta')
+  const [form, setForm] = useState<Formulario>(FORM_VAZIO)
+  const [motivo, setMotivo] = useState('')
+  const [aprovandoId, setAprovandoId] = useState<string | null>(null)
+  const [motivoAprovacao, setMotivoAprovacao] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const [historicoBloco, setHistoricoBloco] = useState<string | null>(null)
+
+  async function carregar() {
+    setCarregando(true)
+    try {
+      const lista = await pb.collection('conteudos').getFullList<Conteudo>({
+        sort: 'tipo,ordem,versao',
+      })
+      setItens(lista)
+      setErro(false)
+    } catch (e) {
+      setErro(true)
+      toast({
+        title: 'Erro ao carregar os conteúdos',
+        description: e instanceof Error ? e.message : 'Confirme sua permissão e tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setCarregando(false)
+    }
+  }
+
+  useEffect(() => {
+    carregar()
+  }, [])
+
+  const blocos = tipo === 'folder' ? BLOCOS_FOLDER : BLOCOS_PROPOSTA
+
+  /** Versões de cada bloco do tipo ativo (mais recente primeiro). */
+  const versoesPorBloco = useMemo(() => {
+    const mapa: Record<string, Conteudo[]> = {}
+    for (const b of blocos) {
+      mapa[b.bloco] = itens
+        .filter((i) => i.tipo === tipo && i.bloco === b.bloco)
+        .sort((a, b2) => (b2.versao || 1) - (a.versao || 1))
+    }
+    return mapa
+  }, [itens, tipo, blocos])
+
+  function abrirNovo(bloco: string, titulo: string) {
+    setForm({ ...FORM_VAZIO, bloco, titulo, vigencia_fim: VIGENCIA_PADRAO })
+    setMotivo('')
+  }
+
+  function abrirEdicao(c: Conteudo) {
+    setForm({
+      id: c.id || '',
+      bloco: c.bloco,
+      titulo: c.titulo,
+      corpo: c.corpo,
+      fonte: c.fonte,
+      vigencia_fim: (c.vigencia_fim || '').slice(0, 10) || VIGENCIA_PADRAO,
+      versao_anterior: c.versao_anterior || '',
+    })
+    setMotivo('')
+  }
+
+  function abrirNovaVersao(c: Conteudo, titulo: string) {
+    setForm({
+      id: '',
+      bloco: c.bloco,
+      titulo: c.titulo || titulo,
+      corpo: c.corpo,
+      fonte: c.fonte,
+      vigencia_fim: (c.vigencia_fim || '').slice(0, 10) || VIGENCIA_PADRAO,
+      versao_anterior: c.conteudo_id,
+    })
+    setMotivo('')
+  }
+
+  async function salvar(aprovar: boolean) {
+    if (!form.bloco) {
+      toast({ title: 'Escolha o bloco', variant: 'destructive' })
+      return
+    }
+    if (!form.corpo.trim()) {
+      toast({
+        title: 'Corpo do bloco vazio',
+        description: 'O texto do bloco é campo mínimo — sem ele o bloco fica pendente (RN-3.001).',
+        variant: 'destructive',
+      })
+      return
+    }
+    if (aprovar && motivo.trim().length < 10) {
+      toast({
+        title: 'Motivo obrigatório',
+        description: 'Aprovar exige motivo com pelo menos 10 caracteres (auditoria).',
+        variant: 'destructive',
+      })
+      return
+    }
+    setSalvando(true)
+    try {
+      const auth = pb.authStore.model as { id?: string; name?: string; email?: string } | null
+      const corpo: Record<string, unknown> = {
+        tipo,
+        bloco: form.bloco,
+        titulo: form.titulo.trim(),
+        corpo: form.corpo,
+        fonte: form.fonte,
+        vigencia_fim: form.vigencia_fim ? `${form.vigencia_fim} 00:00:00.000Z` : '',
+        status: aprovar ? 'aprovado' : 'rascunho',
+        versao_anterior: form.versao_anterior,
+        responsavel_id: auth?.id || '',
+        responsavel_nome: auth?.name || auth?.email || '',
+      }
+      if (motivo.trim()) corpo.motivo = motivo.trim()
+      if (form.id) {
+        await pb.collection('conteudos').update(form.id, corpo)
+      } else {
+        await pb.collection('conteudos').create(corpo)
+      }
+      toast({
+        title: aprovar ? 'Bloco aprovado' : 'Bloco salvo',
+        description: aprovar
+          ? 'Visível ao vendedor a partir de agora, com ator, data e versão registrados.'
+          : 'Bloco salvo. Aprove quando o texto estiver fechado para liberá-lo ao vendedor.',
+      })
+      setForm(FORM_VAZIO)
+      setMotivo('')
+      await carregar()
+    } catch (e) {
+      toast({
+        title: 'Erro ao salvar o bloco',
+        description: e instanceof Error ? e.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  async function aprovar(c: Conteudo) {
+    if (motivoAprovacao.trim().length < 10) {
+      toast({
+        title: 'Motivo obrigatório',
+        description: 'Aprovar exige motivo com pelo menos 10 caracteres (auditoria).',
+        variant: 'destructive',
+      })
+      return
+    }
+    setSalvando(true)
+    try {
+      await pb.collection('conteudos').update(c.id as string, {
+        status: 'aprovado',
+        motivo: motivoAprovacao.trim(),
+      })
+      toast({
+        title: 'Bloco aprovado',
+        description: `${c.conteudo_id} aprovado — o vendedor passa a ver esta versão.`,
+      })
+      setAprovandoId(null)
+      setMotivoAprovacao('')
+      await carregar()
+    } catch (e) {
+      toast({
+        title: 'Erro ao aprovar',
+        description: e instanceof Error ? e.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  function explicarRemocao() {
+    /* RN-3.004: exclusão é bloqueada no servidor — o caminho é substituição com trilha. */
+    toast({
+      title: 'Exclusão bloqueada (retenção)',
+      description:
+        'Para tirar um bloco de cena, crie a nova versão com o texto revisado — a anterior fica marcada como substituída e o histórico é preservado.',
+    })
+  }
+
+  return (
+    <Card className="w-full max-w-6xl mx-auto">
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <CardTitle>Conteúdos da proposta e do folder</CardTitle>
+            <p className="text-sm text-muted-foreground mt-1">
+              Blocos versionados com fonte, vigência e responsável. Só bloco{' '}
+              <strong>aprovado</strong> chega ao vendedor.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Select value={tipo} onValueChange={(v) => setTipo(v as TipoConteudo)}>
+              <SelectTrigger className="w-[180px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="proposta">Proposta ({BLOCOS_PROPOSTA.length} blocos)</SelectItem>
+                <SelectItem value="folder">Folder ({BLOCOS_FOLDER.length} blocos)</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button variant="ghost" onClick={onVoltar}>
+              Voltar
+            </Button>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {erro && (
+          <p className="text-sm text-destructive">
+            Não foi possível carregar os conteúdos. Confirme seu papel e tente novamente — não use
+            esta tela para decidir sem a lista visível.
+          </p>
+        )}
+        {carregando ? (
+          <p className="text-sm text-muted-foreground">Carregando…</p>
+        ) : (
+          <div className="space-y-3">
+            {blocos.map((b) => {
+              const versoes = versoesPorBloco[b.bloco] || []
+              const vigente = versoes.find((v) => v.status !== 'substituido')
+              const visivel = vigente ? visivelAoVendedorConteudo(vigente) : false
+              const pendencias = vigente ? vigente.pendencias || [] : []
+              const emEdicao = !!form.bloco && form.bloco === b.bloco
+              return (
+                <div key={b.bloco} className="rounded-lg border p-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold">{b.titulo}</span>
+                      <Badge variant="outline" className="text-[10px]">
+                        {b.bloco}
+                      </Badge>
+                      {vigente ? (
+                        <Badge
+                          variant={
+                            vigente.status === 'aprovado'
+                              ? 'default'
+                              : vigente.status === 'pendente_aprovacao'
+                                ? 'secondary'
+                                : 'outline'
+                          }
+                        >
+                          {vigente.status}
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline">sem versão</Badge>
+                      )}
+                      {vigente && (
+                        <span className="text-xs text-muted-foreground">
+                          v{vigente.versao} · {vigente.conteudo_id}
+                        </span>
+                      )}
+                    </div>
+                    {gestor && (
+                      <div className="flex items-center gap-1">
+                        {vigente && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => abrirEdicao(vigente)}
+                          >
+                            <Pencil className="h-3.5 w-3.5 mr-1" />
+                            Editar
+                          </Button>
+                        )}
+                        {vigente && vigente.status === 'aprovado' ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => abrirNovaVersao(vigente, b.titulo)}
+                          >
+                            <History className="h-3.5 w-3.5 mr-1" />
+                            Nova versão
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => abrirNovo(b.bloco, b.titulo)}
+                          >
+                            <Plus className="h-3.5 w-3.5 mr-1" />
+                            {vigente ? 'Nova versão' : 'Cadastrar'}
+                          </Button>
+                        )}
+                        {versoes.length > 1 && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() =>
+                              setHistoricoBloco(historicoBloco === b.bloco ? null : b.bloco)
+                            }
+                          >
+                            {historicoBloco === b.bloco
+                              ? 'Ocultar histórico'
+                              : `Histórico (${versoes.length})`}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {vigente ? (
+                    <div className="space-y-1">
+                      <p className="text-sm whitespace-pre-wrap">
+                        {vigente.corpo ? vigente.corpo : '— sem texto (bloco pendente) —'}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Fonte: {vigente.fonte || '—'} · Vigência:{' '}
+                        {(vigente.vigencia_fim || '').slice(0, 10) || '—'} · Responsável:{' '}
+                        {vigente.responsavel_nome || '—'}
+                        {visivel ? ' · visível ao vendedor' : ' · NÃO visível ao vendedor'}
+                      </p>
+                      {pendencias.length > 0 && (
+                        <p className="text-xs text-amber-700">
+                          Pendências: {pendencias.map(rotuloPendenciaConteudo).join(' · ')}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Bloco ainda sem versão — cadastre o texto, a fonte e a vigência.
+                    </p>
+                  )}
+
+                  {/* Aprovação: motivo abre NA PRÓPRIA LINHA do botão (lição v0.0.163) */}
+                  {gestor &&
+                    vigente &&
+                    vigente.status !== 'aprovado' &&
+                    aprovandoId !== vigente.id && (
+                      <Button
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => {
+                          setAprovandoId(vigente.id as string)
+                          setMotivoAprovacao('')
+                        }}
+                      >
+                        Aprovar este bloco
+                      </Button>
+                    )}
+                  {gestor && vigente && aprovandoId === vigente.id && (
+                    <div className="flex flex-wrap items-end gap-2 rounded-md bg-muted/60 p-2">
+                      <div className="flex-1 min-w-[240px] space-y-1">
+                        <Label className="text-xs">Motivo da aprovação (mín. 10)</Label>
+                        <Input
+                          autoFocus
+                          value={motivoAprovacao}
+                          onChange={(e) => setMotivoAprovacao(e.target.value)}
+                          placeholder="Ex.: texto conferido com o comercial em 28/10"
+                        />
+                      </div>
+                      <Button size="sm" onClick={() => aprovar(vigente)} disabled={salvando}>
+                        Confirmar aprovação
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setAprovandoId(null)
+                          setMotivoAprovacao('')
+                        }}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
+
+                  {historicoBloco === b.bloco && (
+                    <div className="rounded-md border bg-muted/30 p-2 space-y-1">
+                      {versoes.map((v) => (
+                        <p key={v.id} className="text-xs">
+                          <span className="font-mono">{v.conteudo_id}</span> · v{v.versao} ·{' '}
+                          {v.status}
+                          {v.substituido_por ? ` · substituído por ${v.substituido_por}` : ''} ·{' '}
+                          {(v.updated || v.created || '').slice(0, 10)} ·{' '}
+                          {v.responsavel_nome || '—'}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+
+                  {emEdicao && (
+                    <div className="rounded-md border border-primary/40 bg-muted/40 p-3 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-medium">
+                          {form.id ? 'Editar bloco' : 'Nova versão do bloco'}
+                          {form.versao_anterior
+                            ? ` (substitui ${form.versao_anterior} ao aprovar)`
+                            : ''}
+                        </p>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7"
+                          onClick={() => {
+                            setForm(FORM_VAZIO)
+                            setMotivo('')
+                          }}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Título</Label>
+                        <Input
+                          value={form.titulo}
+                          onChange={(e) => setForm({ ...form, titulo: e.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">Texto do bloco</Label>
+                        <Textarea
+                          rows={5}
+                          value={form.corpo}
+                          onChange={(e) => setForm({ ...form, corpo: e.target.value })}
+                          placeholder="Texto aprovado que entra na proposta/folder…"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                        <div className="space-y-1">
+                          <Label className="text-xs">Fonte</Label>
+                          <Select
+                            value={form.fonte}
+                            onValueChange={(v) => setForm({ ...form, fonte: v })}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Selecione a fonte" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {FONTES_CONTEUDO.map((f) => (
+                                <SelectItem key={f} value={f}>
+                                  {f}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Vigência até</Label>
+                          <Input
+                            type="date"
+                            value={form.vigencia_fim}
+                            onChange={(e) => setForm({ ...form, vigencia_fim: e.target.value })}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Motivo (mín. 10 para aprovar)</Label>
+                          <Input
+                            value={motivo}
+                            onChange={(e) => setMotivo(e.target.value)}
+                            placeholder="Ex.: texto revisado pelo comercial"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button size="sm" onClick={() => salvar(false)} disabled={salvando}>
+                          Salvar rascunho
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => salvar(true)}
+                          disabled={salvando}
+                        >
+                          Salvar e aprovar
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {gestor && (
+          <div className="rounded-lg border border-dashed p-3 space-y-2">
+            <p className="text-sm font-semibold">Estrutura aprovada</p>
+            <p className="text-xs text-muted-foreground">
+              {BLOCOS_PROPOSTA.length} blocos de proposta e {BLOCOS_FOLDER.length} de folder,
+              liberados pelo champion em 28/10. A expansão para novos blocos só entra após novo
+              aceite (SPEC-3-001).
+            </p>
+            <Button variant="outline" size="sm" onClick={explicarRemocao}>
+              Como remover um bloco de cena
+            </Button>
+          </div>
+        )}
+
+        <p className="text-xs text-muted-foreground">
+          Aprovação e edição ficam registradas na auditoria com ator, papel, data e versão. A
+          exclusão é bloqueada no servidor (retenção) — o bloco sai de cena por substituição,
+          preservando o histórico.
+        </p>
+      </CardContent>
+    </Card>
+  )
+}

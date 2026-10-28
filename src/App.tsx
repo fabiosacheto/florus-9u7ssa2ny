@@ -12,6 +12,7 @@ import UsuariosAcessos from './components/UsuariosAcessos'
 import RelatorioBaseline from './components/RelatorioBaseline'
 import CatalogoProdutos from './components/CatalogoProdutos'
 import ListaDominios from './components/ListaDominios'
+import Conteudos from './components/Conteudos'
 import pb from '@/lib/pocketbase/client'
 import { podeGerenciarUsuarios, podeVerTudo } from '@/lib/papeis'
 
@@ -21,31 +22,33 @@ const App = () => {
   const [verBaseline, setVerBaseline] = useState(false)
   const [verCatalogo, setVerCatalogo] = useState(false)
   const [verDominios, setVerDominios] = useState(false)
+  const [verConteudos, setVerConteudos] = useState(false)
+
+  function fecharTelas() {
+    setVerUsuarios(false)
+    setVerBaseline(false)
+    setVerCatalogo(false)
+    setVerDominios(false)
+    setVerConteudos(false)
+  }
 
   useEffect(() => {
     const unsubscribe = pb.authStore.onChange(() => {
       setAutenticado(pb.authStore.isValid)
-      setVerUsuarios(false)
-      setVerBaseline(false)
-      setVerCatalogo(false)
-      setVerDominios(false)
+      fecharTelas()
     })
     return () => unsubscribe()
   }, [])
 
   function handleLoginSuccess() {
     setAutenticado(true)
-    setVerUsuarios(false)
-    setVerBaseline(false)
-    setVerCatalogo(false)
+    fecharTelas()
   }
 
   function handleLogout() {
     pb.authStore.clear()
     setAutenticado(false)
-    setVerUsuarios(false)
-    setVerBaseline(false)
-    setVerCatalogo(false)
+    fecharTelas()
   }
 
   return (
@@ -62,9 +65,22 @@ const App = () => {
                 element={
                   <Layout
                     onLogout={handleLogout}
-                    onAbrirUsuarios={() => setVerUsuarios(true)}
-                    onAbrirBaseline={() => setVerBaseline(true)}
-                    onAbrirCatalogo={() => setVerCatalogo(true)}
+                    onAbrirUsuarios={() => {
+                      fecharTelas()
+                      setVerUsuarios(true)
+                    }}
+                    onAbrirBaseline={() => {
+                      fecharTelas()
+                      setVerBaseline(true)
+                    }}
+                    onAbrirCatalogo={() => {
+                      fecharTelas()
+                      setVerCatalogo(true)
+                    }}
+                    onAbrirConteudos={() => {
+                      fecharTelas()
+                      setVerConteudos(true)
+                    }}
                   />
                 }
               >
@@ -75,10 +91,15 @@ const App = () => {
                       <RelatorioBaseline onVoltar={() => setVerBaseline(false)} />
                     ) : verDominios && podeVerTudo() ? (
                       <ListaDominios onVoltar={() => setVerDominios(false)} />
+                    ) : verConteudos ? (
+                      <Conteudos onVoltar={() => setVerConteudos(false)} />
                     ) : verCatalogo ? (
                       <CatalogoProdutos
                         onVoltar={() => setVerCatalogo(false)}
-                        onAbrirDominios={() => setVerDominios(true)}
+                        onAbrirDominios={() => {
+                          setVerCatalogo(false)
+                          setVerDominios(true)
+                        }}
                       />
                     ) : verUsuarios && podeGerenciarUsuarios() ? (
                       <UsuariosAcessos onVoltar={() => setVerUsuarios(false)} />

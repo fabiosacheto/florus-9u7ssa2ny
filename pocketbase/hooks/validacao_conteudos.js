@@ -1,0 +1,340 @@
+// pocketbase/hooks/validacao_conteudos.js
+// T-F3-001 — Validação, versionamento e auditoria do conteúdo aprovado (SPEC-3-001).
+// RN-3.001: campo mínimo ausente (título, corpo) → pendente_aprovacao com pendência
+//           nomeada; bloco NUNCA é aprovado incompleto e nunca é visível ao vendedor.
+// RN-3.002: sem fonte ou vigência vencida → pendência explícita (fonte_nao_declarada /
+//           vigencia_vencida); a última versão aprovada anterior permanece válida.
+// RN-3.003: mesmo tipo+bloco com versão vigente → duplicidade BLOQUEADA; o caminho é
+//           substituição: criar nova versão informando `versao_anterior` (trilha).
+// RN-3.004: exclusão bloqueada (deleteRule null) — bloco sai por substituição.
+// Aprovação exige motivo (mín. 10) e registra ator, data, versão e resultado na auditoria.
+// Versionamento (padrão Fase 1): cada versão é um REGISTRO próprio; ao aprovar a nova
+// versão, a anterior é marcada "Substituído pelo conteúdo X" (substituido_por) — nada é
+// apagado e a versão aprovada vigente só troca quando a nova é aprovada (CA-3-003).
+// ATENÇÃO JSVM: toda a lógica fica INLINE nos callbacks — declarações de nível superior
+// não são visíveis dentro deles (lição T-F1-007 / v0.0.92 / v0.0.146).
+
+// ---------- CREATE: conteudo_id, pendências, duplicidade e versão ----------
+onRecordCreateRequest((e) => {
+  if (e.collection.name !== 'conteudos') return e.next()
+  const auth = e.auth
+  const r = e.record
+  const motivo = e.requestInfo().body?.motivo || ''
+
+  // conteudo_id único e sequencial por tipo (PROP-0001 / FOLD-0001)
+  let cid = r.getString('conteudo_id')
+  if (!cid) {
+    const tipoNovo = r.getString('tipo') || 'proposta'
+    const prefixo = tipoNovo === 'folder' ? 'FOLD-' : 'PROP-'
+    let maxSeq = 0
+    try {
+      const todos = $app.findRecordsByFilter('conteudos', "tipo = '" + tipoNovo + "'", '', 500, 0)
+      for (const t of todos) {
+        const s = t.getString('conteudo_id')
+        if (s.indexOf(prefixo) === 0) {
+          const n = parseInt(s.slice(prefixo.length), 10)
+          if (!isNaN(n) && n > maxSeq) maxSeq = n
+        }
+      }
+    } catch (err) {
+      console.error('conteudos: falha ao calcular sequência', err)
+    }
+    cid = prefixo + String(maxSeq + 1).padStart(4, '0')
+    r.set('conteudo_id', cid)
+  }
+
+  // pendências nomeadas (RN-3.001/3.002) — INLINE
+  const pend = []
+  if (!r.getString('titulo')) pend.push('campo_minimo_ausente:titulo')
+  if (!r.getString('corpo')) pend.push('campo_minimo_ausente:corpo')
+  if (!r.getString('fonte')) pend.push('fonte_nao_declarada')
+  const vig = r.getString('vigencia_fim')
+  if (vig) {
+    const vigDate = new Date(vig)
+    if (!isNaN(vigDate.getTime()) && vigDate.getTime() < Date.now()) pend.push('vigencia_vencida')
+  }
+  r.set('pendencias', JSON.stringify(pend))
+
+  // versionamento / duplicidade (RN-3.003) — INLINE
+  const blocoNovo = r.getString('bloco') || ''
+  const tipoBloco = r.getString('tipo') || ''
+  const anteriorId = r.getString('versao_anterior')
+  const blocoSeguro = blocoNovo.replace(/'/g, '')
+  const tipoSeguro = tipoBloco.replace(/'/g, '')
+  if (anteriorId) {
+    let anterior = null
+    try {
+      anterior = $app.findFirstRecordByData('conteudos', 'conteudo_id', anteriorId)
+    } catch (err) {
+      anterior = null
+    }
+    if (!anterior) {
+      throw new BadRequestError(
+        'Bloco anterior "' +
+          anteriorId +
+          '" não encontrado — informe o conteudo_id da versão que está sendo substituída (RN-3.003).',
+      )
+    }
+    if (anterior.getString('substituido_por')) {
+      throw new BadRequestError(
+        'O bloco ' +
+          anteriorId +
+          ' já foi substituído por ' +
+          anterior.getString('substituido_por') +
+          ' — parta sempre da versão vigente (RN-3.003).',
+      )
+    }
+    if (anterior.getString('tipo') !== tipoBloco || anterior.getString('bloco') !== blocoNovo) {
+      throw new BadRequestError(
+        'A versão anterior precisa ser do mesmo tipo e bloco (' +
+          anterior.getString('tipo') +
+          ' / ' +
+          anterior.getString('bloco') +
+          ') — RN-3.003.',
+      )
+    }
+    r.set('versao', anterior.getInt('versao') + 1)
+  } else {
+    r.set('versao', 1)
+    try {
+      const vigentes = $app.findRecordsByFilter(
+        'conteudos',
+        "tipo = '" + tipoSeguro + "' && bloco = '" + blocoSeguro + "' && status != 'substituido'",
+        '',
+        1,
+        0,
+      )
+      if (vigentes.length > 0) {
+        let evDup = null
+        try {
+          const colD = $app.findCollectionByNameOrId('auditoria')
+          evDup = new Record(colD)
+          evDup.set(
+            'event_id',
+            'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+          )
+          evDup.set('ator_id', auth ? auth.id : '')
+          evDup.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+          evDup.set('ator_papel', auth ? auth.get('role') || '' : '')
+          evDup.set('acao', 'criar_conteudo')
+          evDup.set('pedido_id_ref', cid)
+          evDup.set('campo', 'bloco')
+          evDup.set('antes', tipoBloco + '/' + blocoNovo)
+          evDup.set('depois', '')
+          evDup.set(
+            'motivo',
+            'Duplicidade bloqueada: já existe versão vigente deste bloco (RN-3.003).',
+          )
+          evDup.set('versao', 1)
+          evDup.set('resultado', 'negado')
+          $app.save(evDup)
+        } catch (err2) {
+          console.error('conteudos: falha ao registrar duplicidade', err2)
+        }
+        throw new BadRequestError(
+          'Já existe uma versão vigente do bloco "' +
+            blocoNovo +
+            '" em ' +
+            tipoBloco +
+            ' (' +
+            vigentes[0].getString('conteudo_id') +
+            ') — crie a nova versão a partir dela para preservar a trilha (RN-3.003).',
+        )
+      }
+    } catch (err) {
+      if (err instanceof BadRequestError) throw err
+      console.error('conteudos: falha ao checar duplicidade', err)
+    }
+  }
+
+  // status decidido pelas pendências — nunca aprovado incompleto
+  if (pend.length > 0) {
+    r.set('status', 'pendente_aprovacao')
+  } else if (r.getString('status') === 'aprovado') {
+    if (!motivo || motivo.length < 10) {
+      throw new BadRequestError(
+        'Aprovação de bloco exige motivo (mín. 10 caracteres) — ele fica registrado na auditoria.',
+      )
+    }
+    r.set('status', 'aprovado')
+  } else if (!r.getString('status') || r.getString('status') === 'aprovado') {
+    r.set('status', 'rascunho')
+  }
+
+  // LIÇÃO T-F1-009: primeiro e.next() cria o registro; auditoria DEPOIS (sem evento órfão)
+  const res = e.next()
+  try {
+    const col = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(col)
+    ev.set(
+      'event_id',
+      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    )
+    ev.set('ator_id', auth ? auth.id : '')
+    ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+    ev.set('ator_papel', auth ? auth.get('role') || '' : '')
+    ev.set('acao', anteriorId ? 'substituir_conteudo' : 'criar_conteudo')
+    ev.set('pedido_id_ref', cid)
+    ev.set('campo', 'status')
+    ev.set('antes', anteriorId || '')
+    ev.set('depois', r.getString('status'))
+    ev.set('motivo', motivo)
+    ev.set('versao', r.getInt('versao') || 1)
+    ev.set('resultado', 'permitido')
+    $app.save(ev)
+  } catch (err) {
+    console.error('conteudos: falha ao registrar criação', err)
+  }
+  return res
+}, 'conteudos')
+
+// ---------- UPDATE: aprovação com motivo; bloco aprovado não é editado no lugar ----------
+onRecordUpdateRequest((e) => {
+  if (e.collection.name !== 'conteudos') return e.next()
+  const auth = e.auth
+  const r = e.record
+  const original = e.record.original()
+  const motivo = e.requestInfo().body?.motivo || ''
+
+  // pendências recalculadas — INLINE
+  const pend = []
+  if (!r.getString('titulo')) pend.push('campo_minimo_ausente:titulo')
+  if (!r.getString('corpo')) pend.push('campo_minimo_ausente:corpo')
+  if (!r.getString('fonte')) pend.push('fonte_nao_declarada')
+  const vig = r.getString('vigencia_fim')
+  if (vig) {
+    const vigDate = new Date(vig)
+    if (!isNaN(vigDate.getTime()) && vigDate.getTime() < Date.now()) pend.push('vigencia_vencida')
+  }
+  r.set('pendencias', JSON.stringify(pend))
+
+  const statusNovo = r.getString('status')
+  const statusAntes = original.getString('status')
+
+  const mudouConteudo =
+    r.getString('titulo') !== original.getString('titulo') ||
+    r.getString('corpo') !== original.getString('corpo') ||
+    r.getString('fonte') !== original.getString('fonte') ||
+    r.getString('vigencia_fim') !== original.getString('vigencia_fim')
+
+  // RN-3.003: bloco aprovado NÃO é editado no lugar — a alteração é uma nova versão
+  if (statusAntes === 'aprovado' && mudouConteudo) {
+    let evNeg = null
+    try {
+      const colN = $app.findCollectionByNameOrId('auditoria')
+      evNeg = new Record(colN)
+      evNeg.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      evNeg.set('ator_id', auth ? auth.id : '')
+      evNeg.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      evNeg.set('ator_papel', auth ? auth.get('role') || '' : '')
+      evNeg.set('acao', 'editar_conteudo')
+      evNeg.set('pedido_id_ref', r.getString('conteudo_id'))
+      evNeg.set('campo', 'conteudo')
+      evNeg.set('antes', 'aprovado')
+      evNeg.set('depois', 'aprovado')
+      evNeg.set('motivo', motivo || 'Tentativa de editar bloco aprovado no lugar (RN-3.003).')
+      evNeg.set('versao', original.getInt('versao') || 1)
+      evNeg.set('resultado', 'negado')
+      $app.save(evNeg)
+    } catch (err2) {
+      console.error('conteudos: falha ao registrar negativa de edição', err2)
+    }
+    throw new BadRequestError(
+      'Bloco aprovado não é editado no lugar — crie a nova versão informando a versão anterior, para preservar a trilha (RN-3.003).',
+    )
+  }
+
+  // aprovação: exige zero pendências e motivo
+  if (statusNovo === 'aprovado' && statusAntes !== 'aprovado') {
+    if (pend.length > 0) {
+      throw new BadRequestError(
+        'Bloco com pendências não pode ser aprovado: ' + pend.join(', ') + ' (RN-3.001/3.002).',
+      )
+    }
+    if (!motivo || motivo.length < 10) {
+      throw new BadRequestError(
+        'Aprovação de bloco exige motivo (mín. 10 caracteres) — ele fica registrado na auditoria.',
+      )
+    }
+  }
+
+  const aprovandoAgora = statusNovo === 'aprovado' && statusAntes !== 'aprovado'
+  const mudouStatus = statusNovo !== statusAntes
+
+  if (mudouStatus || motivo || aprovandoAgora) {
+    const res = e.next()
+    // ao aprovar a nova versão, a anterior passa a "substituido" com trilha (RN-3.003)
+    if (aprovandoAgora) {
+      const anteriorId = r.getString('versao_anterior')
+      if (anteriorId) {
+        try {
+          const anterior = $app.findFirstRecordByData('conteudos', 'conteudo_id', anteriorId)
+          anterior.set('status', 'substituido')
+          anterior.set('substituido_por', r.getString('conteudo_id'))
+          $app.save(anterior)
+        } catch (err) {
+          console.error('conteudos: falha ao marcar versão anterior como substituída', err)
+        }
+      }
+    }
+    try {
+      const col = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(col)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth ? auth.id : '')
+      ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      ev.set('ator_papel', auth ? auth.get('role') || '' : '')
+      ev.set('acao', aprovandoAgora ? 'aprovar_conteudo' : 'editar_conteudo')
+      ev.set('pedido_id_ref', r.getString('conteudo_id'))
+      ev.set('campo', 'status')
+      ev.set('antes', statusAntes)
+      ev.set('depois', statusNovo)
+      ev.set('motivo', motivo)
+      ev.set('versao', r.getInt('versao') || original.getInt('versao') || 1)
+      ev.set('resultado', 'permitido')
+      $app.save(ev)
+    } catch (err) {
+      console.error('conteudos: falha ao registrar edição/aprovação', err)
+    }
+    return res
+  }
+
+  return e.next()
+}, 'conteudos')
+
+// ---------- DELETE: bloqueado (retenção) + auditado ----------
+onRecordDeleteRequest((e) => {
+  if (e.collection.name !== 'conteudos') return e.next()
+  const auth = e.auth
+  try {
+    const col = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(col)
+    ev.set(
+      'event_id',
+      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    )
+    ev.set('ator_id', auth ? auth.id : '')
+    ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+    ev.set('ator_papel', auth ? auth.get('role') || '' : '')
+    ev.set('acao', 'negar')
+    ev.set('pedido_id_ref', e.record.getString('conteudo_id'))
+    ev.set('campo', '')
+    ev.set('antes', e.record.getString('status'))
+    ev.set('depois', '')
+    ev.set('motivo', 'Tentativa de exclusão de bloco de conteúdo (retenção).')
+    ev.set('versao', e.record.getInt('versao') || 1)
+    ev.set('resultado', 'negado')
+    $app.save(ev)
+  } catch (err) {
+    console.error('conteudos: falha ao registrar negação de exclusão', err)
+  }
+  throw new BadRequestError(
+    'Blocos de conteúdo não podem ser excluídos (retenção) — use substituição com trilha (RN-3.004).',
+  )
+}, 'conteudos')
