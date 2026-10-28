@@ -314,7 +314,9 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                     </div>
                     {gestor && (
                       <div className="flex items-center gap-1">
-                        {vigente && (
+                        {/* Editar só em bloco NÃO aprovado: aprovado muda por "Nova versão"
+                            (o servidor recusa edição no lugar — RN-3.003). */}
+                        {vigente && vigente.status !== 'aprovado' && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -325,7 +327,11 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                             Editar
                           </Button>
                         )}
-                        {vigente && vigente.status === 'aprovado' ? (
+                        {/* "Nova versão" só quando já existe versão APROVADA — é ela que
+                            precisa ser substituída com trilha. Sem versão nenhuma, o
+                            caminho é "Cadastrar". Com versão pendente/rascunho, o caminho
+                            é "Editar" (evita o bloqueio de duplicidade tipo+bloco). */}
+                        {vigente && vigente.status === 'aprovado' && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -335,7 +341,8 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                             <History className="h-3.5 w-3.5 mr-1" />
                             Nova versão
                           </Button>
-                        ) : (
+                        )}
+                        {!vigente && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -343,7 +350,7 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                             onClick={() => abrirNovo(b.bloco, b.titulo)}
                           >
                             <Plus className="h-3.5 w-3.5 mr-1" />
-                            {vigente ? 'Nova versão' : 'Cadastrar'}
+                            Cadastrar
                           </Button>
                         )}
                         {versoes.length > 1 && (
