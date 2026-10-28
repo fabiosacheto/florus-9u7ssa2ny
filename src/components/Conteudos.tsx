@@ -383,7 +383,9 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                     </div>
                   ) : (
                     <p className="text-sm text-muted-foreground">
-                      Bloco ainda sem versão — cadastre o texto, a fonte e a vigência.
+                      {gestor
+                        ? 'Bloco ainda sem versão — cadastre o texto, a fonte e a vigência.'
+                        : 'Nenhum texto aprovado para este bloco até o momento.'}
                     </p>
                   )}
 
