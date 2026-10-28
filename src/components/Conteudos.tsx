@@ -396,10 +396,13 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                     </p>
                   )}
 
-                  {/* Aprovação: motivo abre NA PRÓPRIA LINHA do botão (lição v0.0.163) */}
+                  {/* Aprovação: só quando o bloco está COMPLETO (sem pendências). Bloco com
+                      pendência é recusado pelo servidor (RN-3.001/3.002) — mostrar o botão
+                      antes disso só gera erro. Motivo abre NA PRÓPRIA LINHA (lição v0.0.163). */}
                   {gestor &&
                     vigente &&
                     vigente.status !== 'aprovado' &&
+                    pendencias.length === 0 &&
                     aprovandoId !== vigente.id && (
                       <Button
                         size="sm"
@@ -412,6 +415,12 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                         Aprovar este bloco
                       </Button>
                     )}
+                  {gestor && vigente && vigente.status !== 'aprovado' && pendencias.length > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Para liberar a aprovação: clique em <strong>Editar</strong>, escreva o texto e
+                      escolha a fonte.
+                    </p>
+                  )}
                   {gestor && vigente && aprovandoId === vigente.id && (
                     <div className="flex flex-wrap items-end gap-2 rounded-md bg-muted/60 p-2">
                       <div className="flex-1 min-w-[240px] space-y-1">
