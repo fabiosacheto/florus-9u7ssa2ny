@@ -157,12 +157,27 @@ onRecordCreateRequest((e) => {
       )
     }
     r.set('status', 'aprovado')
-  } else if (!r.getString('status') || r.getString('status') === 'aprovado') {
+  } else if (!r.getString('status')) {
     r.set('status', 'rascunho')
   }
 
+  // RN-3.003: só existe UMA versão vigente por tipo+bloco. Quando a nova versão já nasce
+  // aprovada ("Salvar e aprovar"), a anterior é marcada como substituída AQUI — sem isso
+  // duas versões ficariam vigentes (falha real achada no 1º run do TDD CP-F3-003).
+  const nasceuAprovada = r.getString('status') === 'aprovado'
+
   // LIÇÃO T-F1-009: primeiro e.next() cria o registro; auditoria DEPOIS (sem evento órfão)
   const res = e.next()
+  if (nasceuAprovada && anteriorId) {
+    try {
+      const anterior = $app.findFirstRecordByData('conteudos', 'conteudo_id', anteriorId)
+      anterior.set('status', 'substituido')
+      anterior.set('substituido_por', cid)
+      $app.save(anterior)
+    } catch (err) {
+      console.error('conteudos: falha ao marcar versão anterior como substituída', err)
+    }
+  }
   try {
     const col = $app.findCollectionByNameOrId('auditoria')
     const ev = new Record(col)
