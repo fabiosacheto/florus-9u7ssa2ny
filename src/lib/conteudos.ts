@@ -38,6 +38,10 @@ export const BLOCOS_PROPOSTA: { bloco: string; titulo: string }[] = [
   { bloco: 'investimento', titulo: 'Investimento e composição de custos' },
   { bloco: 'condicoes', titulo: 'Condições comerciais e validade' },
   { bloco: 'proximos_passos', titulo: 'Próximos passos' },
+  // T-F3-002 (autorizado pelo champion 29/10): a proposta passa a explicar o que existe
+  // DENTRO do produto e o que ele faz — matérias-primas e procedimentos de uso.
+  { bloco: 'materias_primas', titulo: 'Matérias-primas e o que fazem' },
+  { bloco: 'procedimentos', titulo: 'Procedimentos de uso' },
 ]
 
 export const BLOCOS_FOLDER: { bloco: string; titulo: string }[] = [

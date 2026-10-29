@@ -269,6 +269,36 @@ onRecordUpdateRequest((e) => {
         'Bloco com pendências não pode ser aprovado: ' + pend.join(', ') + ' (RN-3.001/3.002).',
       )
     }
+    // T-F3-002 (CA-3-004/CA-3-006): aprovar exige CONFERÊNCIA contra a fonte declarada.
+    // Divergência registrada ou bloco nunca conferido não vira aprovado — o caminho é
+    // registrar a conferência e resolver a divergência, nunca escolher em silêncio.
+    const conf = r.getString('conferencia')
+    if (conf !== 'conferido') {
+      throw new BadRequestError(
+        'Bloco precisa ser CONFERIDO contra a fonte declarada antes de ser aprovado ' +
+          '(estado atual: ' +
+          (conf || 'nao_conferido') +
+          ') — CA-3-004/CA-3-006.',
+      )
+    }
+    if (!r.getString('fonte_ref')) {
+      throw new BadRequestError(
+        'Informe onde o texto está na fonte (fonte_ref — ex.: "Proposta 2026-0212, seção PAGAMENTO") para a conferência ser auditável (CA-3-006).',
+      )
+    }
+    const diverg = r.get('divergencias')
+    let temDivergencia = false
+    try {
+      const lista = typeof diverg === 'string' ? JSON.parse(diverg || '[]') : diverg || []
+      temDivergencia = Array.isArray(lista) && lista.length > 0
+    } catch (errD) {
+      temDivergencia = false
+    }
+    if (temDivergencia || conf === 'divergente') {
+      throw new BadRequestError(
+        'Há divergência registrada entre fontes neste bloco — resolva a reconciliação antes de aprovar; nenhuma versão é escolhida em silêncio (CA-3-004).',
+      )
+    }
     if (!motivo || motivo.length < 10) {
       throw new BadRequestError(
         'Aprovação de bloco exige motivo (mín. 10 caracteres) — ele fica registrado na auditoria.',
@@ -279,7 +309,17 @@ onRecordUpdateRequest((e) => {
   const aprovandoAgora = statusNovo === 'aprovado' && statusAntes !== 'aprovado'
   const mudouStatus = statusNovo !== statusAntes
 
-  if (mudouStatus || motivo || aprovandoAgora) {
+  // T-F3-002 (CA-3-006): quem conferiu e quando — preenchido pelo servidor, nunca pelo
+  // cliente, para o relatório de reconciliação ter ator e data confiáveis.
+  const confAntes = original.getString('conferencia')
+  const confNovo = r.getString('conferencia')
+  const conferenciaMudou = confNovo !== '' && confNovo !== confAntes
+  if (conferenciaMudou) {
+    r.set('conferido_por', auth ? auth.get('name') || auth.get('email') || auth.id : 'sistema')
+    r.set('conferido_em', new Date().toISOString())
+  }
+
+  if (mudouStatus || motivo || aprovandoAgora || conferenciaMudou) {
     const res = e.next()
     // ao aprovar a nova versão, a anterior passa a "substituido" com trilha (RN-3.003)
     if (aprovandoAgora) {
@@ -305,11 +345,18 @@ onRecordUpdateRequest((e) => {
       ev.set('ator_id', auth ? auth.id : '')
       ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
       ev.set('ator_papel', auth ? auth.get('role') || '' : '')
-      ev.set('acao', aprovandoAgora ? 'aprovar_conteudo' : 'editar_conteudo')
+      ev.set(
+        'acao',
+        aprovandoAgora
+          ? 'aprovar_conteudo'
+          : conferenciaMudou
+            ? 'conferir_conteudo'
+            : 'editar_conteudo',
+      )
       ev.set('pedido_id_ref', r.getString('conteudo_id'))
-      ev.set('campo', 'status')
-      ev.set('antes', statusAntes)
-      ev.set('depois', statusNovo)
+      ev.set('campo', conferenciaMudou && !aprovandoAgora ? 'conferencia' : 'status')
+      ev.set('antes', conferenciaMudou && !aprovandoAgora ? confAntes : statusAntes)
+      ev.set('depois', conferenciaMudou && !aprovandoAgora ? confNovo : statusNovo)
       ev.set('motivo', motivo)
       ev.set('versao', r.getInt('versao') || original.getInt('versao') || 1)
       ev.set('resultado', 'permitido')
