@@ -286,14 +286,18 @@ onRecordUpdateRequest((e) => {
         'Informe onde o texto está na fonte (fonte_ref — ex.: "Proposta 2026-0212, seção PAGAMENTO") para a conferência ser auditável (CA-3-006).',
       )
     }
-    const diverg = r.get('divergencias')
-    let temDivergencia = false
+    // ATENÇÃO JSVM: JSONField volta como slice do Go. Array.isArray() NÃO reconhece slice,
+    // então a checagem precisa ser por serialização — foi assim que a lista VAZIA [] passou
+    // a ser lida como "tem divergência" e travou a aprovação (achado na v0.0.172).
+    let divergTxt = ''
     try {
-      const lista = typeof diverg === 'string' ? JSON.parse(diverg || '[]') : diverg || []
-      temDivergencia = Array.isArray(lista) && lista.length > 0
+      const dv = r.get('divergencias')
+      divergTxt = dv === null || dv === undefined ? '' : String(JSON.stringify(dv) || '')
     } catch (errD) {
-      temDivergencia = false
+      divergTxt = ''
     }
+    const temDivergencia =
+      divergTxt !== '' && divergTxt !== '[]' && divergTxt !== 'null' && divergTxt !== '{}'
     if (temDivergencia || conf === 'divergente') {
       throw new BadRequestError(
         'Há divergência registrada entre fontes neste bloco — resolva a reconciliação antes de aprovar; nenhuma versão é escolhida em silêncio (CA-3-004).',
