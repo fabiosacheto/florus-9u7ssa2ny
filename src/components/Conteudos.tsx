@@ -37,6 +37,18 @@ import {
   type TipoConteudo,
 } from '@/lib/conteudos'
 
+/* T-F3-002: campos de conferência adicionados à coleção (migration 0034) e espelhados
+   aqui — a interface Conteudo abaixo os declara como opcionais para não quebrar os
+   registros antigos que ainda não os têm. */
+interface ConteudoComConferencia extends Conteudo {
+  conferencia?: string
+  fonte_ref?: string
+  conferido_por?: string
+  conferido_em?: string
+  divergencias?: string[]
+  exige_assinatura?: boolean
+}
+
 interface Formulario {
   id: string // id do registro em edição ('' = novo)
   bloco: string
@@ -45,6 +57,9 @@ interface Formulario {
   fonte: string
   vigencia_fim: string
   versao_anterior: string
+  // T-F3-002 (CA-3-004/CA-3-006): onde o texto está na fonte + estado da conferência.
+  fonte_ref: string
+  conferencia: string
 }
 
 const FORM_VAZIO: Formulario = {
@@ -55,6 +70,8 @@ const FORM_VAZIO: Formulario = {
   fonte: '',
   vigencia_fim: VIGENCIA_PADRAO,
   versao_anterior: '',
+  fonte_ref: '',
+  conferencia: 'nao_conferido',
 }
 
 /** Emenda 28/10 — status legível de relance (o selo padrão herdava --primary quase preta). */
@@ -73,7 +90,7 @@ function rotuloDoStatus(status: Conteudo['status']): string {
 
 export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
   const gestor = podeVerTudo()
-  const [itens, setItens] = useState<Conteudo[]>([])
+  const [itens, setItens] = useState<ConteudoComConferencia[]>([])
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(false)
   const [tipo, setTipo] = useState<TipoConteudo>('proposta')
@@ -95,7 +112,7 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
   async function carregar() {
     setCarregando(true)
     try {
-      const lista = await pb.collection('conteudos').getFullList<Conteudo>({
+      const lista = await pb.collection('conteudos').getFullList<ConteudoComConferencia>({
         sort: 'tipo,ordem,versao',
       })
       setItens(lista)
@@ -144,6 +161,8 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       fonte: c.fonte,
       vigencia_fim: (c.vigencia_fim || '').slice(0, 10) || VIGENCIA_PADRAO,
       versao_anterior: c.versao_anterior || '',
+      fonte_ref: c.fonte_ref || '',
+      conferencia: c.conferencia || 'nao_conferido',
     })
     setMotivo('')
   }
@@ -157,6 +176,8 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
       fonte: c.fonte,
       vigencia_fim: (c.vigencia_fim || '').slice(0, 10) || VIGENCIA_PADRAO,
       versao_anterior: c.conteudo_id,
+      fonte_ref: c.fonte_ref || '',
+      conferencia: c.conferencia || 'nao_conferido',
     })
     setMotivo('')
     setConfirmacaoBloco(null)
@@ -197,6 +218,16 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
         versao_anterior: form.versao_anterior,
         responsavel_id: auth?.id || '',
         responsavel_nome: auth?.name || auth?.email || '',
+        // T-F3-002: a conferência contra a fonte declarada é condição para aprovar.
+        fonte_ref: form.fonte_ref.trim(),
+        conferencia: form.conferencia || 'nao_conferido',
+      }
+      // divergências só vão quando existirem: lista vazia por padrão (o servidor recusa
+      // aprovar com divergência registrada — CA-3-004).
+      if (form.conferencia === 'divergente') {
+        corpo.divergencias = JSON.stringify([
+          `Divergência registrada na conferência — ${form.fonte_ref || 'fonte não detalhada'}`,
+        ])
       }
       if (motivo.trim()) corpo.motivo = motivo.trim()
       if (form.id) {
@@ -465,6 +496,22 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                         {vigente.responsavel_nome || '—'}
                         {visivel ? ' · visível ao vendedor' : ' · NÃO visível ao vendedor'}
                       </p>
+                      {/* T-F3-002: conferência visível na linha — é o que permite aprovar. */}
+                      <p className="text-xs">
+                        <span className="text-muted-foreground">Conferência: </span>
+                        {vigente.conferencia === 'conferido' ? (
+                          <strong className="text-emerald-700">✓ conferido com a fonte</strong>
+                        ) : vigente.conferencia === 'divergente' ? (
+                          <strong className="text-destructive">
+                            ✕ divergente — reconciliação aberta
+                          </strong>
+                        ) : (
+                          <strong className="text-amber-700">pendente — ainda não conferido</strong>
+                        )}
+                        {vigente.fonte_ref ? ` · ${vigente.fonte_ref}` : ''}
+                        {vigente.conferido_por ? ` · por ${vigente.conferido_por}` : ''}
+                        {vigente.exige_assinatura ? ' · exige assinatura do cliente' : ''}
+                      </p>
                       {pendencias.length > 0 && (
                         <p className="text-xs text-amber-700">
                           Pendências: {pendencias.map(rotuloPendenciaConteudo).join(' · ')}
@@ -486,6 +533,7 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                     vigente &&
                     vigente.status !== 'aprovado' &&
                     pendencias.length === 0 &&
+                    vigente.conferencia === 'conferido' &&
                     aprovandoId !== vigente.id && (
                       <Button
                         size="sm"
@@ -504,6 +552,17 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                       escolha a fonte.
                     </p>
                   )}
+                  {gestor &&
+                    vigente &&
+                    vigente.status !== 'aprovado' &&
+                    pendencias.length === 0 &&
+                    vigente.conferencia !== 'conferido' && (
+                      <p className="text-xs text-amber-700">
+                        Falta <strong>conferir contra a fonte</strong> (e dizer onde o texto está
+                        nela): clique em <strong>Editar</strong>, preencha a conferência e salve. Só
+                        então a aprovação fica liberada (CA-3-004/CA-3-006).
+                      </p>
+                    )}
                   {gestor && vigente && aprovandoId === vigente.id && (
                     <div className="flex flex-wrap items-end gap-2 rounded-md bg-muted/60 p-2">
                       <div className="flex-1 min-w-[240px] space-y-1">
@@ -616,6 +675,40 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                             onChange={(e) => setMotivo(e.target.value)}
                             placeholder="Ex.: texto revisado pelo comercial"
                           />
+                        </div>
+                      </div>
+                      {/* T-F3-002 (CA-3-004/CA-3-006): conferência contra a fonte é o que
+                          separa "texto bonito" de "texto conferido" — a aprovação depende dela. */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <Label className="text-xs">
+                            Onde está na fonte (obrigatório para aprovar)
+                          </Label>
+                          <Input
+                            value={form.fonte_ref}
+                            onChange={(e) => setForm({ ...form, fonte_ref: e.target.value })}
+                            placeholder="Ex.: Proposta 2026-0212 — seção PAGAMENTO"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs">Conferência contra a fonte</Label>
+                          <Select
+                            value={form.conferencia}
+                            onValueChange={(v) => setForm({ ...form, conferencia: v })}
+                          >
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="nao_conferido">Não conferido</SelectItem>
+                              <SelectItem value="conferido">
+                                Conferido — confere com a fonte
+                              </SelectItem>
+                              <SelectItem value="divergente">
+                                Divergente — abrir reconciliação
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
