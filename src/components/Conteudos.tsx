@@ -659,6 +659,18 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                               ))}
                             </SelectContent>
                           </Select>
+                          {/* Emenda 29/10 (achado do champion no teste): o Select não tinha
+                              como voltar atrás — uma vez escolhida, a fonte não saía mais.
+                              Botão explícito de limpar, visível só quando há seleção. */}
+                          {form.fonte && (
+                            <button
+                              type="button"
+                              className="text-xs text-muted-foreground underline hover:text-foreground"
+                              onClick={() => setForm({ ...form, fonte: '' })}
+                            >
+                              Limpar seleção
+                            </button>
+                          )}
                         </div>
                         <div className="space-y-1">
                           <Label className="text-xs">Vigência até</Label>
@@ -669,7 +681,12 @@ export default function Conteudos({ onVoltar }: { onVoltar: () => void }) {
                           />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-xs">Motivo (mín. 10 para aprovar)</Label>
+                          {/* Emenda 29/10: o rótulo antigo ("Motivo (mín. 10 para aprovar)")
+                              deixava dúvida se era obrigatório também no rascunho. */}
+                          <Label className="text-xs">
+                            Motivo (opcional em "Salvar rascunho" · obrigatório, mín. 10, em "Salvar
+                            e aprovar")
+                          </Label>
                           <Input
                             value={motivo}
                             onChange={(e) => setMotivo(e.target.value)}
