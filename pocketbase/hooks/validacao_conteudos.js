@@ -286,18 +286,35 @@ onRecordUpdateRequest((e) => {
         'Informe onde o texto está na fonte (fonte_ref — ex.: "Proposta 2026-0212, seção PAGAMENTO") para a conferência ser auditável (CA-3-006).',
       )
     }
-    // ATENÇÃO JSVM: JSONField volta como slice do Go. Array.isArray() NÃO reconhece slice,
-    // então a checagem precisa ser por serialização — foi assim que a lista VAZIA [] passou
-    // a ser lida como "tem divergência" e travou a aprovação (achado na v0.0.172).
+    // ATENÇÃO JSVM (achado real na v0.0.172–173): o JSONField chega como []byte do Go.
+    // Array.isArray() não reconhece slice, e JSON.stringify([]byte("[]")) devolve "[91,93]"
+    // — números dos bytes, NÃO "[]". Era isso que fazia a lista VAZIA ser lida como
+    // "tem divergência" e travava toda aprovação. Aqui o texto é normalizado: se vier
+    // como array de bytes, é decodificado de volta para a string JSON.
     let divergTxt = ''
     try {
       const dv = r.get('divergencias')
-      divergTxt = dv === null || dv === undefined ? '' : String(JSON.stringify(dv) || '')
+      if (dv !== null && dv !== undefined) {
+        divergTxt = String(JSON.stringify(dv) || '')
+        const semEspaco = divergTxt.replace(/\s/g, '')
+        // detecta array de bytes: [91,93] / [93] / [] etc.
+        if (/^\[\d+(,\d+)*\]$/.test(semEspaco) && semEspaco !== '[]') {
+          try {
+            const bytes = JSON.parse(semEspaco)
+            let decodificado = ''
+            for (let i = 0; i < bytes.length; i++) decodificado += String.fromCharCode(bytes[i])
+            divergTxt = decodificado
+          } catch (errDec) {
+            // mantém o texto original
+          }
+        }
+      }
     } catch (errD) {
       divergTxt = ''
     }
+    const limpo = divergTxt.replace(/\s/g, '')
     const temDivergencia =
-      divergTxt !== '' && divergTxt !== '[]' && divergTxt !== 'null' && divergTxt !== '{}'
+      limpo !== '' && limpo !== '[]' && limpo !== 'null' && limpo !== '{}' && limpo !== '"[]"'
     if (temDivergencia || conf === 'divergente') {
       throw new BadRequestError(
         'Há divergência registrada entre fontes neste bloco — resolva a reconciliação antes de aprovar; nenhuma versão é escolhida em silêncio (CA-3-004).',
