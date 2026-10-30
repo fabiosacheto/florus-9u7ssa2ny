@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-29T19:35:39.620Z",
+  "generatedAt": "2026-10-30T00:46:48.018Z",
   "collections": [
     {
       "name": "users",
@@ -29,21 +29,31 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "role",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["lead", "vendedor", "gestor", "admin"]
+          "selectValues": [
+            "lead",
+            "vendedor",
+            "gestor",
+            "admin"
+          ]
         }
       ],
       "indexes": [
@@ -139,7 +149,12 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["rascunho", "pendente", "revisao_necessaria", "pronto_para_atendimento"]
+          "selectValues": [
+            "rascunho",
+            "pendente",
+            "revisao_necessaria",
+            "pronto_para_atendimento"
+          ]
         },
         {
           "name": "vendedor_id",
@@ -153,14 +168,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "razao_social",
@@ -263,7 +283,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["sim", "nao"]
+          "selectValues": [
+            "sim",
+            "nao"
+          ]
         },
         {
           "name": "decisor_nome",
@@ -300,7 +323,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["baixa", "normal", "alta", "urgente"]
+          "selectValues": [
+            "baixa",
+            "normal",
+            "alta",
+            "urgente"
+          ]
         },
         {
           "name": "proxima_acao",
@@ -319,7 +347,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["nao_enviado", "pendente", "sincronizado", "erro"]
+          "selectValues": [
+            "nao_enviado",
+            "pendente",
+            "sincronizado",
+            "erro"
+          ]
         },
         {
           "name": "integracao_external_id",
@@ -497,17 +530,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX idx_auditoria_event_id ON auditoria (event_id)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_auditoria_event_id ON auditoria (event_id)"
+      ]
     },
     {
       "name": "produtos",
@@ -549,7 +589,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["mL", "g"]
+          "selectValues": [
+            "mL",
+            "g"
+          ]
         },
         {
           "name": "densidade",
@@ -592,7 +635,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["rascunho", "pendente_aprovacao", "aprovado", "substituido"]
+          "selectValues": [
+            "rascunho",
+            "pendente_aprovacao",
+            "aprovado",
+            "substituido"
+          ]
         },
         {
           "name": "pendencias",
@@ -630,14 +678,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -662,7 +715,10 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["linha", "fonte"]
+          "selectValues": [
+            "linha",
+            "fonte"
+          ]
         },
         {
           "name": "valor",
@@ -700,14 +756,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -768,7 +829,10 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["mL", "g"]
+          "selectValues": [
+            "mL",
+            "g"
+          ]
         },
         {
           "name": "tamanho",
@@ -835,7 +899,11 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["calculado", "nao_calculavel", "revisao_necessaria"]
+          "selectValues": [
+            "calculado",
+            "nao_calculavel",
+            "revisao_necessaria"
+          ]
         },
         {
           "name": "pendencias",
@@ -891,14 +959,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "excecao_minimo",
@@ -966,7 +1039,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["calculado", "revisao_de_preco", "excecao", "aprovado"]
+          "selectValues": [
+            "calculado",
+            "revisao_de_preco",
+            "excecao",
+            "aprovado"
+          ]
         },
         {
           "name": "pendencias",
@@ -1022,14 +1100,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1065,7 +1148,11 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["valor_fixo", "por_unidade", "formula"]
+          "selectValues": [
+            "valor_fixo",
+            "por_unidade",
+            "formula"
+          ]
         },
         {
           "name": "valor",
@@ -1133,14 +1220,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1225,17 +1317,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE INDEX idx_politica_ativo ON politica_investimento (ativo)"]
+      "indexes": [
+        "CREATE INDEX idx_politica_ativo ON politica_investimento (ativo)"
+      ]
     },
     {
       "name": "trilha_preco",
@@ -1364,14 +1463,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "substituido_por",
@@ -1413,7 +1517,10 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["gestor", "admin"]
+          "selectValues": [
+            "gestor",
+            "admin"
+          ]
         },
         {
           "name": "alcada_extra",
@@ -1438,14 +1545,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -1474,7 +1586,10 @@
           "type": "select",
           "required": true,
           "system": false,
-          "selectValues": ["proposta", "folder"]
+          "selectValues": [
+            "proposta",
+            "folder"
+          ]
         },
         {
           "name": "bloco",
@@ -1511,7 +1626,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["rascunho", "pendente_aprovacao", "aprovado", "substituido"]
+          "selectValues": [
+            "rascunho",
+            "pendente_aprovacao",
+            "aprovado",
+            "substituido"
+          ]
         },
         {
           "name": "pendencias",
@@ -1561,21 +1681,30 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "conferencia",
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["nao_conferido", "conferido", "divergente"]
+          "selectValues": [
+            "nao_conferido",
+            "conferido",
+            "divergente"
+          ]
         },
         {
           "name": "fonte_ref",
@@ -1612,6 +1741,212 @@
         "CREATE UNIQUE INDEX idx_conteudos_conteudo_id ON conteudos (conteudo_id)",
         "CREATE INDEX idx_conteudos_tipo_bloco ON conteudos (tipo, bloco)",
         "CREATE INDEX idx_conteudos_status ON conteudos (status)"
+      ]
+    },
+    {
+      "name": "propostas",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (vendedor_id = @request.auth.id && @request.auth.role = 'vendedor')",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (vendedor_id = @request.auth.id && @request.auth.role = 'vendedor')",
+        "create": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || @request.auth.role = 'vendedor'",
+        "update": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (vendedor_id = @request.auth.id && @request.auth.role = 'vendedor')",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "proposta_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "pedido_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "vendedor_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "cliente_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "nome_projeto",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estado",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "rascunho",
+            "revisada",
+            "enviada",
+            "substituida"
+          ]
+        },
+        {
+          "name": "versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "substituido_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "versao_anterior",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "blocos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "produtos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "totais",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "investimento_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "investimento_estado",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "condicoes",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "condicoes_estado",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "padrao",
+            "aguardando_aprovacao",
+            "aprovada"
+          ]
+        },
+        {
+          "name": "validade_dias",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "data_proposta",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "validade_ate",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pendencias",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pendencias_envio",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "revisado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "revisado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fonte",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "responsavel_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_propostas_proposta_id ON propostas (proposta_id)",
+        "CREATE INDEX idx_propostas_pedido ON propostas (pedido_id)",
+        "CREATE INDEX idx_propostas_estado ON propostas (estado)"
       ]
     }
   ]

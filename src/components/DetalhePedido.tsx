@@ -23,6 +23,7 @@ import { ClientResponseError } from 'pocketbase'
 import { podeTrocarResponsavel } from '@/lib/papeis'
 import { gerarProximoNumero } from '@/lib/numeroPedido'
 import Investimento from './Investimento'
+import PropostaPainel from './PropostaPainel'
 
 interface ItemProduto {
   id: string
@@ -591,6 +592,10 @@ export default function DetalhePedido({ pedido, onEditar, onVoltar }: DetalhePed
 
         {/* ======== INVESTIMENTO DO PEDIDO (T-F2-005) — leitura gestor/admin ======== */}
         {podeGovernar && <Investimento pedidoId={pedido.pedido_id} />}
+
+        {/* ======== PROPOSTA COMERCIAL (T-F3-003) — vendedor monta e revisa ========
+            Versão substituída não monta proposta: a linhagem parte da versão vigente. */}
+        {!pedido.substituido_por && <PropostaPainel pedidoId={pedido.pedido_id} />}
 
         {/* Ação — versão substituída não abre edição: o banner do topo já explica; sem redundância */}
         <div className="flex gap-3 pt-2 border-t">

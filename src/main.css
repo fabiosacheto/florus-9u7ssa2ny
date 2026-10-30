@@ -108,6 +108,34 @@
     --chart-5: 10 100% 50%;
   }
 
+  /* T-F3-003 — impressão da proposta: Cmd+P (macOS) / Ctrl+P gera o PDF só do documento.
+     Esconde cabeçalho, botões, alertas de pendência e o resto da aplicação; o documento
+     mantém a largura de página e as cores de alerta (print-color-adjust). */
+  @media print {
+    body * {
+      visibility: hidden;
+    }
+    #proposta-documento,
+    #proposta-documento * {
+      visibility: visible;
+    }
+    #proposta-documento {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+      box-shadow: none !important;
+      border: none !important;
+    }
+    #proposta-documento .bg-emerald-50 {
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    @page {
+      margin: 12mm;
+    }
+  }
+
   /* NEVER REMOVE THIS */
   section[aria-label='Notifications alt+T'] {
     padding: 0 !important;
