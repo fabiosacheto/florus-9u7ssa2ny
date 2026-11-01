@@ -462,7 +462,18 @@ onRecordCreateRequest((e) => {
   // Indicar quais amostras o cliente aprovou é CONDIÇÃO para a Florus aceitar a proposta —
   // não é logística de amostra: é conteúdo do documento. A tabela vai na proposta com
   // ID · descrição · lote · validade e o cliente indica nela o que aprovou, antes de assinar.
+  // PRÉ-PREENCHIMENTO (decisão do champion 30/10): a lista nasce a partir dos PRODUTOS da
+  // proposta — ID e descrição vêm do catálogo; o vendedor completa lote e validade.
   const amostras = []
+  for (const l of linhas) {
+    amostras.push({
+      produto_id: l.produto_id || '',
+      descricao: l.produto || '',
+      lote: '',
+      validade: '',
+      aprovada: false,
+    })
+  }
   try {
     // ACHADO REAL (30/10, duas voltas): `body.amostras` NÃO chega utilizável no hook (ora
     // string JSON — e `for...of` na string iterava os CARACTERES, gravando 87 amostras em
@@ -485,17 +496,21 @@ onRecordCreateRequest((e) => {
       }
     }
     if (bruto && bruto.length && typeof bruto !== 'string') {
+      // o que veio do registro MANDA sobre o pré-preenchimento; lista vazia não apaga a base
+      const vindas = []
       for (const a of bruto) {
-        const descricao = String(a.descricao || a.produto || '').trim()
-        const lote = String(a.lote || '').trim()
-        const validade = String(a.validade || '').trim()
-        amostras.push({
+        if (!a || typeof a !== 'object') continue
+        vindas.push({
           produto_id: String(a.produto_id || ''),
-          descricao: descricao,
-          lote: lote,
-          validade: validade,
+          descricao: String(a.descricao || a.produto || '').trim(),
+          lote: String(a.lote || '').trim(),
+          validade: String(a.validade || '').trim(),
           aprovada: a.aprovada === true,
         })
+      }
+      if (vindas.length > 0) {
+        amostras.length = 0
+        for (const v of vindas) amostras.push(v)
       }
     }
   } catch (err) {
@@ -511,16 +526,22 @@ onRecordCreateRequest((e) => {
   } else {
     const incompletas = []
     for (const a of amostras) {
-      if (!a.descricao || !a.lote || !a.validade) {
-        incompletas.push(a.descricao || a.produto_id || 'amostra sem descrição')
+      const faltando = []
+      if (!a.produto_id) faltando.push('ID')
+      if (!a.descricao) faltando.push('descrição')
+      if (!a.lote) faltando.push('lote')
+      if (!a.validade) faltando.push('validade')
+      if (faltando.length > 0) {
+        incompletas.push(
+          (a.descricao || a.produto_id || 'amostra') + ' (falta ' + faltando.join(', ') + ')',
+        )
       }
     }
     if (incompletas.length > 0) {
       pend(
         'amostras_incompletas',
-        'Amostra sem lote ou sem validade: ' +
-          incompletas.join(' · ') +
-          ' — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade).',
+        'Complete as amostras — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade): ' +
+          incompletas.join(' · '),
         true,
         'Vendedor (amostras)',
       )
@@ -996,10 +1017,18 @@ onRecordUpdateRequest((e) => {
         'Registre ao menos uma amostra — a proposta só é aceita com a indicação das amostras aprovadas (ID · descrição · lote · validade).',
       )
     }
-    let semDado = []
-    for (const a of lista)
-      if (!a.descricao || !a.lote || !a.validade)
-        semDado.push(a.descricao || a.produto_id || 'sem descrição')
+    const semDado = []
+    for (const a of lista) {
+      const faltando = []
+      if (!a.produto_id) faltando.push('ID')
+      if (!a.descricao) faltando.push('descrição')
+      if (!a.lote) faltando.push('lote')
+      if (!a.validade) faltando.push('validade')
+      if (faltando.length > 0)
+        semDado.push(
+          (a.descricao || a.produto_id || 'amostra') + ' (falta ' + faltando.join(', ') + ')',
+        )
+    }
     r.set('amostras', JSON.stringify(lista))
     // reconstruir pendências de amostra
     const novas = []
@@ -1016,9 +1045,8 @@ onRecordUpdateRequest((e) => {
       novas.push({
         codigo: 'amostras_incompletas',
         rotulo:
-          'Amostra sem lote ou sem validade: ' +
-          semDado.join(' · ') +
-          ' — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade).',
+          'Complete as amostras — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade): ' +
+          semDado.join(' · '),
         bloqueia_envio: true,
         dono: 'Vendedor (amostras)',
       })

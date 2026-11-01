@@ -121,6 +121,24 @@ function CorpoDoBloco({ corpo }: { corpo: string }) {
   )
 }
 
+const MARCADOR_AMOSTRAS = '{{amostras_aprovadas}}'
+
+/** Quebra o corpo do bloco no marcador da tabela de amostras, preservando a ordem do texto.
+    Se o marcador não existir (texto antigo), a tabela vai ao fim do bloco. */
+function segmentos(corpo: string): { tipo: 'texto' | 'amostras'; texto?: string }[] {
+  const bruto = corpo || ''
+  if (bruto.indexOf(MARCADOR_AMOSTRAS) < 0) {
+    return [{ tipo: 'texto', texto: bruto }, { tipo: 'amostras' }]
+  }
+  const partes = bruto.split(MARCADOR_AMOSTRAS)
+  const saida: { tipo: 'texto' | 'amostras'; texto?: string }[] = []
+  partes.forEach((p, i) => {
+    if (p.trim()) saida.push({ tipo: 'texto', texto: p })
+    if (i < partes.length - 1) saida.push({ tipo: 'amostras' })
+  })
+  return saida
+}
+
 export default function PropostaDocumento({ proposta }: Props) {
   const blocos = parseJson<BlocoProposta[]>(proposta.blocos, [])
   const linhas = parseJson<LinhaProposta[]>(proposta.produtos, [])
@@ -249,9 +267,25 @@ export default function PropostaDocumento({ proposta }: Props) {
                 {b.titulo}
               </h3>
             )}
-            <CorpoDoBloco corpo={b.corpo} />
-            {b.bloco === 'investimento' && tabelaProdutos}
-            {b.bloco === 'proximos_passos' && <TabelaAmostras amostras={amostras} />}
+            {b.bloco === 'proximos_passos' ? (
+              // A tabela de amostras entra NO LUGAR do marcador {{amostras_aprovadas}} —
+              // antes ela caía depois da assinatura e o marcador ficava visível no texto
+              // (achado do champion, 30/10, com imagem).
+              <div className="space-y-1">
+                {segmentos(b.corpo).map((seg, i) =>
+                  seg.tipo === 'amostras' ? (
+                    <TabelaAmostras key={'am' + i} amostras={amostras} />
+                  ) : (
+                    <CorpoDoBloco key={'tx' + i} corpo={seg.texto} />
+                  ),
+                )}
+              </div>
+            ) : (
+              <>
+                <CorpoDoBloco corpo={b.corpo} />
+                {b.bloco === 'investimento' && tabelaProdutos}
+              </>
+            )}
           </section>
         )
       })}
