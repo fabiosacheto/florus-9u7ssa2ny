@@ -764,14 +764,19 @@ onRecordUpdateRequest((e) => {
   const estadoNovo = r.getString('estado')
 
   // ---- snapshot imutável: o documento congelado não é editado no lugar (RN-3.006 → T-F3-004) --
+  // ACHADO REAL (30/10): este bloco ficava ANTES das ações e barrava `registrar_amostras`, que
+  // legitimamente altera o campo do snapshot enquanto a proposta é rascunho. Cada ação tem a
+  // sua própria checagem de estado; aqui só as alterações NÃO declaradas são negadas.
+  const ACOES_QUE_MEXEM_NO_SNAPSHOT = ['registrar_amostras']
   if (
-    r.getString('blocos') !== original.getString('blocos') ||
-    r.getString('produtos') !== original.getString('produtos') ||
-    r.getString('totais') !== original.getString('totais') ||
-    r.getString('amostras') !== original.getString('amostras') ||
-    r.getString('proposta_id') !== original.getString('proposta_id') ||
-    r.getString('pedido_id') !== original.getString('pedido_id') ||
-    r.getString('vendedor_id') !== original.getString('vendedor_id')
+    ACOES_QUE_MEXEM_NO_SNAPSHOT.indexOf(acao) < 0 &&
+    (r.getString('blocos') !== original.getString('blocos') ||
+      r.getString('produtos') !== original.getString('produtos') ||
+      r.getString('totais') !== original.getString('totais') ||
+      r.getString('amostras') !== original.getString('amostras') ||
+      r.getString('proposta_id') !== original.getString('proposta_id') ||
+      r.getString('pedido_id') !== original.getString('pedido_id') ||
+      r.getString('vendedor_id') !== original.getString('vendedor_id'))
   ) {
     negar(
       'editar_proposta',
