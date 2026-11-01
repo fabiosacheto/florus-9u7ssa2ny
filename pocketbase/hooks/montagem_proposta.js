@@ -464,18 +464,27 @@ onRecordCreateRequest((e) => {
   // ID · descrição · lote · validade e o cliente indica nela o que aprovou, antes de assinar.
   const amostras = []
   try {
-    // ACHADO REAL (30/10): o JSVM entrega o campo do corpo como STRING JSON, não array —
-    // `for...of` sobre a string iterava os CARACTERES e gravava N registros vazios
-    // (87 caracteres → 87 amostras em branco). Normalizar antes de percorrer.
-    let bruto = body.amostras
-    if (typeof bruto === 'string') {
-      try {
-        bruto = JSON.parse(bruto)
-      } catch (e) {
-        bruto = []
+    // ACHADO REAL (30/10, duas voltas): `body.amostras` NÃO chega utilizável no hook (ora
+    // string JSON — e `for...of` na string iterava os CARACTERES, gravando 87 amostras em
+    // branco — ora vazio). O caminho confiável é o CAMPO do registro, que o PocketBase já
+    // vincula do corpo: JSONField lido como texto e decodificado.
+    let bruto = r.getString('amostras')
+    try {
+      bruto = bruto ? JSON.parse(bruto) : []
+    } catch (e) {
+      bruto = []
+    }
+    if ((!bruto || !bruto.length) && body.amostras) {
+      bruto = body.amostras
+      if (typeof bruto === 'string') {
+        try {
+          bruto = JSON.parse(bruto)
+        } catch (e2) {
+          bruto = []
+        }
       }
     }
-    if (bruto && bruto.length) {
+    if (bruto && bruto.length && typeof bruto !== 'string') {
       for (const a of bruto) {
         const descricao = String(a.descricao || a.produto || '').trim()
         const lote = String(a.lote || '').trim()
@@ -951,16 +960,24 @@ onRecordUpdateRequest((e) => {
     }
     const lista = []
     try {
-      // mesmo cuidado do CREATE: corpo pode chegar como string JSON (achado 30/10)
-      let bruto = body.amostras || []
-      if (typeof bruto === 'string') {
-        try {
-          bruto = JSON.parse(bruto)
-        } catch (e) {
-          bruto = []
+      // mesmo caminho do CREATE: campo do registro (vinculado do corpo), decodificado.
+      let bruto = r.getString('amostras')
+      try {
+        bruto = bruto ? JSON.parse(bruto) : []
+      } catch (e) {
+        bruto = []
+      }
+      if ((!bruto || !bruto.length) && body.amostras) {
+        bruto = body.amostras
+        if (typeof bruto === 'string') {
+          try {
+            bruto = JSON.parse(bruto)
+          } catch (e2) {
+            bruto = []
+          }
         }
       }
-      if (!bruto || typeof bruto.length !== 'number') bruto = []
+      if (!bruto || typeof bruto === 'string' || typeof bruto.length !== 'number') bruto = []
       for (const a of bruto) {
         if (!a || typeof a !== 'object') continue
         lista.push({
