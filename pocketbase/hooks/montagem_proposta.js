@@ -464,7 +464,17 @@ onRecordCreateRequest((e) => {
   // ID · descrição · lote · validade e o cliente indica nela o que aprovou, antes de assinar.
   const amostras = []
   try {
-    const bruto = body.amostras
+    // ACHADO REAL (30/10): o JSVM entrega o campo do corpo como STRING JSON, não array —
+    // `for...of` sobre a string iterava os CARACTERES e gravava N registros vazios
+    // (87 caracteres → 87 amostras em branco). Normalizar antes de percorrer.
+    let bruto = body.amostras
+    if (typeof bruto === 'string') {
+      try {
+        bruto = JSON.parse(bruto)
+      } catch (e) {
+        bruto = []
+      }
+    }
     if (bruto && bruto.length) {
       for (const a of bruto) {
         const descricao = String(a.descricao || a.produto || '').trim()
@@ -941,8 +951,18 @@ onRecordUpdateRequest((e) => {
     }
     const lista = []
     try {
-      const bruto = body.amostras || []
+      // mesmo cuidado do CREATE: corpo pode chegar como string JSON (achado 30/10)
+      let bruto = body.amostras || []
+      if (typeof bruto === 'string') {
+        try {
+          bruto = JSON.parse(bruto)
+        } catch (e) {
+          bruto = []
+        }
+      }
+      if (!bruto || typeof bruto.length !== 'number') bruto = []
       for (const a of bruto) {
+        if (!a || typeof a !== 'object') continue
         lista.push({
           produto_id: String(a.produto_id || ''),
           descricao: String(a.descricao || a.produto || '').trim(),
