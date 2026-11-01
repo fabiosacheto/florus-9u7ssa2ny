@@ -53,6 +53,16 @@ export interface CondicoesProposta {
   descricao: string
 }
 
+/** Amostra aprovada pelo cliente — CONTEÚDO da proposta, não logística.
+    Indicar quais amostras foram aprovadas é condição para a Florus aceitar (champion 30/10). */
+export interface AmostraProposta {
+  produto_id: string
+  descricao: string
+  lote: string
+  validade: string
+  aprovada: boolean
+}
+
 export interface BlocoProposta {
   conteudo_id: string
   bloco: string
@@ -78,6 +88,7 @@ export interface Proposta {
   blocos: string | BlocoProposta[]
   produtos: string | LinhaProposta[]
   totais: string | TotaisProposta
+  amostras: string | AmostraProposta[]
   investimento_id: string
   investimento_estado: string
   condicoes: string | CondicoesProposta

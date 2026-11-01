@@ -458,6 +458,68 @@ onRecordCreateRequest((e) => {
     )
   }
 
+  // ---- AMOSTRAS APROVADAS (correção do champion 30/10) ----
+  // Indicar quais amostras o cliente aprovou é CONDIÇÃO para a Florus aceitar a proposta —
+  // não é logística de amostra: é conteúdo do documento. A tabela vai na proposta com
+  // ID · descrição · lote · validade e o cliente indica nela o que aprovou, antes de assinar.
+  const amostras = []
+  try {
+    const bruto = body.amostras
+    if (bruto && bruto.length) {
+      for (const a of bruto) {
+        const descricao = String(a.descricao || a.produto || '').trim()
+        const lote = String(a.lote || '').trim()
+        const validade = String(a.validade || '').trim()
+        amostras.push({
+          produto_id: String(a.produto_id || ''),
+          descricao: descricao,
+          lote: lote,
+          validade: validade,
+          aprovada: a.aprovada === true,
+        })
+      }
+    }
+  } catch (err) {
+    console.error('propostas: amostras inválidas', err)
+  }
+  if (amostras.length === 0) {
+    pend(
+      'amostras_nao_registradas',
+      'Nenhuma amostra aprovada registrada — a proposta só é aceita pela Florus com a indicação das amostras aprovadas pelo cliente (ID · descrição · lote · validade). Registre as amostras enviadas.',
+      true,
+      'Vendedor (amostras)',
+    )
+  } else {
+    const incompletas = []
+    for (const a of amostras) {
+      if (!a.descricao || !a.lote || !a.validade) {
+        incompletas.push(a.descricao || a.produto_id || 'amostra sem descrição')
+      }
+    }
+    if (incompletas.length > 0) {
+      pend(
+        'amostras_incompletas',
+        'Amostra sem lote ou sem validade: ' +
+          incompletas.join(' · ') +
+          ' — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade).',
+        true,
+        'Vendedor (amostras)',
+      )
+    }
+    let semAprovacao = 0
+    for (const a of amostras) if (!a.aprovada) semAprovacao++
+    if (semAprovacao > 0) {
+      pend(
+        'amostras_sem_aprovacao',
+        'Amostra(s) sem aprovação do cliente registrada (' +
+          semAprovacao +
+          ') — o cliente indica no retorno assinado quais aprovou.',
+        false,
+        'Cliente (no aceite)',
+      )
+    }
+  }
+
   // ---- validade (padrão 15 dias — decisão do champion 29/10) ----
   let validadeDias = 15
   const vd = r.getInt('validade_dias')
@@ -528,8 +590,6 @@ onRecordCreateRequest((e) => {
     credito: credito > 0 ? brl(credito) : 'R$ 0,00 (sem crédito a abater)',
     sinal: brl(sinalValor) + ' (' + aceitePct + '% no aceite da proposta)',
     saldo: brl(saldoValor) + ' (' + terminoPct + '% no término da produção)',
-    amostras_aprovadas:
-      'Tabela de amostras aprovadas (ID · descrição do produto · lote · validade) — preenchida no aceite, na fase de amostras.',
   }
   const blocosSnapshot = []
   for (const b of blocosAprovados) {
@@ -570,13 +630,6 @@ onRecordCreateRequest((e) => {
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
   })
 
-  pend(
-    'amostras_pendentes',
-    'A tabela de amostras aprovadas pelo cliente (ID · produto · lote · validade) é preenchida na fase de amostras — o bloco de próximos passos traz o espaço reservado.',
-    false,
-    'Fase 4 (amostras)',
-  )
-
   // ---- congela ----
   r.set('proposta_id', propostaId)
   r.set('estado', 'rascunho') // RN-3.005 — nasce rascunho, sempre
@@ -584,6 +637,7 @@ onRecordCreateRequest((e) => {
   r.set('cliente_nome', pedido.getString('razao_social') || pedido.getString('nome_fantasia'))
   r.set('nome_projeto', pedido.getString('nome_projeto'))
   r.set('blocos', JSON.stringify(blocosSnapshot))
+  r.set('amostras', JSON.stringify(amostras))
   r.set('produtos', JSON.stringify(linhas))
   r.set('totais', JSON.stringify(totais))
   r.set('investimento_id', investimento ? investimento.id : '')
@@ -714,6 +768,7 @@ onRecordUpdateRequest((e) => {
     r.getString('blocos') !== original.getString('blocos') ||
     r.getString('produtos') !== original.getString('produtos') ||
     r.getString('totais') !== original.getString('totais') ||
+    r.getString('amostras') !== original.getString('amostras') ||
     r.getString('proposta_id') !== original.getString('proposta_id') ||
     r.getString('pedido_id') !== original.getString('pedido_id') ||
     r.getString('vendedor_id') !== original.getString('vendedor_id')
@@ -864,6 +919,90 @@ onRecordUpdateRequest((e) => {
       'aprovada',
       'permitido',
       motivo,
+    )
+    return res
+  }
+
+  // ---- registrar/atualizar as amostras (correção do champion 30/10) ----
+  // As amostras são conteúdo do documento e podem ser registradas enquanto a proposta é
+  // rascunho. Depois de revisada, viram parte do que o cliente recebeu: nova versão (T-F3-004).
+  if (acao === 'registrar_amostras') {
+    if (estadoAntes !== 'rascunho') {
+      negar(
+        'registrar_amostras_proposta',
+        'As amostras de uma proposta revisada não mudam no lugar — gere uma nova versão (T-F3-004) para preservar o que o cliente recebeu.',
+        'Tentativa de alterar amostras de proposta já revisada.',
+      )
+    }
+    const lista = []
+    try {
+      const bruto = body.amostras || []
+      for (const a of bruto) {
+        lista.push({
+          produto_id: String(a.produto_id || ''),
+          descricao: String(a.descricao || a.produto || '').trim(),
+          lote: String(a.lote || '').trim(),
+          validade: String(a.validade || '').trim(),
+          aprovada: a.aprovada === true,
+        })
+      }
+    } catch (err) {
+      throw new BadRequestError('Lista de amostras inválida.')
+    }
+    if (lista.length === 0) {
+      throw new BadRequestError(
+        'Registre ao menos uma amostra — a proposta só é aceita com a indicação das amostras aprovadas (ID · descrição · lote · validade).',
+      )
+    }
+    let semDado = []
+    for (const a of lista)
+      if (!a.descricao || !a.lote || !a.validade)
+        semDado.push(a.descricao || a.produto_id || 'sem descrição')
+    r.set('amostras', JSON.stringify(lista))
+    // reconstruir pendências de amostra
+    const novas = []
+    for (const p of lerPendencias()) {
+      if (
+        p &&
+        p.codigo !== 'amostras_nao_registradas' &&
+        p.codigo !== 'amostras_incompletas' &&
+        p.codigo !== 'amostras_sem_aprovacao'
+      )
+        novas.push(p)
+    }
+    if (semDado.length > 0) {
+      novas.push({
+        codigo: 'amostras_incompletas',
+        rotulo:
+          'Amostra sem lote ou sem validade: ' +
+          semDado.join(' · ') +
+          ' — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade).',
+        bloqueia_envio: true,
+        dono: 'Vendedor (amostras)',
+      })
+    }
+    let semAprov = 0
+    for (const a of lista) if (!a.aprovada) semAprov++
+    if (semAprov > 0) {
+      novas.push({
+        codigo: 'amostras_sem_aprovacao',
+        rotulo:
+          'Amostra(s) sem aprovação do cliente registrada (' +
+          semAprov +
+          ') — o cliente indica no retorno assinado quais aprovou.',
+        bloqueia_envio: false,
+        dono: 'Cliente (no aceite)',
+      })
+    }
+    recalcPendencias(novas)
+    const res = e.next()
+    registrar(
+      'registrar_amostras_proposta',
+      'amostras',
+      String(lista.length) + ' amostra(s)',
+      lista.length + ' registrada(s)',
+      'permitido',
+      motivo || 'Registro das amostras enviadas ao cliente (' + lista.length + ')',
     )
     return res
   }

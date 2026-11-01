@@ -32,7 +32,9 @@ import {
   fmtData,
   parseJson,
   pendenciaLegivel,
+  type AmostraProposta,
   type CondicoesProposta,
+  type LinhaProposta,
   type PendenciaProposta,
   type Proposta,
 } from '@/lib/propostas'
@@ -81,6 +83,11 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
   const [motivoCondicoes, setMotivoCondicoes] = useState('')
 
   const [motivoAprovacao, setMotivoAprovacao] = useState('')
+  // Amostras (correção do champion 30/10): conteúdo do documento, obrigatório para o aceite.
+  const [editandoAmostras, setEditandoAmostras] = useState(false)
+  const [linhasAmostras, setLinhasAmostras] = useState<
+    { produto_id: string; descricao: string; lote: string; validade: string; aprovada: boolean }[]
+  >([])
 
   const carregar = useCallback(async () => {
     if (!pedidoId) return
@@ -224,6 +231,66 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
     }
   }
 
+  function abrirAmostras() {
+    const atuais = selecionada
+      ? parseJson<AmostraProposta[]>(selecionada.amostras, [])
+      : ([] as AmostraProposta[])
+    const base =
+      atuais.length > 0
+        ? atuais.map((a) => ({ ...a }))
+        : (parseJson<LinhaProposta[]>(selecionada?.produtos ?? '[]', []).map((l) => ({
+            produto_id: l.produto_id || '',
+            descricao: l.produto || '',
+            lote: '',
+            validade: '',
+            aprovada: false,
+          })) as {
+            produto_id: string
+            descricao: string
+            lote: string
+            validade: string
+            aprovada: boolean
+          }[])
+    setLinhasAmostras(base)
+    setEditandoAmostras(true)
+    setErro('')
+    setAviso('')
+  }
+
+  function mudarAmostra(i: number, campo: string, valor: string | boolean) {
+    setLinhasAmostras((atual) => atual.map((a, idx) => (idx === i ? { ...a, [campo]: valor } : a)))
+  }
+
+  async function salvarAmostras() {
+    if (!selecionada?.id) return
+    const preenchidas = linhasAmostras.filter((a) => a.descricao.trim() || a.lote.trim())
+    if (preenchidas.length === 0) {
+      setErro(
+        'Registre ao menos uma amostra com lote — a proposta só é aceita com a indicação das amostras aprovadas.',
+      )
+      return
+    }
+    setSalvando(true)
+    setErro('')
+    setAviso('')
+    try {
+      await pb.collection('propostas').update(selecionada.id, {
+        acao: 'registrar_amostras',
+        amostras: preenchidas,
+        motivo: 'Registro das amostras enviadas ao cliente (T-F3-003)',
+      })
+      await carregar()
+      setEditandoAmostras(false)
+      setAviso(
+        'Amostras registradas na proposta — o cliente indica no retorno assinado quais aprovou.',
+      )
+    } catch (e) {
+      setErro(mensagemDoErro(e))
+    } finally {
+      setSalvando(false)
+    }
+  }
+
   function imprimir() {
     window.print()
   }
@@ -290,6 +357,17 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
               </Button>
             )}
             {rascunho && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="bg-white"
+                onClick={abrirAmostras}
+                disabled={salvando || editandoAmostras}
+              >
+                Registrar amostras aprovadas
+              </Button>
+            )}
+            {rascunho && (
               <Button size="sm" onClick={revisar} disabled={salvando || bloqueios.length > 0}>
                 {salvando ? 'Salvando…' : 'Marcar como revisada'}
               </Button>
@@ -297,7 +375,8 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
           </div>
           <p className="mt-1 text-[11px] text-sky-800">
             “Imprimir / Salvar PDF” abre a janela de impressão do navegador — escolha “Salvar como
-            PDF” no destino. Alteração de condições fica pendente até um gestor aprovar.
+            PDF” no destino. Alteração de condições fica pendente até um gestor aprovar. As amostras
+            aprovadas são condição para a Florus aceitar a proposta.
           </p>
         </div>
       )}
@@ -392,6 +471,103 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
               </div>
             )}
           </div>
+
+          {editandoAmostras && (
+            <div className="space-y-2 rounded-md border-2 border-emerald-300 bg-emerald-50 px-3 py-2">
+              <p className="text-sm font-medium text-emerald-900">
+                Amostras aprovadas — a proposta só é aceita pela Florus com esta indicação (ID ·
+                descrição · lote · validade).
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left text-emerald-900">
+                      <th className="px-1 py-1">Aprovada</th>
+                      <th className="px-1 py-1">ID</th>
+                      <th className="px-1 py-1">Descrição do produto</th>
+                      <th className="px-1 py-1">Lote</th>
+                      <th className="px-1 py-1">Validade</th>
+                      <th className="px-1 py-1"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {linhasAmostras.map((a, i) => (
+                      <tr key={i}>
+                        <td className="px-1 py-1">
+                          <input
+                            type="checkbox"
+                            checked={a.aprovada}
+                            onChange={(e) => mudarAmostra(i, 'aprovada', e.target.checked)}
+                          />
+                        </td>
+                        <td className="px-1 py-1">
+                          <Input
+                            className="h-8 w-24 bg-white"
+                            value={a.produto_id}
+                            onChange={(e) => mudarAmostra(i, 'produto_id', e.target.value)}
+                          />
+                        </td>
+                        <td className="px-1 py-1">
+                          <Input
+                            className="h-8 bg-white"
+                            value={a.descricao}
+                            onChange={(e) => mudarAmostra(i, 'descricao', e.target.value)}
+                          />
+                        </td>
+                        <td className="px-1 py-1">
+                          <Input
+                            className="h-8 w-28 bg-white"
+                            value={a.lote}
+                            onChange={(e) => mudarAmostra(i, 'lote', e.target.value)}
+                          />
+                        </td>
+                        <td className="px-1 py-1">
+                          <Input
+                            className="h-8 w-28 bg-white"
+                            placeholder="MM/AAAA"
+                            value={a.validade}
+                            onChange={(e) => mudarAmostra(i, 'validade', e.target.value)}
+                          />
+                        </td>
+                        <td className="px-1 py-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              setLinhasAmostras((atual) => atual.filter((_, idx) => idx !== i))
+                            }
+                          >
+                            Remover
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="bg-white"
+                  onClick={() =>
+                    setLinhasAmostras((atual) => [
+                      ...atual,
+                      { produto_id: '', descricao: '', lote: '', validade: '', aprovada: false },
+                    ])
+                  }
+                >
+                  + Adicionar amostra
+                </Button>
+                <Button size="sm" onClick={salvarAmostras} disabled={salvando}>
+                  {salvando ? 'Salvando…' : 'Salvar amostras'}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setEditandoAmostras(false)}>
+                  Cancelar
+                </Button>
+              </div>
+            </div>
+          )}
 
           {editandoCondicoes && (
             <div className="space-y-2 rounded-md border-2 border-sky-300 bg-sky-50 px-3 py-2">

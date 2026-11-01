@@ -14,6 +14,7 @@ import {
   fmtData,
   fmtNum,
   parseJson,
+  type AmostraProposta,
   type BlocoProposta,
   type CondicoesProposta,
   type LinhaProposta,
@@ -27,6 +28,64 @@ interface Props {
 
 /** Uma seção de texto do bloco: título em destaque e corpo, com as linhas de ALERTA
     (linhas em CAIXA ALTA do documento original) realçadas em verde. */
+/** Tabela AMOSTRAS APROVADAS PELO CLIENTE — a mesma do documento Florus (2026-0212):
+    ID · Descrição do produto · Lote · Validade, com o espaço para o cliente indicar e
+    assinar. Correção do champion (30/10): indicar as amostras aprovadas é CONDIÇÃO para a
+    proposta ser aceita — não é logística de fase posterior. */
+function TabelaAmostras({ amostras }: { amostras: AmostraProposta[] }) {
+  const linhas: AmostraProposta[] =
+    amostras.length > 0
+      ? amostras
+      : Array.from({ length: 4 }, () => ({
+          produto_id: '',
+          descricao: '',
+          lote: '',
+          validade: '',
+          aprovada: false,
+        }))
+  return (
+    <div className="mt-2 overflow-x-auto">
+      <table className="w-full border-collapse text-[12px]">
+        <thead>
+          <tr className="bg-emerald-50 text-emerald-900">
+            <th className="border border-emerald-200 px-2 py-1 text-left font-semibold w-16">
+              Aprovada
+            </th>
+            <th className="border border-emerald-200 px-2 py-1 text-left font-semibold">ID</th>
+            <th className="border border-emerald-200 px-2 py-1 text-left font-semibold">
+              Descrição do Produto
+            </th>
+            <th className="border border-emerald-200 px-2 py-1 text-left font-semibold">Lote</th>
+            <th className="border border-emerald-200 px-2 py-1 text-left font-semibold">
+              Validade
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {linhas.map((a, i) => (
+            <tr key={i}>
+              <td className="border border-neutral-200 px-2 py-1 text-center">
+                {a.descricao || a.produto_id ? (a.aprovada ? '☑' : '☐') : '☐'}
+              </td>
+              <td className="border border-neutral-200 px-2 py-1 font-mono">
+                {a.produto_id || ''}
+              </td>
+              <td className="border border-neutral-200 px-2 py-1">{a.descricao || ''}</td>
+              <td className="border border-neutral-200 px-2 py-1">{a.lote || ''}</td>
+              <td className="border border-neutral-200 px-2 py-1">{a.validade || ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {amostras.length === 0 && (
+        <p className="mt-1 text-[11px] text-neutral-500">
+          Tabela a preencher: o cliente indica neste quadro as amostras que aprovou.
+        </p>
+      )}
+    </div>
+  )
+}
+
 function CorpoDoBloco({ corpo }: { corpo: string }) {
   const linhas = (corpo || '').split('\n')
   return (
@@ -71,6 +130,7 @@ export default function PropostaDocumento({ proposta }: Props) {
     servicos: 0,
     total: 0,
   })
+  const amostras = parseJson<AmostraProposta[]>(proposta.amostras, [])
   const cond = parseJson<CondicoesProposta>(proposta.condicoes, {
     aceite_pct: CONDICOES_PADRAO.aceite_pct,
     termino_pct: CONDICOES_PADRAO.termino_pct,
@@ -191,6 +251,7 @@ export default function PropostaDocumento({ proposta }: Props) {
             )}
             <CorpoDoBloco corpo={b.corpo} />
             {b.bloco === 'investimento' && tabelaProdutos}
+            {b.bloco === 'proximos_passos' && <TabelaAmostras amostras={amostras} />}
           </section>
         )
       })}
