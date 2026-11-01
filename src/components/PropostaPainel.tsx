@@ -364,17 +364,6 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
               Sinal {fmtBRL(cond?.sinal_valor)} · saldo {fmtBRL(cond?.saldo_valor)}
               {cond && cond.credito > 0 ? ` · crédito abatido ${fmtBRL(cond.credito)}` : ''}
             </p>
-            {rascunho && !editandoCondicoes && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-2 bg-white"
-                onClick={abrirCondicoes}
-                disabled={salvando}
-              >
-                Alterar condições de pagamento
-              </Button>
-            )}
             {precisaAprovacao && (
               <div className="mt-2 space-y-2">
                 <p className="text-xs font-medium">
