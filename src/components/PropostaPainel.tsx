@@ -250,34 +250,8 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
           <FileText className="h-4 w-4" />
           Proposta comercial
         </h3>
-        <div className="flex flex-wrap items-center gap-2">
-          {selecionada && (
-            <Button variant="outline" size="sm" onClick={imprimir}>
-              <Printer className="mr-1 h-4 w-4" />
-              Imprimir / Salvar PDF
-            </Button>
-          )}
-          {selecionada && rascunho && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={abrirCondicoes}
-              disabled={salvando || editandoCondicoes}
-            >
-              Alterar condições de pagamento
-            </Button>
-          )}
-          {selecionada && rascunho && (
-            <Button size="sm" onClick={revisar} disabled={salvando || bloqueios.length > 0}>
-              {salvando ? 'Salvando…' : 'Marcar como revisada'}
-            </Button>
-          )}
-          <Button
-            size="sm"
-            variant={selecionada ? 'outline' : 'default'}
-            onClick={montar}
-            disabled={montando}
-          >
+        {!selecionada && (
+          <Button size="sm" onClick={montar} disabled={montando}>
             {montando ? (
               <>
                 <Loader2 className="mr-1 h-4 w-4 animate-spin" />
@@ -287,8 +261,46 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
               'Montar proposta'
             )}
           </Button>
-        </div>
+        )}
       </div>
+
+      {/* Emenda 30/10 — achado do teste do champion: os botões existiam, mas espremidos na
+          linha do título, e passavam despercebidos ("não tem botão... ou eu não achei").
+          Defeito de tela, não falta do recurso: as ações vão em bloco próprio, com o rótulo
+          COMPLETO e uma linha dizendo onde clicar. */}
+      {selecionada && (
+        <div className="rounded-lg border-2 border-sky-300 bg-sky-50 px-3 py-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-sky-900">
+            Ações da proposta {selecionada.proposta_id}
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" className="bg-white" onClick={imprimir}>
+              <Printer className="mr-1 h-4 w-4" />
+              Imprimir / Salvar PDF
+            </Button>
+            {rascunho && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="bg-white"
+                onClick={abrirCondicoes}
+                disabled={salvando || editandoCondicoes}
+              >
+                Alterar condições de pagamento
+              </Button>
+            )}
+            {rascunho && (
+              <Button size="sm" onClick={revisar} disabled={salvando || bloqueios.length > 0}>
+                {salvando ? 'Salvando…' : 'Marcar como revisada'}
+              </Button>
+            )}
+          </div>
+          <p className="mt-1 text-[11px] text-sky-800">
+            “Imprimir / Salvar PDF” abre a janela de impressão do navegador — escolha “Salvar como
+            PDF” no destino. Alteração de condições fica pendente até um gestor aprovar.
+          </p>
+        </div>
+      )}
 
       {erro && (
         <div className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900">
@@ -352,6 +364,17 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
               Sinal {fmtBRL(cond?.sinal_valor)} · saldo {fmtBRL(cond?.saldo_valor)}
               {cond && cond.credito > 0 ? ` · crédito abatido ${fmtBRL(cond.credito)}` : ''}
             </p>
+            {rascunho && !editandoCondicoes && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2 bg-white"
+                onClick={abrirCondicoes}
+                disabled={salvando}
+              >
+                Alterar condições de pagamento
+              </Button>
+            )}
             {precisaAprovacao && (
               <div className="mt-2 space-y-2">
                 <p className="text-xs font-medium">
@@ -479,6 +502,18 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
           )}
 
           <PropostaDocumento proposta={selecionada} />
+
+          {/* Segunda porta de saída: o botão fica JUNTO do documento, que é onde a pessoa
+              está olhando quando termina de conferir. */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-neutral-50 px-3 py-2">
+            <p className="text-sm text-muted-foreground">
+              Este é o documento que o cliente recebe. Imprima ou salve em PDF pelo navegador.
+            </p>
+            <Button variant="outline" size="sm" onClick={imprimir}>
+              <Printer className="mr-1 h-4 w-4" />
+              Imprimir / Salvar PDF
+            </Button>
+          </div>
 
           <p className="text-xs text-muted-foreground">
             <span className="font-medium">Fonte:</span> {selecionada.fonte}
