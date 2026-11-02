@@ -474,96 +474,33 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
 
           {editandoAmostras && (
             <div className="space-y-2 rounded-md border-2 border-emerald-300 bg-emerald-50 px-3 py-2">
-              <p className="text-sm font-medium text-emerald-900">
+              {/* A grade editável fica DENTRO da tabela do documento (abaixo). Antes ela vivia
+                  aqui, longe da tabela que a pessoa enxerga — e o champion tentou digitar na
+                  tabela do documento, que era só leitura ("não consegui mudar nenhum parâmetro",
+                  30/10). Um lugar só para editar: o mesmo que o cliente recebe. */}
+              <p className="text-sm font-semibold text-emerald-900">
                 Amostras aprovadas — a proposta só é aceita pela Florus com esta indicação (ID ·
                 descrição · lote · validade).
               </p>
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-left text-emerald-900">
-                      <th className="px-1 py-1">Aprovada</th>
-                      <th className="px-1 py-1">ID</th>
-                      <th className="px-1 py-1">Descrição do produto</th>
-                      <th className="px-1 py-1">Lote</th>
-                      <th className="px-1 py-1">Validade</th>
-                      <th className="px-1 py-1"></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {linhasAmostras.map((a, i) => (
-                      <tr key={i}>
-                        <td className="px-1 py-1">
-                          <input
-                            type="checkbox"
-                            checked={a.aprovada}
-                            onChange={(e) => mudarAmostra(i, 'aprovada', e.target.checked)}
-                          />
-                        </td>
-                        <td className="px-1 py-1">
-                          <Input
-                            className="h-8 w-24 bg-white"
-                            value={a.produto_id}
-                            onChange={(e) => mudarAmostra(i, 'produto_id', e.target.value)}
-                          />
-                        </td>
-                        <td className="px-1 py-1">
-                          <Input
-                            className="h-8 bg-white"
-                            value={a.descricao}
-                            onChange={(e) => mudarAmostra(i, 'descricao', e.target.value)}
-                          />
-                        </td>
-                        <td className="px-1 py-1">
-                          <Input
-                            className="h-8 w-28 bg-white"
-                            value={a.lote}
-                            onChange={(e) => mudarAmostra(i, 'lote', e.target.value)}
-                          />
-                        </td>
-                        <td className="px-1 py-1">
-                          <Input
-                            className="h-8 w-28 bg-white"
-                            placeholder="MM/AAAA"
-                            value={a.validade}
-                            onChange={(e) => mudarAmostra(i, 'validade', e.target.value)}
-                          />
-                        </td>
-                        <td className="px-1 py-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              setLinhasAmostras((atual) => atual.filter((_, idx) => idx !== i))
-                            }
-                          >
-                            Remover
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="flex flex-wrap gap-2">
+              <p className="mt-0.5 text-xs text-emerald-800">
+                Altere ID, descrição, lote e validade{' '}
+                <strong>na própria tabela do documento</strong>, mais abaixo; marque as aprovadas e
+                clique em Salvar amostras.
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-2">
                 <Button
                   variant="outline"
                   size="sm"
                   className="bg-white"
-                  onClick={() =>
-                    setLinhasAmostras((atual) => [
-                      ...atual,
-                      { produto_id: '', descricao: '', lote: '', validade: '', aprovada: false },
-                    ])
-                  }
+                  onClick={() => {
+                    const el = document.getElementById('amostras-tabela')
+                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  }}
                 >
-                  + Adicionar amostra
-                </Button>
-                <Button size="sm" onClick={salvarAmostras} disabled={salvando}>
-                  {salvando ? 'Salvando…' : 'Salvar amostras'}
+                  Ir para a tabela de amostras
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setEditandoAmostras(false)}>
-                  Cancelar
+                  Concluir edição
                 </Button>
               </div>
             </div>
@@ -666,7 +603,27 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
             </p>
           )}
 
-          <PropostaDocumento proposta={selecionada} />
+          <PropostaDocumento
+            proposta={selecionada}
+            amostrasEditaveis={
+              editandoAmostras
+                ? {
+                    linhas: linhasAmostras,
+                    onChange: mudarAmostra,
+                    onAdicionar: () =>
+                      setLinhasAmostras((atual) => [
+                        ...atual,
+                        { produto_id: '', descricao: '', lote: '', validade: '', aprovada: false },
+                      ]),
+                    onRemover: (i: number) =>
+                      setLinhasAmostras((atual) => atual.filter((_, idx) => idx !== i)),
+                    onSalvar: salvarAmostras,
+                    onCancelar: () => setEditandoAmostras(false),
+                    salvando,
+                  }
+                : undefined
+            }
+          />
 
           {/* Segunda porta de saída: o botão fica JUNTO do documento, que é onde a pessoa
               está olhando quando termina de conferir. */}

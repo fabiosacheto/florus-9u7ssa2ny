@@ -22,8 +22,22 @@ import {
   type TotaisProposta,
 } from '@/lib/propostas'
 
+/** Edição das amostras DENTRO da tabela do documento (pedido do champion 30/10: "não consegui
+    mudar nenhum parâmetro: ID, Descrição do Produto, Lote e Validade"). A grade editável ficava
+    em outro bloco, longe de onde ele olha; a tabela do documento era só leitura. */
+export interface EdicaoAmostras {
+  linhas: AmostraProposta[]
+  onChange: (indice: number, campo: keyof AmostraProposta, valor: string | boolean) => void
+  onAdicionar: () => void
+  onRemover: (indice: number) => void
+  onSalvar: () => void
+  onCancelar: () => void
+  salvando: boolean
+}
+
 interface Props {
   proposta: Proposta
+  amostrasEditaveis?: EdicaoAmostras
 }
 
 /** Uma seção de texto do bloco: título em destaque e corpo, com as linhas de ALERTA
@@ -32,10 +46,18 @@ interface Props {
     ID · Descrição do produto · Lote · Validade, com o espaço para o cliente indicar e
     assinar. Correção do champion (30/10): indicar as amostras aprovadas é CONDIÇÃO para a
     proposta ser aceita — não é logística de fase posterior. */
-function TabelaAmostras({ amostras }: { amostras: AmostraProposta[] }) {
+function TabelaAmostras({
+  amostras,
+  edicao,
+}: {
+  amostras: AmostraProposta[]
+  edicao?: EdicaoAmostras
+}) {
+  const editando = !!edicao
+  const base = editando ? edicao.linhas : amostras
   const linhas: AmostraProposta[] =
-    amostras.length > 0
-      ? amostras
+    base.length > 0
+      ? base
       : Array.from({ length: 4 }, () => ({
           produto_id: '',
           descricao: '',
@@ -44,7 +66,13 @@ function TabelaAmostras({ amostras }: { amostras: AmostraProposta[] }) {
           aprovada: false,
         }))
   return (
-    <div className="mt-2 overflow-x-auto">
+    <div className="mt-2 overflow-x-auto" id="amostras-tabela">
+      {editando && (
+        <p className="mb-1 rounded bg-sky-50 px-2 py-1 text-[11px] font-medium text-sky-900 ring-1 ring-sky-200">
+          Modo de edição — altere ID, descrição, lote e validade direto nesta tabela, marque as
+          aprovadas e clique em <strong>Salvar amostras</strong>. O cliente recebe esta tabela.
+        </p>
+      )}
       <table className="w-full border-collapse text-[12px]">
         <thead>
           <tr className="bg-emerald-50 text-emerald-900">
@@ -65,22 +93,112 @@ function TabelaAmostras({ amostras }: { amostras: AmostraProposta[] }) {
           {linhas.map((a, i) => (
             <tr key={i}>
               <td className="border border-neutral-200 px-2 py-1 text-center">
-                {a.descricao || a.produto_id ? (a.aprovada ? '☑' : '☐') : '☐'}
+                {editando ? (
+                  <input
+                    type="checkbox"
+                    checked={a.aprovada}
+                    onChange={(e) => edicao.onChange(i, 'aprovada', e.target.checked)}
+                  />
+                ) : a.descricao || a.produto_id ? (
+                  a.aprovada ? (
+                    '☑'
+                  ) : (
+                    '☐'
+                  )
+                ) : (
+                  '☐'
+                )}
               </td>
-              <td className="border border-neutral-200 px-2 py-1 font-mono">
-                {a.produto_id || ''}
-              </td>
-              <td className="border border-neutral-200 px-2 py-1">{a.descricao || ''}</td>
-              <td className="border border-neutral-200 px-2 py-1">{a.lote || ''}</td>
-              <td className="border border-neutral-200 px-2 py-1">{a.validade || ''}</td>
+              {editando ? (
+                <>
+                  <td className="border border-neutral-200 px-1 py-0.5">
+                    <input
+                      className="w-20 rounded border border-neutral-300 bg-white px-1 py-0.5 font-mono text-[12px] focus:border-sky-500 focus:outline-none print:border-0"
+                      value={a.produto_id}
+                      onChange={(e) => edicao.onChange(i, 'produto_id', e.target.value)}
+                      aria-label="ID da amostra"
+                    />
+                  </td>
+                  <td className="border border-neutral-200 px-1 py-0.5">
+                    <input
+                      className="w-full min-w-40 rounded border border-neutral-300 bg-white px-1 py-0.5 text-[12px] focus:border-sky-500 focus:outline-none print:border-0"
+                      value={a.descricao}
+                      onChange={(e) => edicao.onChange(i, 'descricao', e.target.value)}
+                      aria-label="Descrição da amostra"
+                    />
+                  </td>
+                  <td className="border border-neutral-200 px-1 py-0.5">
+                    <input
+                      className="w-24 rounded border border-neutral-300 bg-white px-1 py-0.5 text-[12px] focus:border-sky-500 focus:outline-none print:border-0"
+                      value={a.lote}
+                      onChange={(e) => edicao.onChange(i, 'lote', e.target.value)}
+                      aria-label="Lote da amostra"
+                    />
+                  </td>
+                  <td className="border border-neutral-200 px-1 py-0.5">
+                    <input
+                      className="w-24 rounded border border-neutral-300 bg-white px-1 py-0.5 text-[12px] focus:border-sky-500 focus:outline-none print:border-0"
+                      value={a.validade}
+                      placeholder="MM/AAAA"
+                      onChange={(e) => edicao.onChange(i, 'validade', e.target.value)}
+                      aria-label="Validade da amostra"
+                    />
+                  </td>
+                  <td className="border border-neutral-200 px-1 py-0.5 text-center">
+                    <button
+                      type="button"
+                      className="rounded px-1.5 py-0.5 text-[11px] text-red-700 hover:bg-red-50 print:hidden"
+                      onClick={() => edicao.onRemover(i)}
+                    >
+                      Remover
+                    </button>
+                  </td>
+                </>
+              ) : (
+                <>
+                  <td className="border border-neutral-200 px-2 py-1 font-mono">
+                    {a.produto_id || ''}
+                  </td>
+                  <td className="border border-neutral-200 px-2 py-1">{a.descricao || ''}</td>
+                  <td className="border border-neutral-200 px-2 py-1">{a.lote || ''}</td>
+                  <td className="border border-neutral-200 px-2 py-1">{a.validade || ''}</td>
+                </>
+              )}
             </tr>
           ))}
         </tbody>
       </table>
-      {amostras.length === 0 && (
-        <p className="mt-1 text-[11px] text-neutral-500">
-          Tabela a preencher: o cliente indica neste quadro as amostras que aprovou.
-        </p>
+      {editando ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2 print:hidden">
+          <button
+            type="button"
+            className="rounded border border-neutral-300 bg-white px-2 py-1 text-[12px] font-medium hover:bg-neutral-50"
+            onClick={edicao.onAdicionar}
+          >
+            + Adicionar amostra
+          </button>
+          <button
+            type="button"
+            className="rounded bg-emerald-600 px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+            onClick={edicao.onSalvar}
+            disabled={edicao.salvando}
+          >
+            {edicao.salvando ? 'Salvando…' : 'Salvar amostras'}
+          </button>
+          <button
+            type="button"
+            className="rounded px-2 py-1 text-[12px] text-neutral-600 hover:bg-neutral-100"
+            onClick={edicao.onCancelar}
+          >
+            Cancelar
+          </button>
+        </div>
+      ) : (
+        amostras.length === 0 && (
+          <p className="mt-1 text-[11px] text-neutral-500">
+            Tabela a preencher: o cliente indica neste quadro as amostras que aprovou.
+          </p>
+        )
       )}
     </div>
   )
@@ -139,7 +257,7 @@ function segmentos(corpo: string): { tipo: 'texto' | 'amostras'; texto?: string 
   return saida
 }
 
-export default function PropostaDocumento({ proposta }: Props) {
+export default function PropostaDocumento({ proposta, amostrasEditaveis }: Props) {
   const blocos = parseJson<BlocoProposta[]>(proposta.blocos, [])
   const linhas = parseJson<LinhaProposta[]>(proposta.produtos, [])
   const totais = parseJson<TotaisProposta>(proposta.totais, {
@@ -274,7 +392,7 @@ export default function PropostaDocumento({ proposta }: Props) {
               <div className="space-y-1">
                 {segmentos(b.corpo).map((seg, i) =>
                   seg.tipo === 'amostras' ? (
-                    <TabelaAmostras key={'am' + i} amostras={amostras} />
+                    <TabelaAmostras key={'am' + i} amostras={amostras} edicao={amostrasEditaveis} />
                   ) : (
                     <CorpoDoBloco key={'tx' + i} corpo={seg.texto} />
                   ),
