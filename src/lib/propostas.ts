@@ -84,6 +84,10 @@ export interface Proposta {
   estado: EstadoProposta
   versao: number
   substituido_por: string
+  /** T-F3-004 — número da proposta que iniciou a linhagem (vazio = é a primeira). */
+  proposta_origem?: string
+  /** T-F3-004 — número da proposta cujo conteúdo foi restaurado por rollback. */
+  rollback_de?: string
   versao_anterior: string
   blocos: string | BlocoProposta[]
   produtos: string | LinhaProposta[]
@@ -174,6 +178,23 @@ export function pendenciaLegivel(p: PendenciaProposta | string): {
 } {
   if (typeof p === 'string') return { rotulo: p, dono: '', bloqueia: false }
   return { rotulo: p.rotulo || p.codigo, dono: p.dono || '', bloqueia: !!p.bloqueia_envio }
+}
+
+/** T-F3-004 — "Nova versão exige motivo" (mín. 10) é regra do servidor; aqui só o rótulo. */
+export const MOTIVO_MINIMO = 10
+
+/** A proposta pode originar outra versão? (rascunho ou revisada; nunca uma já substituída) */
+export function podeGerarVersao(p: Proposta | null): boolean {
+  if (!p) return false
+  if (p.substituido_por) return false
+  return p.estado === 'rascunho' || p.estado === 'revisada'
+}
+
+/** Texto da linhagem, para a pessoa ver de onde a versão veio sem abrir o histórico. */
+export function linhagemTexto(p: Proposta): string {
+  if (p.rollback_de) return `Restauração da ${p.rollback_de}`
+  if (p.versao_anterior) return `Nova versão da ${p.versao_anterior}`
+  return ''
 }
 
 /** Bloco obrigatório da proposta — sem ele o envio não acontece. */

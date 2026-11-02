@@ -25,13 +25,16 @@ import { ClientResponseError } from 'pocketbase'
 import { papelAtual, podeVerTudo } from '@/lib/papeis'
 import {
   CONDICOES_PADRAO,
+  MOTIVO_MINIMO,
   ROTULO_ESTADO,
   corDoCondicoes,
   corDoEstado,
   fmtBRL,
   fmtData,
+  linhagemTexto,
   parseJson,
   pendenciaLegivel,
+  podeGerarVersao,
   type AmostraProposta,
   type CondicoesProposta,
   type LinhaProposta,
@@ -83,6 +86,10 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
   const [motivoCondicoes, setMotivoCondicoes] = useState('')
 
   const [motivoAprovacao, setMotivoAprovacao] = useState('')
+  // T-F3-004 — nova versão e rollback (RN-3.006 / RN-3.008)
+  const [painelVersao, setPainelVersao] = useState<'' | 'nova' | 'rollback'>('')
+  const [motivoVersao, setMotivoVersao] = useState('')
+  const [historico, setHistorico] = useState<Proposta[]>([])
   // Amostras (correção do champion 30/10): conteúdo do documento, obrigatório para o aceite.
   const [editandoAmostras, setEditandoAmostras] = useState(false)
   const [linhasAmostras, setLinhasAmostras] = useState<
@@ -99,6 +106,9 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
       })
       const vigentes = lista.filter((p) => !p.substituido_por)
       setPropostas(vigentes)
+      // T-F3-004: a LINHAGEM inteira fica visível — inclusive as substituídas. É o que
+      // responde "qual foi enviado ao cliente?" e "de qual versão veio esta?".
+      setHistorico(lista.filter((p) => p.substituido_por || p.versao > 1 || p.versao_anterior))
       setSelecionada((atual) => {
         if (atual) {
           const ainda = vigentes.find((p) => p.id === atual.id)
@@ -291,6 +301,71 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
     }
   }
 
+  /** T-F3-004 — nova versão: cria OUTRA proposta na linhagem, remontada do pedido + catálogo
+      do momento (decisão do champion 02/11/2026); a atual fica substituída. */
+  async function criarNovaVersao() {
+    if (!selecionada?.id) return
+    const m = motivoVersao.trim()
+    if (m.length < 10) {
+      setErro('O motivo da nova versão precisa ter no mínimo 10 caracteres — ele fica na trilha.')
+      return
+    }
+    setSalvando(true)
+    setErro('')
+    setAviso('')
+    try {
+      const nova = await pb.collection('propostas').create<Proposta>({
+        pedido_id: selecionada.pedido_id,
+        versao_anterior: selecionada.proposta_id,
+        motivo: m,
+      })
+      await carregar()
+      const completa = await pb.collection('propostas').getOne<Proposta>(nova.id!)
+      setSelecionada(completa)
+      setPainelVersao('')
+      setMotivoVersao('')
+      setAviso(
+        `Versão ${completa.versao} criada (${completa.proposta_id}), remontada com o catálogo de hoje. A ${selecionada.proposta_id} ficou guardada como substituída — confira e marque como revisada quando estiver pronto.`,
+      )
+    } catch (e) {
+      setErro(mensagemDoErro(e))
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  /** T-F3-004 — rollback: restaura o CONTEÚDO da última versão revisada, em versão nova. */
+  async function voltarVersao() {
+    if (!selecionada?.id) return
+    const m = motivoVersao.trim()
+    if (m.length < 10) {
+      setErro('O motivo do rollback precisa ter no mínimo 10 caracteres — ele é o recibo.')
+      return
+    }
+    setSalvando(true)
+    setErro('')
+    setAviso('')
+    try {
+      const nova = await pb.collection('propostas').create<Proposta>({
+        pedido_id: selecionada.pedido_id,
+        rollback_de: selecionada.proposta_id,
+        motivo: m,
+      })
+      await carregar()
+      const completa = await pb.collection('propostas').getOne<Proposta>(nova.id!)
+      setSelecionada(completa)
+      setPainelVersao('')
+      setMotivoVersao('')
+      setAviso(
+        `Rollback feito: versão ${completa.versao} (${completa.proposta_id}) restaurada do conteúdo aprovado de ${completa.rollback_de}. A versão anterior ficou preservada como substituída.`,
+      )
+    } catch (e) {
+      setErro(mensagemDoErro(e))
+    } finally {
+      setSalvando(false)
+    }
+  }
+
   function imprimir() {
     window.print()
   }
@@ -309,6 +384,14 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
   const podeAprovar = podeVerTudo() && !ehAutorDaProposta && papelAtual() !== ''
   const rascunho = selecionada?.estado === 'rascunho'
   const precisaAprovacao = selecionada?.condicoes_estado === 'aguardando_aprovacao'
+  // T-F3-004: decisões do champion 02/11/2026 — nova versão o dono/gestor/admin; rollback
+  // gestor/admin. O servidor confere a matriz; aqui só não mostro o que vai ser negado.
+  const podeNovaVersao = podeGerarVersao(selecionada) && (ehAutorDaProposta || podeVerTudo())
+  // rollback só faz sentido quando existe versão revisada anterior na linhagem.
+  const podeRollback =
+    !!selecionada &&
+    podeVerTudo() &&
+    historico.some((p) => p.estado === 'revisada' || p.estado === 'enviada')
 
   return (
     <section className="space-y-3">
@@ -378,6 +461,161 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
             PDF” no destino. Alteração de condições fica pendente até um gestor aprovar. As amostras
             aprovadas são condição para a Florus aceitar a proposta.
           </p>
+        </div>
+      )}
+
+      {/* ===== T-F3-004 — VERSÕES DA PROPOSTA =====
+          Bloco próprio, com borda, pelo mesmo motivo de 30/10: ação que o usuário precisa
+          achar não fica escondida na linha do título. Aqui ficam "criar nova versão" e
+          "voltar para a última versão revisada", com o texto de estilo da linhagem. */}
+      {selecionada && (
+        <div className="rounded-lg border-2 border-violet-300 bg-violet-50 px-3 py-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-violet-900">
+            Versões da proposta {selecionada.proposta_id}
+          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="rounded bg-white px-2 py-0.5 font-mono text-xs text-violet-900">
+              versão {selecionada.versao}
+            </span>
+            {linhagemTexto(selecionada) ? (
+              <span className="text-xs text-violet-900">{linhagemTexto(selecionada)}</span>
+            ) : (
+              <span className="text-xs text-violet-900">primeira versão desta proposta</span>
+            )}
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {podeNovaVersao && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="bg-white"
+                onClick={() => {
+                  setPainelVersao(painelVersao === 'nova' ? '' : 'nova')
+                  setMotivoVersao('')
+                  setErro('')
+                  setAviso('')
+                }}
+                disabled={salvando}
+              >
+                Criar nova versão
+              </Button>
+            )}
+            {podeRollback && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="bg-white"
+                onClick={() => {
+                  setPainelVersao(painelVersao === 'rollback' ? '' : 'rollback')
+                  setMotivoVersao('')
+                  setErro('')
+                  setAviso('')
+                }}
+                disabled={salvando}
+              >
+                Voltar para a última versão revisada
+              </Button>
+            )}
+          </div>
+
+          {podeNovaVersao && (
+            <p className="mt-1 text-[11px] text-violet-800">
+              “Criar nova versão” monta outra proposta com o pedido e o catálogo de hoje (preço
+              vigente), mantendo as amostras e as condições desta como ponto de partida. Esta fica
+              guardada como substituída — nada é apagado.
+            </p>
+          )}
+          {podeRollback && (
+            <p className="mt-1 text-[11px] text-violet-800">
+              “Voltar para a última versão revisada” restaura o conteúdo da última versão que passou
+              pela revisão, em versão nova e com recibo (quem, quando, de qual para qual e por quê).
+            </p>
+          )}
+
+          {painelVersao === 'nova' && (
+            <div className="mt-2 space-y-2 rounded-md border border-violet-300 bg-white px-3 py-2">
+              <p className="text-sm font-medium text-violet-900">
+                Nova versão de {selecionada.proposta_id} (versão {selecionada.versao + 1})
+              </p>
+              <Label className="text-xs">
+                Motivo da nova versão (obrigatório, mínimo 10 caracteres)
+              </Label>
+              <Input
+                value={motivoVersao}
+                onChange={(e) => setMotivoVersao(e.target.value)}
+                placeholder="Ex.: cliente pediu outro tamanho e o preço vigente mudou"
+              />
+              <div className="flex gap-2">
+                <Button size="sm" onClick={criarNovaVersao} disabled={salvando}>
+                  {salvando ? 'Criando…' : 'Criar nova versão'}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setPainelVersao('')}>
+                  Cancelar
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {painelVersao === 'rollback' && (
+            <div className="mt-2 space-y-2 rounded-md border border-violet-300 bg-white px-3 py-2">
+              <p className="text-sm font-medium text-violet-900">
+                Voltar {selecionada.proposta_id} para a última versão revisada
+              </p>
+              <p className="text-xs text-muted-foreground">
+                O conteúdo restaurado é o da última versão que passou pela revisão. O histórico
+                inteiro continua disponível abaixo.
+              </p>
+              <Label className="text-xs">
+                Motivo do rollback (obrigatório, mínimo 10 caracteres)
+              </Label>
+              <Input
+                value={motivoVersao}
+                onChange={(e) => setMotivoVersao(e.target.value)}
+                placeholder="Ex.: a versão nova saiu com condição não aprovada — voltar à anterior"
+              />
+              <div className="flex gap-2">
+                <Button size="sm" onClick={voltarVersao} disabled={salvando}>
+                  {salvando ? 'Restaurando…' : 'Restaurar versão'}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setPainelVersao('')}>
+                  Cancelar
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {historico.length > 0 && (
+            <div className="mt-2">
+              <p className="text-xs font-semibold text-violet-900">Histórico desta proposta</p>
+              <div className="mt-1 overflow-x-auto">
+                <table className="w-full border-collapse text-[11px]">
+                  <thead>
+                    <tr className="text-left text-violet-900">
+                      <th className="border-b px-1 py-0.5">Proposta</th>
+                      <th className="border-b px-1 py-0.5">Versão</th>
+                      <th className="border-b px-1 py-0.5">Estado</th>
+                      <th className="border-b px-1 py-0.5">De onde veio</th>
+                      <th className="border-b px-1 py-0.5">Substituída por</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {historico.map((h) => (
+                      <tr key={h.id}>
+                        <td className="border-b px-1 py-0.5 font-mono">{h.proposta_id}</td>
+                        <td className="border-b px-1 py-0.5">{h.versao}</td>
+                        <td className="border-b px-1 py-0.5">{ROTULO_ESTADO[h.estado]}</td>
+                        <td className="border-b px-1 py-0.5">{linhagemTexto(h) || '—'}</td>
+                        <td className="border-b px-1 py-0.5 font-mono">
+                          {h.substituido_por || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

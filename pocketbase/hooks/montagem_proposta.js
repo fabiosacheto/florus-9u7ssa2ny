@@ -21,6 +21,11 @@
 // RN-3.005/CA-3-008: nasce `rascunho` e NUNCA envia antes da revisão do vendedor. O envio
 // com registro é a SPEC-3-004 (T-F3-006) — aqui a tentativa é negada com motivo auditado.
 // ATENÇÃO JSVM: toda a lógica INLINE nos callbacks — top-level não é visível (lição T-F1-007).
+// `require('./local')` NÃO funciona neste runtime (skip_cloud_hooks_guide §15): o motor de
+// montagem vive no CREATE deste mesmo arquivo e a nova versão (T-F3-004) replica os passos
+// aqui dentro. Existe prova que monta uma proposta pelo CREATE e outra por `nova_versao` do
+// MESMO pedido e compara linha a linha (scripts/tf3004-tdd.py, CP-F3-006) — se a fórmula
+// divergir, o TDD acusa.
 
 // =============================== CREATE ===============================
 onRecordCreateRequest((e) => {
@@ -118,6 +123,205 @@ onRecordCreateRequest((e) => {
     )
   }
 
+  // ===================== T-F3-004 — VERSÃO E ROLLBACK (RN-3.006 / RN-3.008) =====================
+  // As duas ações entram por AQUI, pelo CREATE, de propósito: o motor de montagem é UM só (o
+  // deste arquivo) e `require('./local')` não existe neste runtime. Assim, "nova versão" é a
+  // mesma conta de "montar proposta", sem uma segunda fórmula para divergir.
+  //   body.versao_anterior = ANO-#### → NOVA VERSÃO: remonta do pedido + catálogo do MOMENTO
+  //        (decisão do champion 02/11/2026), preservando amostras e condições da anterior;
+  //   body.rollback_de     = ANO-#### → ROLLBACK: restaura o CONTEÚDO da última versão
+  //        revisada (é o que foi aprovado — não se remonta o que já foi aprovado),
+  //        com recibo auditado de quem, quando, de qual para qual e por quê.
+  // Alçadas na matriz (fail-closed, RN-2.019 — semente na migration 0037):
+  //   nova_versao_proposta = vendedor DONO da proposta + gestor/admin
+  //   rollback_proposta    = gestor/admin (padrão T-F2-008)
+  const versaoAnteriorNum = String(body.versao_anterior || '').trim()
+  const rollbackNum = String(body.rollback_de || '').trim()
+  const ehNovaVersao = !!versaoAnteriorNum
+  const ehRollback = !!rollbackNum
+  if (ehNovaVersao && ehRollback) {
+    throw new BadRequestError(
+      'Escolha uma ação: nova versão OU rollback — as duas no mesmo pedido de criação não fazem sentido.',
+    )
+  }
+
+  function lerPropostaPorNumero(numero) {
+    try {
+      const achados = $app.findRecordsByFilter(
+        'propostas',
+        "proposta_id = '" + numero + "'",
+        '-created',
+        1,
+        0,
+      )
+      return achados.length > 0 ? achados[0] : null
+    } catch (err) {
+      console.error('propostas: falha ao ler proposta ' + numero, err)
+      return null
+    }
+  }
+  /** Papel mínimo da ação na matriz. Vazio = ação sem linha → NEGAR (fail-closed). */
+  function papelMinimoDaMatriz(acaoNome) {
+    try {
+      const rows = $app.findRecordsByFilter(
+        'matriz_alcadas',
+        "superficie = 'proposta' && acao = '" + acaoNome + "'",
+        '',
+        1,
+        0,
+      )
+      return rows.length > 0 ? rows[0].getString('papel_minimo') : ''
+    } catch (err) {
+      console.error('propostas: falha ao ler matriz_alcadas', acaoNome, err)
+      return ''
+    }
+  }
+  const NIVEL_PAPEL = { vendedor: 0, lead: 0, gestor: 1, admin: 2 }
+  const nivelDoPapel = NIVEL_PAPEL[papel] !== undefined ? NIVEL_PAPEL[papel] : -1
+  const donoAtual = auth ? auth.id : ''
+
+  let anterior = null
+  let versaoNova = 1
+  let origemLinhagem = ''
+  let restauradaDe = ''
+  let condicoesAnteriores = null
+  let amostrasAnteriores = null
+  let pendenciasAnteriores = []
+
+  if (ehNovaVersao) {
+    const minimo = papelMinimoDaMatriz('nova_versao_proposta')
+    if (!minimo) {
+      throw new BadRequestError(
+        'Ação "nova_versao_proposta" sem alçada definida na matriz — negada por padrão (fail-closed, RN-2.019).',
+      )
+    }
+    const nivelMinimo = NIVEL_PAPEL[minimo] !== undefined ? NIVEL_PAPEL[minimo] : 99
+    if (nivelDoPapel < nivelMinimo) {
+      throw new BadRequestError(
+        'Seu papel (' + (papel || 'sem papel') + ') não cria nova versão — exige ' + minimo + '.',
+      )
+    }
+    anterior = lerPropostaPorNumero(versaoAnteriorNum)
+    if (!anterior) {
+      throw new BadRequestError('Proposta ' + versaoAnteriorNum + ' não encontrada.')
+    }
+    // vendedor só mexe na PRÓPRIA proposta (o papel sozinho não basta — a decisão de 02/11
+    // diz "vendedor dono"); gestor e admin atuam em todas.
+    if (nivelDoPapel < NIVEL_PAPEL.gestor && anterior.getString('vendedor_id') !== donoAtual) {
+      throw new BadRequestError(
+        'Você só cria nova versão das suas próprias propostas — a proposta ' +
+          versaoAnteriorNum +
+          ' é de outro vendedor.',
+      )
+    }
+    if (anterior.getString('substituido_por')) {
+      throw new BadRequestError(
+        'A proposta ' +
+          versaoAnteriorNum +
+          ' já foi substituída por ' +
+          anterior.getString('substituido_por') +
+          ' — a versão nova parte sempre da versão vigente.',
+      )
+    }
+    if (!motivo || motivo.length < 10) {
+      throw new BadRequestError(
+        'Criar nova versão exige motivo (mín. 10 caracteres) — ele fica na trilha e na auditoria.',
+      )
+    }
+    if (anterior.getString('pedido_id') !== pedidoId) {
+      throw new BadRequestError(
+        'A nova versão é do mesmo pedido da proposta ' +
+          versaoAnteriorNum +
+          ' (pedido ' +
+          anterior.getString('pedido_id') +
+          ').',
+      )
+    }
+    versaoNova = (anterior.getInt('versao') || 1) + 1
+    origemLinhagem = anterior.getString('proposta_origem') || anterior.getString('proposta_id')
+    try {
+      condicoesAnteriores = JSON.parse(anterior.getString('condicoes') || '{}')
+    } catch (err) {
+      condicoesAnteriores = null
+    }
+    try {
+      amostrasAnteriores = JSON.parse(anterior.getString('amostras') || '[]')
+    } catch (err) {
+      amostrasAnteriores = null
+    }
+  }
+
+  if (ehRollback) {
+    const minimo = papelMinimoDaMatriz('rollback_proposta')
+    if (!minimo) {
+      throw new BadRequestError(
+        'Ação "rollback_proposta" sem alçada definida na matriz — negada por padrão (fail-closed, RN-2.019).',
+      )
+    }
+    const nivelMinimo = NIVEL_PAPEL[minimo] !== undefined ? NIVEL_PAPEL[minimo] : 99
+    if (nivelDoPapel < nivelMinimo) {
+      throw new BadRequestError(
+        'Seu papel (' +
+          (papel || 'sem papel') +
+          ') não restaura versão — exige ' +
+          minimo +
+          ' (RN-3.008).',
+      )
+    }
+    if (!motivo || motivo.length < 10) {
+      throw new BadRequestError(
+        'Rollback exige motivo (mín. 10 caracteres) — ele é o recibo da auditoria.',
+      )
+    }
+    const saindo = lerPropostaPorNumero(rollbackNum)
+    if (!saindo) {
+      throw new BadRequestError('Proposta ' + rollbackNum + ' não encontrada.')
+    }
+    const linhagem = saindo.getString('proposta_origem') || saindo.getString('proposta_id')
+    const versaoSaindo = saindo.getInt('versao') || 1
+    // "última versão aprovada" = a revisada mais recente ANTERIOR a esta na mesma linhagem
+    // (revisada = passou pela revisão do vendedor e ficou pronta para envio).
+    let alvo = null
+    let maiorVersao = versaoSaindo
+    try {
+      const todas = $app.findRecordsByFilter(
+        'propostas',
+        "(proposta_origem = '" + linhagem + "' || proposta_id = '" + linhagem + "')",
+        '-versao,-created',
+        100,
+        0,
+      )
+      for (const v of todas) {
+        const vv = v.getInt('versao') || 1
+        if (vv > maiorVersao) maiorVersao = vv
+        const est = v.getString('estado')
+        if (vv >= versaoSaindo) continue
+        if (est !== 'revisada' && est !== 'enviada') continue
+        if (!alvo) alvo = v
+      }
+    } catch (err) {
+      console.error('propostas: falha ao ler linhagem', err)
+    }
+    if (!alvo) {
+      throw new BadRequestError(
+        'Não há versão revisada anterior a ' +
+          rollbackNum +
+          ' nesta linhagem — sem versão aprovada, não há o que restaurar (CA-3-011).',
+      )
+    }
+    if (alvo.getString('pedido_id') !== pedidoId) {
+      throw new BadRequestError(
+        'A versão a restaurar é de outro pedido — rollback não cruza pedido.',
+      )
+    }
+    anterior = alvo // a restaurada assume o papel de "origem do conteúdo"
+    versaoNova = maiorVersao + 1
+    origemLinhagem = linhagem
+    restauradaDe = alvo.getString('proposta_id')
+    // Marca a versão que está SAINDO como substituída pela que vai nascer (feito após o create).
+    anterior = alvo
+  }
+
   const pendencias = []
   function pend(codigo, rotulo, bloqueia, dono) {
     pendencias.push({
@@ -164,7 +368,7 @@ onRecordCreateRequest((e) => {
   if (credito < 0) {
     throw new BadRequestError('O crédito a abater não pode ser negativo.')
   }
-  const desvioCondicoes =
+  let desvioCondicoes =
     aceitePct !== PADRAO_ACEITE || terminoPct !== PADRAO_TERMINO || credito !== 0
 
   // ---- blocos de conteúdo aprovado ----
@@ -435,6 +639,32 @@ onRecordCreateRequest((e) => {
     }
   }
 
+  // ---- condições herdadas (nova versão / rollback) ----
+  // Decisão do champion 02/11: a versão nova NASCE com as condições da anterior como ponto de
+  // partida — o que o cliente já negociou não se perde. Condições fora do padrão continuam
+  // "aguardando aprovação de gestor": a herança não vale como aprovação nova.
+  if (anterior && !ehRollback) {
+    try {
+      if (condicoesAnteriores && condicoesAnteriores.aceite_pct !== undefined) {
+        aceitePct = Number(condicoesAnteriores.aceite_pct)
+        terminoPct = 100 - aceitePct
+        credito = Number(condicoesAnteriores.credito || 0)
+        if (isNaN(aceitePct) || isNaN(terminoPct) || isNaN(credito)) {
+          aceitePct = PADRAO_ACEITE
+          terminoPct = PADRAO_TERMINO
+          credito = 0
+        }
+      }
+    } catch (err) {
+      console.error('propostas: condições da versão anterior inválidas', err)
+    }
+  }
+  const desvioHerdado =
+    aceitePct !== PADRAO_ACEITE || terminoPct !== PADRAO_TERMINO || credito !== 0
+  if (desvioHerdado && aceitePct >= 0 && terminoPct >= 0) {
+    desvioCondicoes = true
+  }
+
   // ---- condições de pagamento com valores ----
   const sinalValor = arred((totais.total * aceitePct) / 100)
   const saldoValor = arred(totais.total - sinalValor - credito)
@@ -473,6 +703,26 @@ onRecordCreateRequest((e) => {
       validade: '',
       aprovada: false,
     })
+  }
+  // T-F3-004 (decisão do champion 02/11): nova versão e rollback HERDAM as amostras já
+  // registradas — lote e validade foram digitados por uma pessoa e não se redigitam. Amostra
+  // de produto que saiu do pedido não é herdada (o documento mostra o que está na proposta);
+  // produto novo entra em branco no fim da lista, para o vendedor completar.
+  let amostrasHerdadas = 0
+  if (anterior && amostrasAnteriores && amostrasAnteriores.length) {
+    const mapaHerdado = {}
+    for (const a of amostrasAnteriores) {
+      if (a && a.produto_id) mapaHerdado[String(a.produto_id)] = a
+    }
+    for (const atual of amostras) {
+      const velha = mapaHerdado[atual.produto_id]
+      if (!velha) continue
+      atual.descricao = String(velha.descricao || atual.descricao || '')
+      atual.lote = String(velha.lote || '')
+      atual.validade = String(velha.validade || '')
+      atual.aprovada = velha.aprovada === true
+      amostrasHerdadas++
+    }
   }
   try {
     // ACHADO REAL (30/10, duas voltas): `body.amostras` NÃO chega utilizável no hook (ora
@@ -672,8 +922,19 @@ onRecordCreateRequest((e) => {
 
   // ---- congela ----
   r.set('proposta_id', propostaId)
-  r.set('estado', 'rascunho') // RN-3.005 — nasce rascunho, sempre
-  r.set('versao', 1)
+  r.set('estado', 'rascunho') // RN-3.005 — nasce rascunho, SEMPRE (inclusive nova versão e rollback)
+  r.set('versao', versaoNova)
+  if (origemLinhagem && origemLinhagem !== propostaId) {
+    r.set('proposta_origem', origemLinhagem)
+  }
+  if (restauradaDe) {
+    r.set('rollback_de', restauradaDe)
+  }
+  // A versão nova aponta para a anterior pela coluna de linhagem (versao_anterior), sem
+  // substituir ninguém: quem substitui é a ANTERIOR, que passa a apontar para esta.
+  if (anterior && ehNovaVersao) {
+    r.set('versao_anterior', anterior.getString('proposta_id'))
+  }
   r.set('cliente_nome', pedido.getString('razao_social') || pedido.getString('nome_fantasia'))
   r.set('nome_projeto', pedido.getString('nome_projeto'))
   r.set('blocos', JSON.stringify(blocosSnapshot))
@@ -713,16 +974,207 @@ onRecordCreateRequest((e) => {
   r.set('pendencias_envio', JSON.stringify(bloqueantes))
   r.set('fonte', 'Pedido ' + pedidoId + ' + catálogo aprovado + conteúdo aprovado (SPEC-3-002)')
 
+  // ---- ROLLBACK restaura o CONTEÚDO aprovado, não remonta (RN-3.008) ----
+  // Remontar traria preço/conteúdo NOVOS para o lugar de um documento que já foi aprovado —
+  // o oposto de "voltar para a última versão aprovada". Aqui o snapshot da versão revisada é
+  // copiado inteiro; só numeração, linhagem, estado e data são desta versão.
+  if (ehRollback && anterior) {
+    r.set('blocos', anterior.getString('blocos') || '[]')
+    r.set('produtos', anterior.getString('produtos') || '[]')
+    r.set('totais', anterior.getString('totais') || '{}')
+    r.set('amostras', anterior.getString('amostras') || '[]')
+    r.set('condicoes', anterior.getString('condicoes') || '{}')
+    r.set('condicoes_estado', anterior.getString('condicoes_estado') || 'padrao')
+    r.set('investimento_id', anterior.getString('investimento_id'))
+    r.set('investimento_estado', anterior.getString('investimento_estado'))
+    r.set('cliente_nome', anterior.getString('cliente_nome'))
+    r.set('nome_projeto', anterior.getString('nome_projeto'))
+    r.set('validade_dias', anterior.getInt('validade_dias') || validadeDias)
+    // pendências de CONTEÚDO/validade continuam valendo no dia da restauração: um bloco que
+    // venceu depois não volta a valer só porque a proposta é antiga.
+    const herdadas = []
+    try {
+      const antes = JSON.parse(anterior.getString('pendencias') || '[]')
+      for (const p of antes) {
+        if (!p) continue
+        const cod = String(p.codigo || '')
+        if (cod.indexOf('conteudo_vencido:') === 0) continue // reavaliado abaixo
+        if (cod === 'investimento_ausente' || cod === 'revisao_de_preco') continue
+        if (cod === 'politica_investimento_ausente') {
+          herdadas.push(p)
+          continue
+        }
+        if (cod === 'linha_incompleta:' || cod === 'servico_sem_regra:') {
+          herdadas.push(p)
+          continue
+        }
+        if (cod === 'condicoes_aguardando_aprovacao') continue // reavaliado abaixo
+        if (
+          cod === 'amostras_nao_registradas' ||
+          cod === 'amostras_incompletas' ||
+          cod === 'amostras_sem_aprovacao'
+        )
+          continue // reavaliado abaixo
+        if (cod.indexOf('conteudo_ausente:') === 0) {
+          herdadas.push(p)
+          continue
+        }
+      }
+    } catch (err) {
+      console.error('propostas: pendências da versão restaurada inválidas', err)
+    }
+    // reconfere os blocos restaurados contra a vigência de HOJE e as amostras restauradas
+    const blocosDoSnapshot = []
+    try {
+      const bs = JSON.parse(r.getString('blocos') || '[]')
+      for (const b of bs) if (b) blocosDoSnapshot.push(b)
+    } catch (err) {
+      console.error('propostas: blocos restaurados inválidos', err)
+    }
+    const mapaVigente = {}
+    for (const b of blocosAprovados) mapaVigente[b.getString('bloco')] = b
+    const blocosPresentes = {}
+    for (const b of blocosDoSnapshot) blocosPresentes[String(b.bloco)] = true
+    for (const nomeBloco of ORDEM_BLOCOS) {
+      if (blocosPresentes[nomeBloco]) {
+        let achou = false
+        for (const p of herdadas)
+          if (p && p.codigo === 'conteudo_vencido:' + nomeBloco) achou = true
+        const atual = mapaVigente[nomeBloco]
+        const vig = atual ? atual.getString('vigencia_fim') : ''
+        if (vig && new Date(vig).getTime() < Date.now()) {
+          herdadas.push({
+            codigo: 'conteudo_vencido:' + nomeBloco,
+            rotulo:
+              'Bloco “' +
+              nomeBloco +
+              '” está com a vigência vencida (' +
+              dataBR(vig) +
+              ') — renovar o conteúdo antes de enviar.',
+            bloqueia_envio: ESTRUTURAIS.indexOf(nomeBloco) >= 0,
+            dono: 'Fábio (conteúdo)',
+          })
+        }
+      }
+    }
+    const amRestauradas = []
+    try {
+      const lista = JSON.parse(r.getString('amostras') || '[]')
+      for (const a of lista) if (a && typeof a === 'object') amRestauradas.push(a)
+    } catch (err) {
+      console.error('propostas: amostras restauradas inválidas', err)
+    }
+    if (amRestauradas.length === 0) {
+      herdadas.push({
+        codigo: 'amostras_nao_registradas',
+        rotulo:
+          'Nenhuma amostra aprovada registrada — a proposta só é aceita pela Florus com a indicação das amostras aprovadas pelo cliente (ID · descrição · lote · validade).',
+        bloqueia_envio: true,
+        dono: 'Vendedor (amostras)',
+      })
+    } else {
+      const faltandoAmostra = []
+      for (const a of amRestauradas) {
+        const falta = []
+        if (!a.produto_id) falta.push('ID')
+        if (!a.descricao) falta.push('descrição')
+        if (!a.lote) falta.push('lote')
+        if (!a.validade) falta.push('validade')
+        if (falta.length > 0)
+          faltandoAmostra.push(
+            (a.descricao || a.produto_id || 'amostra') + ' (falta ' + falta.join(', ') + ')',
+          )
+      }
+      if (faltandoAmostra.length > 0) {
+        herdadas.push({
+          codigo: 'amostras_incompletas',
+          rotulo:
+            'Complete as amostras — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade): ' +
+            faltandoAmostra.join(' · '),
+          bloqueia_envio: true,
+          dono: 'Vendedor (amostras)',
+        })
+      }
+      let semAprov = 0
+      for (const a of amRestauradas) if (!a.aprovada) semAprov++
+      if (semAprov > 0) {
+        herdadas.push({
+          codigo: 'amostras_sem_aprovacao',
+          rotulo:
+            'Amostra(s) sem aprovação do cliente registrada (' +
+            semAprov +
+            ') — o cliente indica no retorno assinado quais aprovou.',
+          bloqueia_envio: false,
+          dono: 'Cliente (no aceite)',
+        })
+      }
+    }
+    const condicoesRestauradas = r.getString('condicoes_estado')
+    if (condicoesRestauradas === 'aguardando_aprovacao') {
+      herdadas.push({
+        codigo: 'condicoes_aguardando_aprovacao',
+        rotulo:
+          'Condições de pagamento fora do padrão Florus (80% no aceite / 20% no término) — aguardando aprovação de um gestor. Sem aprovação a proposta não envia.',
+        bloqueia_envio: true,
+        dono: 'Gestor (aprovação de condições)',
+      })
+    }
+    r.set('pendencias', JSON.stringify(herdadas))
+    const bloqRestaurados = []
+    for (const p of herdadas) if (p && p.bloqueia_envio) bloqRestaurados.push(p.codigo)
+    r.set('pendencias_envio', JSON.stringify(bloqRestaurados))
+    r.set('fonte', 'Restauração da proposta ' + restauradaDe + ' (rollback, SPEC-3-002 RN-3.008)')
+  }
+
   // LIÇÃO T-F1-009: e.next() PRIMEIRO cria o registro; auditoria depois (sem evento órfão)
   const res = e.next()
-  registrar(
-    'montar_proposta',
-    'estado',
-    '',
-    'rascunho v1 · ' + propostaId,
-    'permitido',
-    motivo || 'Montagem da proposta a partir do pedido ' + pedidoId,
-  )
+
+  // ---- substituição da anterior (RN-3.006): só DEPOIS de a nova existir ----
+  // A anterior vira `substituida` e aponta para a nova. Nada é apagado; o histórico fica
+  // inteiro e o vínculo é visível nas duas pontas.
+  if (anterior && (ehNovaVersao || ehRollback)) {
+    try {
+      anterior.set('estado', 'substituida')
+      anterior.set('substituido_por', propostaId)
+      $app.save(anterior)
+    } catch (err) {
+      console.error('propostas: falha ao marcar a anterior como substituída', err)
+      throw new BadRequestError(
+        'A versão nova ' +
+          propostaId +
+          ' foi criada, mas não foi possível marcar a anterior como substituída. Regularize antes de seguir: as duas aparecem como vigentes.',
+      )
+    }
+  }
+
+  if (ehRollback) {
+    registrar(
+      'rollback_proposta',
+      'versao',
+      rollbackNum,
+      propostaId + ' (conteúdo de ' + restauradaDe + ')',
+      'permitido',
+      motivo,
+    )
+  } else if (ehNovaVersao) {
+    registrar(
+      'nova_versao_proposta',
+      'versao',
+      anterior ? anterior.getString('proposta_id') + ' v' + (versaoNova - 1) : '',
+      propostaId + ' v' + versaoNova,
+      'permitido',
+      motivo,
+    )
+  } else {
+    registrar(
+      'montar_proposta',
+      'estado',
+      '',
+      'rascunho v1 · ' + propostaId,
+      'permitido',
+      motivo || 'Montagem da proposta a partir do pedido ' + pedidoId,
+    )
+  }
   return res
 }, 'propostas')
 
@@ -803,10 +1255,13 @@ onRecordUpdateRequest((e) => {
   const estadoAntes = original.getString('estado')
   const estadoNovo = r.getString('estado')
 
-  // ---- snapshot imutável: o documento congelado não é editado no lugar (RN-3.006 → T-F3-004) --
+  // ---- snapshot imutável: o documento congelado não é editado no lugar (RN-3.006) ----
   // ACHADO REAL (30/10): este bloco ficava ANTES das ações e barrava `registrar_amostras`, que
   // legitimamente altera o campo do snapshot enquanto a proposta é rascunho. Cada ação tem a
   // sua própria checagem de estado; aqui só as alterações NÃO declaradas são negadas.
+  // T-F3-004: `nova_versao` e `rollback` NÃO são edição no lugar — cada um CRIA uma proposta
+  // nova (com número e versão próprios) e a anterior fica preservada. A mensagem agora diz
+  // também AONDE está o caminho, que é o que faltava quando o vendedor tentava corrigir.
   const ACOES_QUE_MEXEM_NO_SNAPSHOT = ['registrar_amostras']
   if (
     ACOES_QUE_MEXEM_NO_SNAPSHOT.indexOf(acao) < 0 &&
@@ -820,8 +1275,10 @@ onRecordUpdateRequest((e) => {
   ) {
     negar(
       'editar_proposta',
-      'O documento congelado da proposta não é editado no lugar — alteração de conteúdo gera NOVA versão, com trilha (RN-3.006, entregue na T-F3-004).',
-      'Tentativa de editar snapshot da proposta (blocos/produtos/totais) — negada.',
+      'O documento da proposta ' +
+        original.getString('proposta_id') +
+        ' não é editado no lugar. Para corrigir, use o botão “Criar nova versão”: ele monta outra proposta com número e versão próprios e deixa esta guardada como substituída (RN-3.006).',
+      'Tentativa de editar snapshot da proposta (blocos/produtos/totais) — negada; caminho é nova versão.',
     )
   }
 
@@ -1078,7 +1535,49 @@ onRecordUpdateRequest((e) => {
   }
 
   // ---- revisão do vendedor (RN-3.005 / CA-3-008) ----
+  // T-F3-004: a alçada vem da MATRIZ (fail-closed) — decisão do champion 02/11/2026:
+  // vendedor DONO da proposta, gestor e admin. Papel sozinho não basta para o vendedor.
   if (acao === 'revisar' || (estadoNovo === 'revisada' && estadoAntes !== 'revisada')) {
+    let minimoRevisao = ''
+    try {
+      const rows = $app.findRecordsByFilter(
+        'matriz_alcadas',
+        "superficie = 'proposta' && acao = 'revisar_proposta'",
+        '',
+        1,
+        0,
+      )
+      minimoRevisao = rows.length > 0 ? rows[0].getString('papel_minimo') : ''
+    } catch (err) {
+      minimoRevisao = ''
+    }
+    if (!minimoRevisao) {
+      negar(
+        'revisar_proposta',
+        'Ação "revisar_proposta" sem alçada definida na matriz — negada por padrão (fail-closed, RN-2.019).',
+        'Revisão negada: ação ausente da matriz de alçadas.',
+      )
+    }
+    const nivelMinimoRevisao =
+      HIERARQUIA[minimoRevisao] !== undefined ? HIERARQUIA[minimoRevisao] : 99
+    if (nivel < nivelMinimoRevisao) {
+      negar(
+        'revisar_proposta',
+        'Seu papel (' +
+          (papel || 'sem papel') +
+          ') não revisa proposta — exige ' +
+          minimoRevisao +
+          '.',
+        'Revisão negada por alçada (exige ' + minimoRevisao + ').',
+      )
+    }
+    if (nivel < HIERARQUIA.gestor && original.getString('vendedor_id') !== (auth ? auth.id : '')) {
+      negar(
+        'revisar_proposta',
+        'Você só revisa as suas próprias propostas — esta é de outro vendedor.',
+        'Revisão negada: proposta de outro vendedor.',
+      )
+    }
     if (estadoAntes !== 'rascunho') {
       negar(
         'revisar_proposta',
