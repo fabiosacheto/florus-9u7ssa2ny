@@ -294,9 +294,17 @@ onRecordCreateRequest((e) => {
       for (const v of todas) {
         const vv = v.getInt('versao') || 1
         if (vv > maiorVersao) maiorVersao = vv
-        const est = v.getString('estado')
         if (vv >= versaoSaindo) continue
-        if (est !== 'revisada' && est !== 'enviada') continue
+        // ACHADO REAL do TDD (02/11): ao gerar a versão seguinte, a anterior vira
+        // `substituida` — e o estado sozinho deixava de reconhecer a versão que FOI
+        // revisada. "Última versão aprovada" é quem PASSOU pela revisão (revisado_em),
+        // mesmo que hoje esteja substituída.
+        const foiRevisada =
+          v.getString('estado') === 'revisada' ||
+          v.getString('estado') === 'enviada' ||
+          !!v.getString('revisado_em') ||
+          !!v.getString('revisado_por')
+        if (!foiRevisada) continue
         if (!alvo) alvo = v
       }
     } catch (err) {
