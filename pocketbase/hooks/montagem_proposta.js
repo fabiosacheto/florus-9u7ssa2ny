@@ -181,6 +181,9 @@ onRecordCreateRequest((e) => {
   const donoAtual = auth ? auth.id : ''
 
   let anterior = null
+  // Quem vira `substituida` quando a nova nasce. Normalmente é a própria `versao_anterior`;
+  // no rollback é a versão ATUAL (a que está sendo trocada), não a de onde se copia.
+  let substituirAoFinal = null
   let versaoNova = 1
   let origemLinhagem = ''
   let restauradaDe = ''
@@ -239,6 +242,7 @@ onRecordCreateRequest((e) => {
     }
     versaoNova = (anterior.getInt('versao') || 1) + 1
     origemLinhagem = anterior.getString('proposta_origem') || anterior.getString('proposta_id')
+    substituirAoFinal = anterior
     try {
       condicoesAnteriores = JSON.parse(anterior.getString('condicoes') || '{}')
     } catch (err) {
@@ -277,6 +281,10 @@ onRecordCreateRequest((e) => {
     if (!saindo) {
       throw new BadRequestError('Proposta ' + rollbackNum + ' não encontrada.')
     }
+    // ACHADO REAL do TDD (02/11): quem sai de cena é a versão ATUAL (a que está sendo
+    // trocada), não a versão de onde o conteúdo é copiado. Antes, o rollback substituía a
+    // origem e deixava DUAS vigentes na linhagem.
+    substituirAoFinal = saindo
     const linhagem = saindo.getString('proposta_origem') || saindo.getString('proposta_id')
     const versaoSaindo = saindo.getInt('versao') || 1
     // "última versão aprovada" = a revisada mais recente ANTERIOR a esta na mesma linhagem
@@ -322,12 +330,11 @@ onRecordCreateRequest((e) => {
         'A versão a restaurar é de outro pedido — rollback não cruza pedido.',
       )
     }
-    anterior = alvo // a restaurada assume o papel de "origem do conteúdo"
+    anterior = alvo // a restaurada é a ORIGEM DO CONTEÚDO (não é ela que sai de cena)
     versaoNova = maiorVersao + 1
     origemLinhagem = linhagem
     restauradaDe = alvo.getString('proposta_id')
-    // Marca a versão que está SAINDO como substituída pela que vai nascer (feito após o create).
-    anterior = alvo
+    // `substituirAoFinal` = a versão ATUAL (a que está sendo trocada), definida acima.
   }
 
   const pendencias = []
@@ -1140,11 +1147,11 @@ onRecordCreateRequest((e) => {
   // ---- substituição da anterior (RN-3.006): só DEPOIS de a nova existir ----
   // A anterior vira `substituida` e aponta para a nova. Nada é apagado; o histórico fica
   // inteiro e o vínculo é visível nas duas pontas.
-  if (anterior && (ehNovaVersao || ehRollback)) {
+  if (substituirAoFinal && (ehNovaVersao || ehRollback)) {
     try {
-      anterior.set('estado', 'substituida')
-      anterior.set('substituido_por', propostaId)
-      $app.save(anterior)
+      substituirAoFinal.set('estado', 'substituida')
+      substituirAoFinal.set('substituido_por', propostaId)
+      $app.save(substituirAoFinal)
     } catch (err) {
       console.error('propostas: falha ao marcar a anterior como substituída', err)
       throw new BadRequestError(
