@@ -89,7 +89,11 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
   // T-F3-004 — nova versão e rollback (RN-3.006 / RN-3.008)
   const [painelVersao, setPainelVersao] = useState<'' | 'nova' | 'rollback'>('')
   const [motivoVersao, setMotivoVersao] = useState('')
-  const [historico, setHistorico] = useState<Proposta[]>([])
+  // T-F3-004 (correção do teste humano 03/11): guarda TODAS as propostas do pedido e o
+  // histórico é calculado por LINHAGEM. Antes a tabela listava as propostas de todas as
+  // linhagens do pedido — no pedido de prova isso deu 25 linhas, empurrou o bloco de ações
+  // para fora da tela e o champion não achou nem "Ações da proposta" nem o histórico.
+  const [todasDoPedido, setTodasDoPedido] = useState<Proposta[]>([])
   // Amostras (correção do champion 30/10): conteúdo do documento, obrigatório para o aceite.
   const [editandoAmostras, setEditandoAmostras] = useState(false)
   const [linhasAmostras, setLinhasAmostras] = useState<
@@ -106,12 +110,11 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
       })
       const vigentes = lista.filter((p) => !p.substituido_por)
       setPropostas(vigentes)
-      // T-F3-004: a LINHAGEM inteira fica visível — inclusive as substituídas. É o que
-      // responde "qual foi enviado ao cliente?" e "de qual versão veio esta?".
-      setHistorico(lista.filter((p) => p.substituido_por || p.versao > 1 || p.versao_anterior))
+      setTodasDoPedido(lista)
       setSelecionada((atual) => {
         if (atual) {
-          const ainda = vigentes.find((p) => p.id === atual.id)
+          // mantém a versão ABERTA mesmo quando ela é substituída (consulta do histórico)
+          const ainda = lista.find((p) => p.id === atual.id)
           if (ainda) return ainda
         }
         return vigentes[0] || null
@@ -384,14 +387,30 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
   const podeAprovar = podeVerTudo() && !ehAutorDaProposta && papelAtual() !== ''
   const rascunho = selecionada?.estado === 'rascunho'
   const precisaAprovacao = selecionada?.condicoes_estado === 'aguardando_aprovacao'
+  // Correção 03/11: abrir uma versão SUBSTITUÍDA pelo seletor é consulta — esconde as ações
+  // que escrevem (revisar/condições/amostras) para não oferecer botão que será negado.
+  const ehSubstituida = !!selecionada?.substituido_por
   // T-F3-004: decisões do champion 02/11/2026 — nova versão o dono/gestor/admin; rollback
   // gestor/admin. O servidor confere a matriz; aqui só não mostro o que vai ser negado.
   const podeNovaVersao = podeGerarVersao(selecionada) && (ehAutorDaProposta || podeVerTudo())
-  // rollback só faz sentido quando existe versão revisada anterior na linhagem.
+
+  // T-F3-004 — HISTÓRICO = a linhagem DESTA proposta, e só ela.
+  // A raiz da linhagem é `proposta_origem` (vazio quando a própria proposta é a raiz).
+  const raizSelecionada = selecionada ? selecionada.proposta_origem || selecionada.proposta_id : ''
+  const historico = todasDoPedido
+    .filter((p) => (p.proposta_origem || p.proposta_id) === raizSelecionada)
+    .sort((a, b) => (b.versao || 1) - (a.versao || 1))
+
+  // rollback só faz sentido quando existe versão que PASSOU pela revisão antes desta.
+  const versaoAtual = selecionada?.versao || 1
   const podeRollback =
     !!selecionada &&
     podeVerTudo() &&
-    historico.some((p) => p.estado === 'revisada' || p.estado === 'enviada')
+    historico.some(
+      (p) =>
+        (p.versao || 1) < versaoAtual &&
+        (p.estado === 'revisada' || p.estado === 'enviada' || !!p.revisado_em),
+    )
 
   return (
     <section className="space-y-3">
@@ -428,7 +447,7 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
               <Printer className="mr-1 h-4 w-4" />
               Imprimir / Salvar PDF
             </Button>
-            {rascunho && (
+            {rascunho && !ehSubstituida && (
               <Button
                 variant="outline"
                 size="sm"
@@ -439,7 +458,7 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
                 Alterar condições de pagamento
               </Button>
             )}
-            {rascunho && (
+            {rascunho && !ehSubstituida && (
               <Button
                 variant="outline"
                 size="sm"
@@ -450,7 +469,7 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
                 Registrar amostras aprovadas
               </Button>
             )}
-            {rascunho && (
+            {rascunho && !ehSubstituida && (
               <Button size="sm" onClick={revisar} disabled={salvando || bloqueios.length > 0}>
                 {salvando ? 'Salvando…' : 'Marcar como revisada'}
               </Button>
@@ -465,9 +484,11 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
       )}
 
       {/* ===== T-F3-004 — VERSÕES DA PROPOSTA =====
-          Bloco próprio, com borda, pelo mesmo motivo de 30/10: ação que o usuário precisa
-          achar não fica escondida na linha do título. Aqui ficam "criar nova versão" e
-          "voltar para a última versão revisada", com o texto de estilo da linhagem. */}
+          Correção do teste humano de 03/11: a tabela antiga listava as propostas de TODAS as
+          linhagens do pedido (no pedido de prova deu 25 linhas, empurrando a tela) e o título
+          "Histórico desta proposta" ficava longe do que ele mostra. Agora o histórico é só a
+          linhagem desta proposta, a versão aberta aparece destacada e a tabela tem altura
+          máxima com rolagem — nunca mais empurra o resto do painel. */}
       {selecionada && (
         <div className="rounded-lg border-2 border-violet-300 bg-violet-50 px-3 py-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-violet-900">
@@ -587,10 +608,13 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
 
           {historico.length > 0 && (
             <div className="mt-2">
-              <p className="text-xs font-semibold text-violet-900">Histórico desta proposta</p>
-              <div className="mt-1 overflow-x-auto">
+              <p className="text-xs font-semibold text-violet-900">
+                Histórico desta proposta ({historico.length}{' '}
+                {historico.length === 1 ? 'versão' : 'versões'})
+              </p>
+              <div className="mt-1 max-h-[190px] overflow-auto">
                 <table className="w-full border-collapse text-[11px]">
-                  <thead>
+                  <thead className="sticky top-0 bg-violet-50">
                     <tr className="text-left text-violet-900">
                       <th className="border-b px-1 py-0.5">Proposta</th>
                       <th className="border-b px-1 py-0.5">Versão</th>
@@ -601,8 +625,14 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
                   </thead>
                   <tbody>
                     {historico.map((h) => (
-                      <tr key={h.id}>
-                        <td className="border-b px-1 py-0.5 font-mono">{h.proposta_id}</td>
+                      <tr
+                        key={h.id}
+                        className={h.id === selecionada.id ? 'bg-violet-100 font-medium' : ''}
+                      >
+                        <td className="border-b px-1 py-0.5 font-mono">
+                          {h.proposta_id}
+                          {h.id === selecionada.id ? ' ← aberta' : ''}
+                        </td>
                         <td className="border-b px-1 py-0.5">{h.versao}</td>
                         <td className="border-b px-1 py-0.5">{ROTULO_ESTADO[h.estado]}</td>
                         <td className="border-b px-1 py-0.5">{linhagemTexto(h) || '—'}</td>
@@ -614,8 +644,19 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
                   </tbody>
                 </table>
               </div>
+              <p className="mt-1 text-[11px] text-violet-800">
+                A versão aberta está destacada. Cada linha é uma versão do MESMO documento — nada é
+                apagado: a que sai de cena fica “substituída” apontando para a que entrou.
+              </p>
             </div>
           )}
+        </div>
+      )}
+
+      {ehSubstituida && (
+        <div className="rounded-md border border-neutral-300 bg-neutral-100 px-3 py-2 text-sm text-neutral-800">
+          Você está vendo uma versão <strong>substituída</strong> (consulta). Ela continua aqui como
+          histórico — para corrigir ou seguir, abra a versão vigente no seletor de versões.
         </div>
       )}
 
@@ -649,21 +690,25 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
               versão {selecionada.versao} · emitida {fmtData(selecionada.data_proposta)} · válida
               até {fmtData(selecionada.validade_ate)} ({selecionada.validade_dias} dias)
             </span>
-            {propostas.length > 1 && (
+            {/* T-F3-004 (correção 03/11): o seletor mostra a LINHAGEM inteira — inclusive as
+                versões substituídas —, senão a v2 "sumia" da lista e parecia que a numeração
+                tinha pulado. Substituída entra marcada; escolher uma dela é só CONSULTA. */}
+            {historico.length > 1 && (
               <Select
                 value={selecionada.id}
                 onValueChange={(id) => {
-                  const p = propostas.find((x) => x.id === id)
+                  const p = todasDoPedido.find((x) => x.id === id)
                   if (p) setSelecionada(p)
                 }}
               >
-                <SelectTrigger className="ml-auto w-[180px]">
+                <SelectTrigger className="ml-auto w-[210px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {propostas.map((p) => (
+                  {historico.map((p) => (
                     <SelectItem key={p.id} value={p.id!}>
                       {p.proposta_id} — v{p.versao}
+                      {p.substituido_por ? ' (substituída)' : ''}
                     </SelectItem>
                   ))}
                 </SelectContent>
