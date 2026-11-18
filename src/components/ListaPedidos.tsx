@@ -27,6 +27,10 @@ interface Pedido {
   substituido_por?: string
   pedido_origem?: string
   versao?: number
+  // Correção de integridade (18/11/2026): pedidos de teste e ensaio ficam arquivados.
+  // Arquivar não apaga: histórico, linhagem e auditoria continuam no banco.
+  arquivado?: boolean
+  motivo_arquivamento?: string
 }
 const estadoLabels: Record<EstadoPedido, string> = {
   rascunho: 'Rascunho',
@@ -70,7 +74,9 @@ export default function ListaPedidos({
       // dados de negócio — a lista mostra só a versão vigente de cada pedido
       // (mesmo comportamento do Pipe desde a v0.0.65; LIMPEZA-PROVA incluído).
       // Histórico preservado no banco e na auditoria (retenção, D4 do handoff).
-      setPedidos(registros.filter((r) => !r.substituido_por))
+      // Correção 18/11/2026: pedidos ARQUIVADOS (teste/ensaio/duplicata) também
+      // ficam fora da operação — marcados no banco, nunca apagados.
+      setPedidos(registros.filter((r) => !r.substituido_por && !r.arquivado))
     } catch {
       toast({
         title: 'Erro ao carregar pedidos',

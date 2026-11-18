@@ -86,16 +86,32 @@ async function gerarProximoNumero(): Promise<string | null> {
       sort: '-pedido_id',
       perPage: 1,
     })
-    let proximo = 1
-    if (regs.length > 0) {
-      const ultimo = regs[0].pedido_id.split('-')[1]
-      const n = parseInt(ultimo, 10)
-      // Debug 13/10 ("20261013-0NaN"): registros de prova com sufixo não numérico
-      // (ex.: "TESTE") viravam NaN e o padStart gerava "0NaN" — número inválido
-      // em silêncio. Sufixo não numérico NUNCA entra na sequência.
-      proximo = isNaN(n) ? 1 : n + 1
+    // Debug 13/10 ("20261013-0NaN"): registros de prova com sufixo não numérico
+    // (ex.: "TESTE") viravam NaN e o padStart gerava "0NaN" — número inválido
+    // em silêncio. Sufixo não numérico NUNCA entra na sequência.
+    //
+    // CORREÇÃO DE INTEGRIDADE (18/11/2026): antes olhava só o maior número do dia e
+    // somava 1, sem conferir se estava em uso. Dois envios simultâneos geravam o MESMO
+    // número (9 números repetidos em 58 registros). Agora varre todos os registros do
+    // dia — ATIVOS e ARQUIVADOS, porque número de pedido não se reutiliza — e confirma
+    // que o candidato está livre. A trava final é do servidor (migration 0039).
+    let maior = 0
+    regs.forEach((r) => {
+      const partes = String(r.pedido_id || '').split('-')
+      if (partes.length === 2) {
+        const n = parseInt(partes[1], 10)
+        if (!isNaN(n) && n > maior) maior = n
+      }
+    })
+    for (let tentativa = 0; tentativa < 20; tentativa++) {
+      const candidato = `${hoje}-` + String(maior + 1).padStart(4, '0')
+      const usados = await pb.collection('pedidos').getList(1, 1, {
+        filter: `pedido_id = "${candidato}"`,
+      })
+      if (usados.totalItems === 0) return candidato
+      maior += 1
     }
-    return `${hoje}-` + String(proximo).padStart(4, '0')
+    return null
   } catch {
     return null
   }

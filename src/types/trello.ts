@@ -78,6 +78,10 @@ export interface PedidoTrello {
   substituido_por?: string
   pedido_origem?: string
   versao?: number
+  // Correção de integridade (18/11/2026): pedidos de teste/ensaio e duplicatas de
+  // número ficam ARQUIVADOS — fora das telas operacionais, histórico intacto.
+  arquivado?: boolean
+  motivo_arquivamento?: string
   // T-F1-006 (CA-1-011): motivo da redistribuição/escalonamento — só transporte
   // para o PATCH; o hook extrai do body e NÃO grava no registro.
   motivo_ultima_acao?: string

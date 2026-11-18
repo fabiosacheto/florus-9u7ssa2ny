@@ -90,7 +90,9 @@ export function TrelloBoard({
         .collection('pedidos')
         .getFullList<PedidoTrello>({ sort: '-created' })
       // Versões substituídas não aparecem no Pipe: a versão vigente representa a linhagem.
-      setPedidos(registros.filter((p) => !p.substituido_por))
+      // Correção 18/11/2026: pedidos ARQUIVADOS (teste/ensaio/duplicata) ficam fora do
+      // quadro operacional — marcados no banco, nunca apagados. Histórico preservado.
+      setPedidos(registros.filter((p) => !p.substituido_por && !p.arquivado))
     } catch (err) {
       console.error(err)
       toast({
