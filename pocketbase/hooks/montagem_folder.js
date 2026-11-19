@@ -37,24 +37,30 @@ onRecordCreateRequest((e) => {
     throw new BadRequestError('Apenas gestor ou administrador monta um folder.')
   }
 
+  // Campos REAIS da coleção `auditoria` — conferidos no schema em 18/11/2026.
+  // O nome errado (valor_anterior/entidade) derrubava o CREATE com 500: o `set` em campo
+  // inexistente não é ignorado, ele lança. `event_id` é obrigatório e único.
   function registrar(acao, campo, antes, depois, resultado, motivoEv) {
     try {
-      const log = new Record('auditoria')
-      log.set('acao', acao)
-      log.set('entidade', 'folders')
-      log.set('registro_id', r.id || '')
-      log.set('campo', campo || '')
-      log.set('valor_anterior', antes === undefined || antes === null ? '' : String(antes))
-      log.set('valor_novo', depois === undefined || depois === null ? '' : String(depois))
-      log.set('resultado', resultado || 'sucesso')
-      log.set('motivo', motivoEv || '')
-      log.set('ator_id', auth ? auth.id : '')
-      log.set('ator_nome', auth ? auth.getString('name') || auth.getString('email') : 'sistema')
-      log.set('papel', papel)
-      log.set('em', agora.toISOString())
-      $app.save(log)
+      const col = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(col)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth ? auth.id : '')
+      ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      ev.set('ator_papel', papel)
+      ev.set('acao', acao)
+      ev.set('campo', campo || '')
+      ev.set('antes', antes === undefined || antes === null ? '' : String(antes))
+      ev.set('depois', depois === undefined || depois === null ? '' : String(depois))
+      ev.set('motivo', motivoEv || '')
+      ev.set('versao', r.getInt('versao') || 1)
+      ev.set('resultado', resultado || 'sucesso')
+      $app.save(ev)
     } catch (err) {
-      console.error('folders: falha ao registrar auditoria', err)
+      console.error('folders: falha ao registrar auditoria', acao, err)
     }
   }
 
@@ -270,24 +276,28 @@ onRecordUpdateRequest((e) => {
   const motivoInformado = String(body.motivo || '').trim()
   const agora = new Date()
 
+  // Campos REAIS da coleção `auditoria` (ver nota no bloco do CREATE).
   function registrar(acaoEv, campo, antes, depois, resultado, motivoEv) {
     try {
-      const log = new Record('auditoria')
-      log.set('acao', acaoEv)
-      log.set('entidade', 'folders')
-      log.set('registro_id', r.id || '')
-      log.set('campo', campo || '')
-      log.set('valor_anterior', antes === undefined || antes === null ? '' : String(antes))
-      log.set('valor_novo', depois === undefined || depois === null ? '' : String(depois))
-      log.set('resultado', resultado || 'sucesso')
-      log.set('motivo', motivoEv || '')
-      log.set('ator_id', auth ? auth.id : '')
-      log.set('ator_nome', auth ? auth.getString('name') || auth.getString('email') : 'sistema')
-      log.set('papel', papel)
-      log.set('em', agora.toISOString())
-      $app.save(log)
+      const col = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(col)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth ? auth.id : '')
+      ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      ev.set('ator_papel', papel)
+      ev.set('acao', acaoEv)
+      ev.set('campo', campo || '')
+      ev.set('antes', antes === undefined || antes === null ? '' : String(antes))
+      ev.set('depois', depois === undefined || depois === null ? '' : String(depois))
+      ev.set('motivo', motivoEv || '')
+      ev.set('versao', r.getInt('versao') || 1)
+      ev.set('resultado', resultado || 'sucesso')
+      $app.save(ev)
     } catch (err) {
-      console.error('folders: falha ao registrar auditoria (update)', err)
+      console.error('folders: falha ao registrar auditoria (update)', acaoEv, err)
     }
   }
 
