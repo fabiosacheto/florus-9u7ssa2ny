@@ -12,6 +12,7 @@ interface LayoutProps {
   onAbrirBaseline?: () => void
   onAbrirCatalogo?: () => void
   onAbrirConteudos?: () => void
+  onAbrirFolder?: () => void
 }
 
 export default function Layout({
@@ -20,6 +21,7 @@ export default function Layout({
   onAbrirBaseline,
   onAbrirCatalogo,
   onAbrirConteudos,
+  onAbrirFolder,
 }: LayoutProps) {
   const usuario = pb.authStore.model
 
@@ -58,6 +60,17 @@ export default function Layout({
               >
                 <FileText className="h-3.5 w-3.5 mr-1" />
                 Conteúdos
+              </Button>
+            )}
+            {onAbrirFolder && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAbrirFolder}
+                className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+              >
+                <FileText className="h-3.5 w-3.5 mr-1" />
+                Folder
               </Button>
             )}
             {podeVerTudo() && onAbrirBaseline && (

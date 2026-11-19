@@ -13,6 +13,7 @@ import RelatorioBaseline from './components/RelatorioBaseline'
 import CatalogoProdutos from './components/CatalogoProdutos'
 import ListaDominios from './components/ListaDominios'
 import Conteudos from './components/Conteudos'
+import FolderPainel from './components/FolderPainel'
 import pb from '@/lib/pocketbase/client'
 import { podeGerenciarUsuarios, podeVerTudo } from '@/lib/papeis'
 
@@ -23,6 +24,7 @@ const App = () => {
   const [verCatalogo, setVerCatalogo] = useState(false)
   const [verDominios, setVerDominios] = useState(false)
   const [verConteudos, setVerConteudos] = useState(false)
+  const [verFolder, setVerFolder] = useState(false)
 
   function fecharTelas() {
     setVerUsuarios(false)
@@ -30,6 +32,7 @@ const App = () => {
     setVerCatalogo(false)
     setVerDominios(false)
     setVerConteudos(false)
+    setVerFolder(false)
   }
 
   useEffect(() => {
@@ -81,6 +84,10 @@ const App = () => {
                       fecharTelas()
                       setVerConteudos(true)
                     }}
+                    onAbrirFolder={() => {
+                      fecharTelas()
+                      setVerFolder(true)
+                    }}
                   />
                 }
               >
@@ -93,6 +100,8 @@ const App = () => {
                       <ListaDominios onVoltar={() => setVerDominios(false)} />
                     ) : verConteudos ? (
                       <Conteudos onVoltar={() => setVerConteudos(false)} />
+                    ) : verFolder ? (
+                      <FolderPainel onVoltar={() => setVerFolder(false)} />
                     ) : verCatalogo ? (
                       <CatalogoProdutos
                         onVoltar={() => setVerCatalogo(false)}
