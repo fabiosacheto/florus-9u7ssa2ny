@@ -332,6 +332,34 @@ onRecordUpdateRequest((e) => {
     }
   }
 
+  // ARQUIVAR: retira de circulação um folder de prova/ensaio, sem apagar (retenção).
+  // Fica antes do guard de versão substituída porque é IDEMPOTENTE — pedir duas vezes
+  // não é erro, e o hook pode ser reexecutado na mesma gravação.
+  if (acao === 'arquivar') {
+    if (papel !== 'gestor' && papel !== 'admin') {
+      throw new BadRequestError('Apenas gestor ou administrador arquiva um folder.')
+    }
+    const antesArq = r.getString('estado')
+    r.set('estado', 'substituida')
+    r.set(
+      'observacoes',
+      String(
+        body.observacoes || 'Folder retirado de circulacao (arquivado) em ' + agora.toISOString(),
+      ) +
+        ' | antes: ' +
+        antesArq,
+    )
+    registrar(
+      'arquivar_folder',
+      'estado',
+      antesArq,
+      'substituida',
+      'sucesso',
+      String(body.observacoes || ''),
+    )
+    return e.next()
+  }
+
   if (r.getString('estado') === 'substituida') {
     throw new BadRequestError('Esta versão foi substituída: consulte, mas não altere.')
   }
