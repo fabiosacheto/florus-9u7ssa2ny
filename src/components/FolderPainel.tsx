@@ -323,11 +323,16 @@ export default function FolderPainel({ onVoltar }: FolderPainelProps) {
                     setErroAcao('')
                   }}
                 >
-                  {folders.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.folder_id} · v{f.versao} · {estadoLabel[f.estado] || f.estado}
-                    </option>
-                  ))}
+                  {/* O seletor mostra só o que está EM CIRCULAÇÃO (rascunho/revisada).
+                      Versão substituída — inclusive folder arquivado — não polui a escolha:
+                      para consultar o histórico, a tabela "Versões deste folder" abaixo. */}
+                  {folders
+                    .filter((f) => f.estado !== 'substituida')
+                    .map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.folder_id} · v{f.versao} · {estadoLabel[f.estado] || f.estado}
+                      </option>
+                    ))}
                 </select>
               </div>
             </CardContent>
