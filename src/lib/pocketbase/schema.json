@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-18T19:59:15.493Z",
+  "generatedAt": "2026-11-19T00:38:41.956Z",
   "collections": [
     {
       "name": "users",
@@ -1980,6 +1980,150 @@
         "CREATE UNIQUE INDEX idx_propostas_proposta_id ON propostas (proposta_id)",
         "CREATE INDEX idx_propostas_pedido ON propostas (pedido_id)",
         "CREATE INDEX idx_propostas_estado ON propostas (estado)"
+      ]
+    },
+    {
+      "name": "folders",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (estado = 'revisada' && @request.auth.role = 'vendedor')",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (estado = 'revisada' && @request.auth.role = 'vendedor')",
+        "create": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "update": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "folder_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estado",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "rascunho",
+            "revisada",
+            "substituida"
+          ]
+        },
+        {
+          "name": "versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "folder_origem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "versao_anterior",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "substituido_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "rollback_de",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "blocos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "linhas",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "produtos",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pendencias",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "conteudo_recusado",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "revisado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "revisado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "observacoes",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_folders_folder_id` ON `folders` (folder_id)",
+        "CREATE INDEX `idx_folders_estado` ON `folders` (estado)",
+        "CREATE INDEX `idx_folders_origem` ON `folders` (folder_origem)"
       ]
     }
   ]
