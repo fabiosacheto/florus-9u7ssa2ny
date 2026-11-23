@@ -170,6 +170,13 @@ onRecordUpdateRequest((e) => {
     )
   }
 
+  // ACHADO DA T-F3-007 (23/11/2026): aqui havia DOIS problemas.
+  //   1. só os campos da lista eram auditados com de/para; qualquer outro campo alterado
+  //      (telefone, e-mail, CEP, nome do projeto...) gerava um evento `editar` com campo
+  //      vazio — 50 eventos assim no banco. O registro dizia "alguém editou", não "o quê".
+  //   2. sem mudança sensível, gravava-se mesmo assim um evento `editar` vazio, o que
+  //      poluía a trilha com linha sem informação.
+  // Agora: TODO campo que mudou é auditado com antes/depois. Se nada mudou, nada é gravado.
   const CAMPOS_SENSIVEIS = [
     'estado',
     'vendedor_id',
@@ -180,23 +187,56 @@ onRecordUpdateRequest((e) => {
     'cnpj',
     'produtos',
     'rollback_de',
+    'prioridade',
+    'nome_projeto',
+    'contato',
+    'contato_nome',
+    'contato_cargo',
+    'contato_celular',
+    'contato_email',
+    'empresa',
+    'endereco_cep',
+    'endereco_rua',
+    'endereco_numero',
+    'endereco_complemento',
+    'endereco_bairro',
+    'endereco_cidade',
+    'endereco_estado',
+    'inscricao_estadual',
+    'site',
+    'redes_sociais',
+    'eh_decisor',
+    'decisor_nome',
+    'intencao',
+    'prazo',
+    'produto',
+    'quantidade',
+    'orcamento',
+    'volumetria',
+    'origem',
+    'proxima_acao',
+    'data_sla',
+    'tags',
+    'condicoes',
+    'nome_fantasia',
+    'arquivado',
+    'motivo_arquivamento',
   ]
-  let mudouSensivel = false
+  let mudouAlgum = false
   for (const campo of CAMPOS_SENSIVEIS) {
     const antes = original.get(campo)
     const depois = e.record.get(campo)
     const iguais = JSON.stringify(antes ?? null) === JSON.stringify(depois ?? null)
     if (!iguais) {
-      mudouSensivel = true
+      mudouAlgum = true
       if (!registrar('editar', campo, antes, depois, 'permitido')) {
-        throw new BadRequestError(
-          'Auditoria indisponível — a alteração sensível não pode ser liberada.',
-        )
+        throw new BadRequestError('Auditoria indisponível — a alteração não pode ser liberada.')
       }
     }
   }
-  if (!mudouSensivel) {
-    registrar('editar', '', '', '', 'permitido')
+  // Nada relevante mudou (ex.: só o próprio `updated`): não grava linha vazia na trilha.
+  if (!mudouAlgum) {
+    return e.next()
   }
   return e.next()
 }, 'pedidos')
