@@ -95,6 +95,24 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
   // para fora da tela e o champion não achou nem "Ações da proposta" nem o histórico.
   const [todasDoPedido, setTodasDoPedido] = useState<Proposta[]>([])
   // Amostras (correção do champion 30/10): conteúdo do documento, obrigatório para o aceite.
+  // Emenda 23/11/2026 (pergunta do champion no teste da T-F3-006): o registro de envio
+  // existia, mas só era consultável na tela "Envios" — ele tinha de lembrar qual proposta
+  // e ir procurar. O histórico agora aparece AQUI, junto do documento que ele está olhando.
+  const [enviosProposta, setEnviosProposta] = useState<
+    {
+      id: string
+      envio_id: string
+      documento_versao: number
+      enviado_em: string
+      canal: string
+      destinatario: string
+      estado: string
+      confirmado_em: string
+      confirmado_por: string
+      contato_confirmacao: string
+    }[]
+  >([])
+
   const [editandoAmostras, setEditandoAmostras] = useState(false)
   const [linhasAmostras, setLinhasAmostras] = useState<
     { produto_id: string; descricao: string; lote: string; validade: string; aprovada: boolean }[]
@@ -130,6 +148,31 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
   useEffect(() => {
     carregar()
   }, [carregar])
+
+  // Carrega os envios da proposta aberta (leitura pura da coleção `envios`).
+  useEffect(() => {
+    let ativo = true
+    const num = selecionada?.proposta_id
+    if (!num) {
+      setEnviosProposta([])
+      return
+    }
+    ;(async () => {
+      try {
+        const lista = await pb.collection('envios').getFullList({
+          filter: `documento_id = "${num}"`,
+          sort: '-created',
+        })
+        if (ativo) setEnviosProposta(lista as typeof enviosProposta)
+      } catch {
+        // Sem envio registrado (ou sem permissão de leitura) não é erro de tela.
+        if (ativo) setEnviosProposta([])
+      }
+    })()
+    return () => {
+      ativo = false
+    }
+  }, [selecionada?.proposta_id])
 
   async function montar() {
     setMontando(true)
@@ -553,6 +596,66 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
               pela revisão, em versão nova e com recibo (quem, quando, de qual para qual e por quê).
             </p>
           )}
+
+          {/* Envios desta proposta — emenda 23/11/2026. O dado é o mesmo da tela "Envios";
+              aqui é onde ele faz falta: na hora de decidir sobre esta proposta. */}
+          <div className="mt-2 rounded-md border border-slate-300 bg-white px-3 py-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+              Envios desta proposta ({enviosProposta.length})
+            </p>
+            {enviosProposta.length === 0 ? (
+              <p className="mt-1 text-xs text-muted-foreground">
+                Nenhum envio registrado. Depois de enviar o PDF ao cliente, registre o envio em
+                <strong> Envios</strong>, no menu do topo.
+              </p>
+            ) : (
+              <div className="mt-1.5 max-h-40 overflow-y-auto">
+                <table className="w-full text-xs">
+                  <thead className="sticky top-0 bg-white">
+                    <tr className="text-left text-muted-foreground">
+                      <th className="py-1 pr-2">Envio</th>
+                      <th className="py-1 pr-2">Versão</th>
+                      <th className="py-1 pr-2">Enviado</th>
+                      <th className="py-1 pr-2">Para / canal</th>
+                      <th className="py-1">Recebimento</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {enviosProposta.map((e) => (
+                      <tr key={e.id} className="border-t">
+                        <td className="py-1 pr-2 font-mono">{e.envio_id}</td>
+                        <td className="py-1 pr-2">v{e.documento_versao}</td>
+                        <td className="py-1 pr-2">
+                          {new Date(e.enviado_em).toLocaleString('pt-BR', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </td>
+                        <td className="py-1 pr-2">
+                          {e.destinatario} · {e.canal === 'email' ? 'e-mail' : 'WhatsApp'}
+                        </td>
+                        <td className="py-1">
+                          {e.estado === 'confirmado' ? (
+                            <span className="text-emerald-800">
+                              Confirmado {new Date(e.confirmado_em).toLocaleDateString('pt-BR')}
+                              {e.contato_confirmacao ? ' · ' + e.contato_confirmacao : ''}
+                            </span>
+                          ) : e.estado === 'falhou' ? (
+                            <span className="text-rose-800">Falhou — reconciliação</span>
+                          ) : (
+                            <span className="text-amber-800">Enviado, sem confirmação</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
 
           {painelVersao === 'nova' && (
             <div className="mt-2 space-y-2 rounded-md border border-violet-300 bg-white px-3 py-2">
