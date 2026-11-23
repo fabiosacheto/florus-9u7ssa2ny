@@ -1,0 +1,408 @@
+// pocketbase/hooks/registro_envios.js
+// T-F3-006 — Envio e confirmação de recebimento (SPEC-3-004, CA-3-017…022).
+//
+// PROCESSO DO CHAMPION (23/11/2026) — este arquivo implementa o processo dele, não um
+// desenho meu. Leia antes de mudar:
+//   • O vendedor gera o PDF pelo sistema e envia pelo WhatsApp (entrega MANUAL). O sistema
+//     NÃO envia nada: registra o ato.
+//   • DOIS atos: ENVIO (data/hora + canal) e CONFIRMAÇÃO DE RECEBIMENTO (um ato só, que
+//     significa "o cliente recebeu E as dúvidas foram esclarecidas"). O champion recusou
+//     separar recebimento de entendimento: acontecem na mesma ligação.
+//   • O objetivo é o vendedor FALAR com o cliente. Ele não recebe processo extra para
+//     preencher; ele recebe um campo por ato real.
+//
+// REGRAS (servidor decide, a tela não):
+//   RN-3.013 / CA-3-018 — só proposta/folder em `revisada` (ou já `enviada`) pode ser
+//     enviada; rascunho é NEGADO com motivo e auditado.
+//   RN-3.014 / CA-3-019 — ação sem alçada cadastrada é NEGADA (fail-closed).
+//   RN-3.015 / CA-3-020 — reenvio do mesmo documento+versão+destinatário não duplica.
+//   RN-3.016 / CA-3-021 — falha preserva a tentativa com pendência de reconciliação.
+//   ORDEM — não se confirma antes de enviar.
+//
+// ATENÇÃO JSVM: lógica inline nos callbacks; campos da auditoria conferidos no schema
+// (`event_id`, `antes`, `depois`, `ator_papel`) — nome inventado derruba com 500.
+
+// =============================== utilidades (repetidas por callback: top-level não vale) ===============================
+
+// =============================== CREATE ===============================
+onRecordCreateRequest((e) => {
+  if (e.collection.name !== 'envios') return e.next()
+
+  const auth = e.auth
+  const r = e.record
+  const papel = auth ? auth.get('role') || '' : ''
+  const body = e.requestInfo().body || {}
+  const agora = new Date()
+
+  function registrar(acao, campo, antes, depois, resultado, motivoEv) {
+    try {
+      const col = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(col)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth ? auth.id : '')
+      ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      ev.set('ator_papel', papel)
+      ev.set('acao', acao)
+      ev.set('campo', campo || '')
+      ev.set('antes', antes === undefined || antes === null ? '' : String(antes))
+      ev.set('depois', depois === undefined || depois === null ? '' : String(depois))
+      ev.set('motivo', motivoEv || '')
+      ev.set('versao', r.getInt('documento_versao') || 0)
+      ev.set('resultado', resultado || 'sucesso')
+      $app.save(ev)
+    } catch (err) {
+      console.error('envios: falha ao registrar auditoria', acao, err)
+    }
+  }
+
+  // ---- RN-3.014 / CA-3-019: alçada, fail-closed ----
+  // A ação é derivada do que o registro traz: confirmação só entra pelo UPDATE.
+  const ACAO = 'registrar_envio'
+  let alcada = null
+  try {
+    alcada = $app.findFirstRecordByData('matriz_alcadas', 'acao', ACAO)
+  } catch (err) {
+    alcada = null
+  }
+  if (!alcada) {
+    registrar(
+      'registrar_envio',
+      'alcada',
+      '',
+      '',
+      'negado',
+      'Ação sem alçada cadastrada (fail-closed)',
+    )
+    throw new ForbiddenError(
+      'Envio não permitido: a ação "registrar_envio" não tem alçada cadastrada (fail-closed).',
+    )
+  }
+  const minimo = alcada.getString('papel_minimo')
+  const ordem = { vendedor: 1, gestor: 2, admin: 3 }
+  if (!ordem[papel] || ordem[papel] < (ordem[minimo] || 99)) {
+    registrar('registrar_envio', 'papel', papel, minimo, 'negado', 'Papel abaixo da alçada mínima')
+    throw new ForbiddenError(
+      'Seu papel (' +
+        (papel || 'sem papel') +
+        ') não permite registrar envio. Mínimo: ' +
+        minimo +
+        '.',
+    )
+  }
+
+  // ---- validação do ato de envio ----
+  const tipo = r.getString('tipo_documento')
+  const docId = r.getString('documento_id')
+  if (tipo !== 'proposta' && tipo !== 'folder') {
+    throw new BadRequestError('Informe o tipo do documento: proposta ou folder.')
+  }
+  if (!docId) throw new BadRequestError('Informe o documento enviado.')
+
+  const canal = r.getString('canal')
+  if (canal !== 'whatsapp' && canal !== 'email') {
+    throw new BadRequestError('Informe o canal do envio: WhatsApp ou e-mail.')
+  }
+  const destinatario = (r.getString('destinatario') || '').trim()
+  if (destinatario.length < 3) {
+    throw new BadRequestError('Informe para quem a proposta foi enviada.')
+  }
+
+  // ---- RN-3.013 / CA-3-018: só documento revisado (ou já enviado) pode ser enviado ----
+  let doc = null
+  try {
+    if (tipo === 'proposta') {
+      doc = $app.findFirstRecordByData('propostas', 'proposta_id', docId)
+    } else {
+      doc = $app.findFirstRecordByData('folders', 'folder_id', docId)
+    }
+  } catch (err) {
+    doc = null
+  }
+  if (!doc) {
+    throw new BadRequestError('Documento não encontrado: ' + docId + '.')
+  }
+  if (doc.getString('substituido_por')) {
+    throw new BadRequestError(
+      'O documento ' +
+        docId +
+        ' foi substituído por ' +
+        doc.getString('substituido_por') +
+        '. Envie a versão vigente.',
+    )
+  }
+  const estadoDoc = doc.getString('estado')
+  if (estadoDoc !== 'revisada' && estadoDoc !== 'enviada') {
+    registrar(
+      'registrar_envio',
+      'estado',
+      estadoDoc,
+      'negado',
+      'negado',
+      'Tentativa de enviar documento em ' + estadoDoc,
+    )
+    throw new BadRequestError(
+      'Não é possível enviar: o documento está em "' +
+        estadoDoc +
+        '". Só proposta ou folder revisado pode ser enviado.',
+    )
+  }
+
+  // ---- CA-3-020: idempotência por documento+versão+destinatário ----
+  try {
+    const existentes = $app.findRecordsByFilter(
+      'envios',
+      "documento_id = '" +
+        docId +
+        "' && destinatario = '" +
+        destinatario.replace(/'/g, "\\'") +
+        "'",
+      '-created',
+      50,
+      0,
+    )
+    for (const ex of existentes) {
+      if ((ex.getInt('documento_versao') || 0) === (r.getInt('documento_versao') || 0)) {
+        registrar(
+          'registrar_envio',
+          'envio_id',
+          ex.getString('envio_id'),
+          '',
+          'negado',
+          'Reenvio idempotente: mesmo documento, versão e destinatário',
+        )
+        throw new BadRequestError(
+          'Este envio já foi registrado (' +
+            ex.getString('envio_id') +
+            ') para o mesmo ' +
+            'destinatário e a mesma versão. Nenhum registro duplicado foi criado.',
+        )
+      }
+    }
+  } catch (err) {
+    if (err instanceof BadRequestError) throw err
+    console.error('envios: falha ao checar idempotência', err)
+  }
+
+  // ---- número do envio, gerado no servidor ----
+  const ano = agora.getFullYear()
+  const prefixo = 'ENV-' + ano + '-'
+  let seq = 0
+  try {
+    const anteriores = $app.findRecordsByFilter(
+      'envios',
+      "envio_id ~ '" + prefixo + "'",
+      '-envio_id',
+      50,
+      0,
+    )
+    for (const x of anteriores) {
+      const partes = String(x.getString('envio_id') || '').split('-')
+      const n = parseInt(partes[2], 10)
+      if (!isNaN(n) && n > seq) seq = n
+    }
+  } catch (err) {
+    console.error('envios: falha ao ler sequência', err)
+  }
+
+  // ---- posse: vendedor dono (ou gestor/admin em nome dele) ----
+  if (!r.getString('vendedor_id') && auth) r.set('vendedor_id', auth.id)
+  if (!r.getString('vendedor_nome') && auth) {
+    r.set('vendedor_nome', auth.get('name') || auth.get('email') || '')
+  }
+  // Vendedor só registra envio do próprio documento.
+  if (papel === 'vendedor') {
+    const dono = doc.getString('vendedor_id')
+    if (dono && dono !== auth.id) {
+      registrar(
+        'registrar_envio',
+        'vendedor_id',
+        dono,
+        auth.id,
+        'negado',
+        'Vendedor não é dono do documento',
+      )
+      throw new ForbiddenError('Você só pode registrar envio dos seus próprios documentos.')
+    }
+  }
+
+  if (!r.getString('documento_versao')) r.set('documento_versao', doc.getInt('versao') || 0)
+  if (!r.getString('cliente_nome')) {
+    r.set('cliente_nome', doc.getString('cliente_nome') || doc.getString('titulo') || '')
+  }
+  if (!r.getString('pedido_id') && doc.getString('pedido_id'))
+    r.set('pedido_id', doc.getString('pedido_id'))
+  if (!r.getString('enviado_em')) r.set('enviado_em', agora.toISOString())
+
+  r.set('envio_id', prefixo + String(seq + 1).padStart(4, '0'))
+  r.set('estado', 'enviado') // confirmação só vem depois, pelo UPDATE
+  r.set('confirmado_em', '')
+  r.set('confirmado_por', '')
+
+  registrar(
+    'registrar_envio',
+    'estado',
+    '',
+    'enviado',
+    'sucesso',
+    'Envio registrado por ' + canal + ' para ' + destinatario + ' · ' + docId,
+  )
+
+  return e.next()
+})
+
+// =============================== UPDATE ===============================
+onRecordUpdateRequest((e) => {
+  if (e.collection.name !== 'envios') return e.next()
+
+  const auth = e.auth
+  const r = e.record
+  const papel = auth ? auth.get('role') || '' : ''
+  const body = e.requestInfo().body || {}
+  const acao = String(body.acao || '')
+  const agora = new Date()
+
+  function registrar(acaoEv, campo, antes, depois, resultado, motivoEv) {
+    try {
+      const col = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(col)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth ? auth.id : '')
+      ev.set('ator_nome', auth ? auth.get('name') || auth.get('email') || '' : '')
+      ev.set('ator_papel', papel)
+      ev.set('acao', acaoEv)
+      ev.set('campo', campo || '')
+      ev.set('antes', antes === undefined || antes === null ? '' : String(antes))
+      ev.set('depois', depois === undefined || depois === null ? '' : String(depois))
+      ev.set('motivo', motivoEv || '')
+      ev.set('versao', r.getInt('documento_versao') || 0)
+      ev.set('resultado', resultado || 'sucesso')
+      $app.save(ev)
+    } catch (err) {
+      console.error('envios: falha ao registrar auditoria (update)', acaoEv, err)
+    }
+  }
+
+  // O fato do envio é imutável: nem vendedor nem gestor reescrevem a história.
+  const CONGELADOS = [
+    'envio_id',
+    'documento_id',
+    'tipo_documento',
+    'documento_versao',
+    'enviado_em',
+    'canal',
+    'destinatario',
+  ]
+  for (const campo of CONGELADOS) {
+    if (body[campo] !== undefined) {
+      throw new BadRequestError(
+        'O campo "' + campo + '" registra o que aconteceu no envio e não pode ser alterado.',
+      )
+    }
+  }
+
+  // ---- AÇÃO: confirmar recebimento (o ato único do champion) ----
+  if (acao === 'confirmar_recebimento') {
+    // RN-3.014 / fail-closed também aqui.
+    let alcada = null
+    try {
+      alcada = $app.findFirstRecordByData('matriz_alcadas', 'acao', 'confirmar_recebimento')
+    } catch (err) {
+      alcada = null
+    }
+    if (!alcada) {
+      registrar(
+        'confirmar_recebimento',
+        'alcada',
+        '',
+        '',
+        'negado',
+        'Ação sem alçada (fail-closed)',
+      )
+      throw new ForbiddenError(
+        'Confirmação não permitida: a ação "confirmar_recebimento" não tem alçada cadastrada.',
+      )
+    }
+    const minimo = alcada.getString('papel_minimo')
+    const ordem = { vendedor: 1, gestor: 2, admin: 3 }
+    if (!ordem[papel] || ordem[papel] < (ordem[minimo] || 99)) {
+      registrar('confirmar_recebimento', 'papel', papel, minimo, 'negado', 'Papel abaixo da alçada')
+      throw new ForbiddenError('Seu papel não permite confirmar recebimento.')
+    }
+
+    // ORDEM DO PROCESSO: não existe confirmação sem envio.
+    if (r.getString('estado') === 'confirmado') {
+      throw new BadRequestError(
+        'Este envio já está confirmado (' +
+          (r.getString('confirmado_em') || '') +
+          '). ' +
+          'A confirmação não se repete — para um novo contato, registre um novo envio.',
+      )
+    }
+    if (r.getString('estado') !== 'enviado') {
+      throw new BadRequestError('Só é possível confirmar recebimento de um envio já registrado.')
+    }
+
+    // Vendedor confirma só o próprio envio.
+    if (papel === 'vendedor' && r.getString('vendedor_id') !== auth.id) {
+      throw new ForbiddenError('Você só pode confirmar recebimento dos seus próprios envios.')
+    }
+
+    const contato = String(body.contato_confirmacao || '').trim()
+    if (contato.length < 2) {
+      throw new BadRequestError(
+        'Informe com quem do lado do cliente você falou. A confirmação é o registro de uma conversa.',
+      )
+    }
+
+    const antes = r.getString('estado')
+    r.set('confirmado_em', body.confirmado_em || agora.toISOString())
+    r.set('confirmado_por', auth ? auth.get('name') || auth.get('email') || '' : '')
+    r.set('contato_confirmacao', contato)
+    r.set('meio_confirmacao', String(body.meio_confirmacao || '').slice(0, 60))
+    r.set('observacoes', String(body.observacoes || '').slice(0, 2000))
+    r.set('estado', 'confirmado')
+    r.set('pendencia_reconciliacao', '')
+
+    registrar(
+      'confirmar_recebimento',
+      'estado',
+      antes,
+      'confirmado',
+      'sucesso',
+      'Cliente recebeu e dúvidas esclarecidas · contato: ' + contato,
+    )
+    return e.next()
+  }
+
+  // ---- AÇÃO: registrar falha (CA-3-021: tentativa preservada) ----
+  if (acao === 'registrar_falha') {
+    const motivo = String(body.motivo || '').trim()
+    if (motivo.length < 10) {
+      throw new BadRequestError(
+        'Descreva o que falhou (mínimo 10 caracteres) para a reconciliação.',
+      )
+    }
+    const antes = r.getString('estado')
+    r.set('estado', 'falhou')
+    r.set('pendencia_reconciliacao', motivo.slice(0, 500))
+    registrar('registrar_falha', 'estado', antes, 'falhou', 'sucesso', motivo)
+    return e.next()
+  }
+
+  return e.next()
+})
+
+// =============================== DELETE (retenção) ===============================
+onRecordDeleteRequest((e) => {
+  if (e.collection.name !== 'envios') return e.next()
+  throw new BadRequestError(
+    'Envio não é apagado (retenção): é registro de um ato que aconteceu. ' +
+      'Para corrigir, registre um novo envio.',
+  )
+})
