@@ -341,6 +341,10 @@ onRecordUpdateRequest((e) => {
     }
     const antesArq = r.getString('estado')
     r.set('estado', 'substituida')
+    // ARQUIVADO ≠ SUBSTITUÍDO. Sem este marcador a tela diria "substituída por uma versão
+    // nova" quando nenhuma versão a substituiu — informação errada sobre o motivo de o
+    // folder ter saído de circulação (achado na revalidação de conclusão da T-F3-005).
+    r.set('substituido_por', 'ARQUIVADO')
     r.set(
       'observacoes',
       String(

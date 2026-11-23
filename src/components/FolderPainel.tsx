@@ -346,13 +346,26 @@ export default function FolderPainel({ onVoltar }: FolderPainelProps) {
                   <CardContent className="flex items-start gap-3 pt-5">
                     <History className="mt-0.5 h-5 w-5 text-slate-600" />
                     <div>
-                      <p className="font-medium text-slate-900">Versão em consulta</p>
+                      <p className="font-medium text-slate-900">
+                        {folder.substituido_por === 'ARQUIVADO'
+                          ? 'Versão arquivada'
+                          : 'Versão em consulta'}
+                      </p>
                       <p className="text-sm text-slate-700">
-                        Esta versão foi substituída por{' '}
-                        <span className="font-mono">
-                          {folder.substituido_por || 'uma versão nova'}
-                        </span>
-                        . O conteúdo abaixo é o que ficou registrado — não é alterado.
+                        {folder.substituido_por === 'ARQUIVADO' ? (
+                          <>
+                            Este folder foi retirado de circulação e não recebe alterações. O
+                            conteúdo abaixo é o que ficou registrado.
+                          </>
+                        ) : (
+                          <>
+                            Esta versão foi substituída por{' '}
+                            <span className="font-mono">
+                              {folder.substituido_por || 'uma versão nova'}
+                            </span>
+                            . O conteúdo abaixo é o que ficou registrado — não é alterado.
+                          </>
+                        )}
                       </p>
                     </div>
                   </CardContent>
