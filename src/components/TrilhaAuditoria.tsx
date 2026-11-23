@@ -389,7 +389,31 @@ export default function TrilhaAuditoria({ onVoltar }: TrilhaAuditoriaProps) {
                         {e.ator_nome || '—'}
                         <span className="block text-muted-foreground">{e.ator_papel || '—'}</span>
                       </td>
-                      <td className="px-2 py-1 font-mono text-xs">{e.campo || '—'}</td>
+                      {/* ACHADO DO TESTE DO CHAMPION (23/11): a coluna mostrava "—" em duas
+                          situações MUITO diferentes, e parecia defeito nas duas:
+                            (a) eventos de CRIAÇÃO, onde "campo" não se aplica — agora mostra
+                                o que foi criado (o `depois` já carrega isso);
+                            (b) eventos de EDIÇÃO ANTERIORES à correção da v0.0.206, que não
+                                gravavam o campo — agora dizem que são registro antigo, em vez
+                                de fingir que está vazio. Reescrever auditoria não é opção. */}
+                      <td className="px-2 py-1 font-mono text-xs">
+                        {e.campo ? (
+                          e.campo
+                        ) : e.acao === 'criar' || e.acao.startsWith('criar_') ? (
+                          <span className="font-sans text-muted-foreground">
+                            criação{e.depois ? `: ${valor(e.depois)}` : ''}
+                          </span>
+                        ) : e.acao === 'editar' ? (
+                          <span
+                            className="font-sans text-amber-700"
+                            title="Evento gravado antes da correção de 23/11/2026, quando a auditoria não registrava o campo alterado"
+                          >
+                            registro antigo
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
                       <td className="px-2 py-1 text-xs">
                         {e.antes || e.depois ? (
                           <>
