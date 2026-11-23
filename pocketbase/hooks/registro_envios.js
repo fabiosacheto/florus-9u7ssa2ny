@@ -228,7 +228,9 @@ onRecordCreateRequest((e) => {
     }
   }
 
-  if (!r.getString('documento_versao')) r.set('documento_versao', doc.getInt('versao') || 0)
+  // A versão vem SEMPRE do documento, nunca do cliente: `getString` num campo number
+  // devolve vazio, e foi assim que a versão gravou 0 no primeiro TDD.
+  r.set('documento_versao', doc.getInt('versao') || 0)
   if (!r.getString('cliente_nome')) {
     r.set('cliente_nome', doc.getString('cliente_nome') || doc.getString('titulo') || '')
   }
