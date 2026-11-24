@@ -320,8 +320,15 @@ onRecordUpdateRequest((e) => {
         'Quem sugere não aprova: a vinculação é aprovada por gestor ou administrador.',
       )
     }
-    // Ninguém aprova a própria sugestão — a mesma regra das condições de pagamento.
-    if (r.getString('sugerido_por') && r.getString('sugerido_por') === (auth ? auth.id : '')) {
+    // Ninguém APROVA a própria sugestão — a mesma regra das condições de pagamento.
+    // REJEITAR a própria sugestão é permitido: é retirar o que se propôs (corrigir um vínculo
+    // errado não é decisão comercial, é limpeza do próprio trabalho). Sem isso, quem sugere por
+    // engano não consegue desfazer e a linha fica travada.
+    if (
+      acao === 'aprovar_vinculacao' &&
+      r.getString('sugerido_por') &&
+      r.getString('sugerido_por') === (auth ? auth.id : '')
+    ) {
       registrar(acao, 'sugerido_por', r.getString('sugerido_por'), '', 'negado', '')
       throw new ForbiddenError(
         'Você sugeriu esta vinculação — a aprovação tem de ser de outra pessoa (gestor ou administrador).',
