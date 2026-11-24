@@ -182,9 +182,26 @@ onRecordCreateRequest((e) => {
     r.set('decidido_nome', '')
     r.set('decidido_em', '')
   }
-  if (!r.getString('sugerido_por') && auth) r.set('sugerido_por', auth.id)
-  if (!r.getString('sugerido_nome') && auth) {
-    r.set('sugerido_nome', auth.get('name') || auth.get('email') || '')
+  // AUTORIA DA SUGESTÃO — quem é dono da linha é o vendedor do pedido. Quando um gestor ou
+  // administrador registra a vinculação em nome dele (é o caso de gestor acompanhando o
+  // vendedor), a sugestão fica atribuída ao VENDEDOR, para que a regra "quem sugere não
+  // aprova" continue valendo de verdade — e não vire um gestor aprovando a si mesmo.
+  if (!r.getString('sugerido_por') && auth) {
+    const vendedorDoPedido = pedido.getString('vendedor_id')
+    if (nivel >= ORDEM.gestor && vendedorDoPedido && vendedorDoPedido !== auth.id) {
+      r.set('sugerido_por', vendedorDoPedido)
+      let nomeVend = ''
+      try {
+        const uv = $app.findRecordById('users', vendedorDoPedido)
+        nomeVend = uv.getString('name') || uv.getString('email') || ''
+      } catch (err) {
+        nomeVend = ''
+      }
+      r.set('sugerido_nome', nomeVend)
+    } else {
+      r.set('sugerido_por', auth.id)
+      r.set('sugerido_nome', auth.get('name') || auth.get('email') || '')
+    }
   }
   if (!r.getString('sugerido_em')) r.set('sugerido_em', new Date().toISOString())
   if (!r.getString('origem')) r.set('origem', 'escolha_vendedor')
