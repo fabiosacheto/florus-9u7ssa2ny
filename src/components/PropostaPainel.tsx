@@ -114,6 +114,120 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
   >([])
 
   const [editandoAmostras, setEditandoAmostras] = useState(false)
+
+  // ===== T-F3-008 — VINCULAÇÃO DO PRODUTO, COM APROVAÇÃO (regra do champion 24/11/2026) =====
+  // "é fundamental dar ao vendedor a possibilidade de vincular os produtos, desde que o
+  //  Administrador ou Gestor aprove essa vinculação."
+  // O sistema SUGERE (lista os aprovados do catálogo nesta linha), o vendedor escolhe aqui,
+  // onde está trabalhando, e o vínculo só vale depois da aprovação — antes disso a proposta
+  // fica bloqueada e diz por quê.
+  const [itensPedido, setItensPedido] = useState<
+    { id: string; produto: string; tamanho?: string; quantidade?: string; produto_id?: string }[]
+  >([])
+  const [vinculos, setVinculos] = useState<
+    {
+      id: string
+      item_id: string
+      produto_id: string
+      produto_nome: string
+      estado: string
+      motivo: string
+      sugerido_nome: string
+      decidido_nome: string
+      descricao_item: string
+    }[]
+  >([])
+  const [catalogo, setCatalogo] = useState<{ produto_id: string; nome: string; linha: string }[]>(
+    [],
+  )
+  const [escolha, setEscolha] = useState<Record<string, string>>({})
+  const [motivoVinculo, setMotivoVinculo] = useState<Record<string, string>>({})
+  const [salvandoVinculo, setSalvandoVinculo] = useState('')
+  const [recarregarVinculos, setRecarregarVinculos] = useState(0)
+
+  useEffect(() => {
+    let ativo = true
+    ;(async () => {
+      try {
+        const [ped, vinc, prods] = await Promise.all([
+          pb
+            .collection('pedidos')
+            .getFirstListItem(`pedido_id = "${pedidoId}"`, { sort: '-versao,-created' }),
+          pb.collection('vinculacoes').getFullList({
+            filter: `pedido_id = "${pedidoId}"`,
+            sort: '-created',
+          }),
+          pb.collection('produtos').getFullList({
+            filter: `status = "aprovado" && substituido_por = ""`,
+            sort: 'linha,nome',
+          }),
+        ])
+        if (!ativo) return
+        const p = (ped as { produtos?: unknown }).produtos
+        const lista = Array.isArray(p) ? p : JSON.parse(String(p ?? '[]'))
+        setItensPedido(Array.isArray(lista) ? lista : [])
+        setVinculos(vinc as never)
+        setCatalogo(prods as never)
+      } catch {
+        if (ativo) {
+          setItensPedido([])
+          setVinculos([])
+        }
+      }
+    })()
+    return () => {
+      ativo = false
+    }
+  }, [pedidoId, recarregarVinculos])
+
+  async function sugerirVinculo(itemId: string) {
+    const produtoId = escolha[itemId]
+    if (!produtoId) return
+    setSalvandoVinculo(itemId)
+    setErro('')
+    setAviso('')
+    try {
+      await pb.collection('vinculacoes').create({
+        pedido_id: pedidoId,
+        item_id: itemId,
+        produto_id: produtoId,
+        estado: 'pendente_aprovacao',
+        origem: 'escolha_vendedor',
+      })
+      setAviso(
+        'Vinculação sugerida e gravada como PENDENTE — ela só passa a valer com a aprovação de um gestor ou administrador.',
+      )
+      setRecarregarVinculos((n) => n + 1)
+    } catch (e) {
+      setErro(mensagemDoErro(e))
+    } finally {
+      setSalvandoVinculo('')
+    }
+  }
+
+  async function decidirVinculo(id: string, acao: 'aprovar_vinculacao' | 'rejeitar_vinculacao') {
+    const motivo = (motivoVinculo[id] || '').trim()
+    if (motivo.length < 10) {
+      setErro('A decisão sobre a vinculação exige motivo (mín. 10 caracteres).')
+      return
+    }
+    setSalvandoVinculo(id)
+    setErro('')
+    setAviso('')
+    try {
+      await pb.collection('vinculacoes').update(id, { acao, motivo })
+      setAviso(
+        acao === 'aprovar_vinculacao'
+          ? 'Vinculação aprovada — o produto já está na linha do pedido e a proposta pode ser montada.'
+          : 'Vinculação rejeitada — a linha ficou livre para vincular outro produto.',
+      )
+      setRecarregarVinculos((n) => n + 1)
+    } catch (e) {
+      setErro(mensagemDoErro(e))
+    } finally {
+      setSalvandoVinculo('')
+    }
+  }
   const [linhasAmostras, setLinhasAmostras] = useState<
     { produto_id: string; descricao: string; lote: string; validade: string; aprovada: boolean }[]
   >([])
@@ -939,6 +1053,119 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
                 <Button size="sm" variant="ghost" onClick={() => setEditandoCondicoes(false)}>
                   Cancelar
                 </Button>
+              </div>
+            </div>
+          )}
+
+          {/* ===== T-F3-008 — VINCULAÇÃO DOS PRODUTOS DESTE PEDIDO =====
+              Bloco próprio, com título e legenda: o vendedor trabalha AQUI, na linha que ele
+              está olhando (regra do champion 23/11), e a decisão do gestor fica aqui também.
+              Antes de vincular, a linha não tem preço — a proposta diz por quê. */}
+          {itensPedido.length > 0 && (
+            <div className="rounded-lg border-2 border-indigo-300 bg-indigo-50 px-3 py-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-indigo-900">
+                Vinculação dos produtos deste pedido
+              </p>
+              <p className="mt-1 text-[11px] text-indigo-800">
+                O sistema sugere, o vendedor escolhe o produto de cada linha e um{' '}
+                <strong>gestor ou administrador aprova</strong>. Enquanto a vinculação não for
+                aprovada, a linha fica sem preço na proposta.
+              </p>
+              <div className="mt-2 space-y-2">
+                {itensPedido.map((item) => {
+                  const doItem = vinculos.filter((v) => v.item_id === item.id)
+                  const vigente = doItem.filter((v) => v.estado !== 'rejeitada')[0]
+                  return (
+                    <div key={item.id} className="rounded border bg-white px-2 py-1.5 text-sm">
+                      <p className="font-medium">
+                        {item.produto || '(sem descrição)'}
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {item.tamanho ? `${item.tamanho} mL/g` : ''}
+                          {item.quantidade ? ` · ${item.quantidade} un` : ''}
+                        </span>
+                      </p>
+                      {vigente ? (
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-mono text-neutral-600">{vigente.produto_id}</span>
+                          <span>{vigente.produto_nome}</span>
+                          {vigente.estado === 'aprovada' && (
+                            <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-white">
+                              aprovada por {vigente.decidido_nome || 'gestor'}
+                            </span>
+                          )}
+                          {vigente.estado === 'pendente_aprovacao' && (
+                            <span className="rounded bg-amber-500 px-1.5 py-0.5 text-white">
+                              aguardando aprovação de gestor
+                            </span>
+                          )}
+                          {vigente.estado === 'pendente_aprovacao' && (
+                            <div className="mt-1 flex w-full flex-wrap items-end gap-2">
+                              <div className="min-w-[240px] flex-1">
+                                <Label className="text-[11px]">
+                                  Motivo da decisão (mín. 10 caracteres)
+                                </Label>
+                                <Input
+                                  value={motivoVinculo[vigente.id] || ''}
+                                  onChange={(e) =>
+                                    setMotivoVinculo((m) => ({
+                                      ...m,
+                                      [vigente.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Ex.: produto confere com o pedido do cliente"
+                                />
+                              </div>
+                              <Button
+                                size="sm"
+                                onClick={() => decidirVinculo(vigente.id, 'aprovar_vinculacao')}
+                                disabled={salvandoVinculo === vigente.id}
+                              >
+                                <ShieldCheck className="mr-1 h-4 w-4" />
+                                Aprovar vinculação
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="bg-white"
+                                onClick={() => decidirVinculo(vigente.id, 'rejeitar_vinculacao')}
+                                disabled={salvandoVinculo === vigente.id}
+                              >
+                                Rejeitar
+                              </Button>
+                            </div>
+                          )}
+                          {vigente.estado === 'rejeitada' && vigente.motivo && (
+                            <span className="text-red-700">rejeitada: {vigente.motivo}</span>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          <select
+                            className="min-w-[300px] flex-1 rounded border px-2 py-1 text-sm"
+                            value={escolha[item.id] || ''}
+                            onChange={(e) =>
+                              setEscolha((m) => ({ ...m, [item.id]: e.target.value }))
+                            }
+                          >
+                            <option value="">Escolha o produto do catálogo…</option>
+                            {catalogo.map((p) => (
+                              <option key={p.produto_id} value={p.produto_id}>
+                                {p.produto_id} · {p.nome} ({p.linha})
+                              </option>
+                            ))}
+                          </select>
+                          <Button
+                            size="sm"
+                            onClick={() => sugerirVinculo(item.id)}
+                            disabled={!escolha[item.id] || salvandoVinculo === item.id}
+                          >
+                            Vincular e enviar para aprovação
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
             </div>
           )}

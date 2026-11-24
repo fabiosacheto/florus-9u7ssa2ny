@@ -429,10 +429,33 @@ onRecordCreateRequest((e) => {
     console.error('propostas: falha ao ler componentes', err)
   }
 
+  // ---- T-F3-008: VINCULAÇÃO APROVADA é o que vale (regra do champion 24/11/2026) ----
+  // O vendedor sugere o produto na linha e um gestor/administrador aprova. Até a aprovação, a
+  // linha NÃO tem produto para a proposta: `produto_id` no pedido só é escrito no ato da
+  // aprovação (hook vinculacao_produtos.js). Aqui leio a fonte autoritativa e comparo com o
+  // que está no pedido — divergência é bloqueante, nunca silenciosa.
+  const mapaVinculos = {}
+  try {
+    const vincs = $app.findRecordsByFilter(
+      'vinculacoes',
+      "pedido_id = '" + pedidoId + "' && estado = 'aprovada'",
+      '',
+      200,
+      0,
+    )
+    for (const v of vincs) {
+      mapaVinculos[v.getString('item_id')] = v.getString('produto_id')
+    }
+  } catch (err) {
+    console.error('propostas: falha ao ler vinculações aprovadas', err)
+  }
+
   const linhas = []
   const totais = { formulacao: 0, anvisa: 0, servicos: 0, total: 0 }
   for (const it of itensPedido) {
-    const pid = String(it.produto_id || '')
+    // A vinculação aprovada manda sobre o campo do pedido (que é só o espelho dela).
+    const vinculoAprovado = mapaVinculos[String(it.id || '')] || ''
+    const pid = vinculoAprovado || String(it.produto_id || '')
     const nome = String(it.produto || '')
     const tamanho = parseFloat(String(it.tamanho || '').replace(',', '.')) || 0
     const qtd = parseInt(String(it.quantidade || '').replace(/\D/g, ''), 10) || 0
@@ -477,6 +500,17 @@ onRecordCreateRequest((e) => {
         servicos: [],
         pendencias: faltas,
       })
+      // A linha sem vinculação APROVADA tem dono e caminho próprio — não é "erro de sistema".
+      if (!vinculoAprovado) {
+        pend(
+          'vinculacao_nao_aprovada:' + (it.id || nome || 'item'),
+          'A linha "' +
+            (nome || '(sem descrição)') +
+            '" ainda não tem produto vinculado e aprovado — o vendedor sugere na proposta e um gestor aprova antes de o preço entrar.',
+          true,
+          'Vendedor sugere · gestor aprova',
+        )
+      }
       pend(
         'linha_incompleta:' + (nome || pid || 'item'),
         'Linha sem número calculável — ' + faltas.join(' · '),

@@ -3,6 +3,42 @@
   "vigencia_padrao": "2027-01-01",
   "produtos": [
     {
+      "id": "13067",
+      "descricao": "Shampoo em espuma para Careca - fórmula específica para couro cabeludo",
+      "valor_kg": 59.4,
+      "minimo_kg": 150.0,
+      "anvisa": 450.0,
+      "mao_obra_ate_300ml": 4.0,
+      "mao_obra_mais_300ml": 6.5
+    },
+    {
+      "id": "13138",
+      "descricao": "Creme para barbear para Careca - Careca e Rosto",
+      "valor_kg": 63.8,
+      "minimo_kg": 150.0,
+      "anvisa": 450.0,
+      "mao_obra_ate_300ml": 4.0,
+      "mao_obra_mais_300ml": 6.5
+    },
+    {
+      "id": "13062",
+      "descricao": "Balm pós-barba - Careca e Rosto",
+      "valor_kg": 64.3,
+      "minimo_kg": 150.0,
+      "anvisa": 450.0,
+      "mao_obra_ate_300ml": 4.0,
+      "mao_obra_mais_300ml": 6.5
+    },
+    {
+      "id": "13064",
+      "descricao": "Hidratante para careca - fórmula específica para couro cabeludo",
+      "valor_kg": 168.3,
+      "minimo_kg": 150.0,
+      "anvisa": 450.0,
+      "mao_obra_ate_300ml": 4.0,
+      "mao_obra_mais_300ml": 6.5
+    },
+    {
       "id": "10212",
       "descricao": "Creme Hidratante Corporal Dermoconstrutor Premium Vegano",
       "valor_kg": 64.4,
