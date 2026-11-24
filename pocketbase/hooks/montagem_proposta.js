@@ -1304,6 +1304,37 @@ onRecordUpdateRequest((e) => {
   const estadoAntes = original.getString('estado')
   const estadoNovo = r.getString('estado')
 
+  // ============ FAIL-CLOSED DE AÇÃO (defeito real encontrado 24/11/2026) ============
+  // O QUE ACONTECIA: qualquer `acao` que este hook não conhecia atravessava o arquivo
+  // inteiro e saía pelo `return e.next()` do fim — o PocketBase respondia 200 e gravava o
+  // que tivesse vindo no corpo. Prova do defeito: PATCH com `acao: "acao_que_nao_existe"`
+  // devolvia 200 e nenhuma validação rodava.
+  // POR QUE ISSO É GRAVE: quando a tela pede uma ação com nome errado (ou que ainda não
+  // existe, como o `aprovar_folder` que eu chamei no ensaio), ela recebe "sucesso" e a
+  // pessoa acredita que o ato aconteceu — um documento não aprovado pode seguir achando
+  // que foi. É o oposto da RN-2.019: sem autorização definida, a ação NÃO acontece.
+  // A REGRA AGORA: só passa ação DESTA lista; qualquer outra é NEGADA com motivo nomeado
+  // e evento na trilha. Lista levantada lendo o que as telas realmente enviam
+  // (PropostaPainel, EnvioPainel) — nenhuma ação inventada, nenhuma esquecida.
+  const ACOES_DESTA_COLECAO = [
+    'alterar_condicoes',
+    'aprovar_condicoes',
+    'registrar_amostras',
+    'revisar',
+  ]
+  if (acao && ACOES_DESTA_COLECAO.indexOf(acao) < 0) {
+    negar(
+      'acao_desconhecida',
+      'A ação "' +
+        acao +
+        '" não existe nesta etapa do sistema — nada foi alterado. As ações válidas para a ' +
+        'proposta são: ' +
+        ACOES_DESTA_COLECAO.join(', ') +
+        '. Se você chegou aqui por um botão da tela, ele está desatualizado: recarregue a página.',
+      'Ação desconhecida negada por padrão (fail-closed). Nenhuma alteração foi gravada.',
+    )
+  }
+
   // ---- snapshot imutável: o documento congelado não é editado no lugar (RN-3.006) ----
   // ACHADO REAL (30/10): este bloco ficava ANTES das ações e barrava `registrar_amostras`, que
   // legitimamente altera o campo do snapshot enquanto a proposta é rascunho. Cada ação tem a
@@ -1692,7 +1723,6 @@ onRecordUpdateRequest((e) => {
 
   return e.next()
 }, 'propostas')
-
 // =============================== DELETE (retenção) ===============================
 onRecordDeleteRequest((e) => {
   if (e.collection.name !== 'propostas') return e.next()

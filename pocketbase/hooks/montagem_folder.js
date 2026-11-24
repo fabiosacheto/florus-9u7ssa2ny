@@ -332,6 +332,33 @@ onRecordUpdateRequest((e) => {
     }
   }
 
+  // ============ FAIL-CLOSED DE AÇÃO (defeito real encontrado 24/11/2026) ============
+  // O QUE ACONTECIA: este hook só conhece `arquivar`, `revisar`, `nova_versao` e `rollback`.
+  // Qualquer outra `acao` atravessava tudo e saía pelo `return e.next()` do fim: o PocketBase
+  // respondia 200 e a pessoa achava que tinha feito. Foi assim que um `aprovar_folder` — ação
+  // que NÃO existe — devolveu sucesso no ensaio da T-F3-008 e o folder continuou em rascunho.
+  // Numa tela isso é pior que um erro: erro avisa, silêncio engana.
+  // A REGRA AGORA: só passa ação desta lista; as demais são NEGADAS com motivo e trilha.
+  const ACOES_DESTA_COLECAO = ['arquivar', 'revisar', 'nova_versao', 'rollback']
+  if (acao && ACOES_DESTA_COLECAO.indexOf(acao) < 0) {
+    registrar(
+      'acao_desconhecida',
+      'acao',
+      acao,
+      '',
+      'negado',
+      'Ação desconhecida negada por padrão (fail-closed). Nenhuma alteração foi gravada.',
+    )
+    throw new BadRequestError(
+      'A ação "' +
+        acao +
+        '" não existe nesta etapa do sistema — nada foi alterado. As ações válidas para o ' +
+        'folder são: ' +
+        ACOES_DESTA_COLECAO.join(', ') +
+        '. Se você chegou aqui por um botão da tela, ele está desatualizado: recarregue a página.',
+    )
+  }
+
   // ARQUIVAR: retira de circulação um folder de prova/ensaio, sem apagar (retenção).
   // Fica antes do guard de versão substituída porque é IDEMPOTENTE — pedir duas vezes
   // não é erro, e o hook pode ser reexecutado na mesma gravação.

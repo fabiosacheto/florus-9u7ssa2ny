@@ -290,6 +290,30 @@ onRecordUpdateRequest((e) => {
     }
   }
 
+  // ============ FAIL-CLOSED DE AÇÃO (defeito real encontrado 24/11/2026) ============
+  // Mesmo defeito dos hooks de proposta e folder: ação não reconhecida atravessava o arquivo
+  // e saía pelo `return e.next()` do fim, respondendo 200 sem fazer nada. Aqui a lista é a das
+  // ações que a tela de Envios realmente envia. Qualquer outra é NEGADA com motivo e trilha.
+  const ACOES_DESTA_COLECAO = ['confirmar_recebimento', 'registrar_falha']
+  if (acao && ACOES_DESTA_COLECAO.indexOf(acao) < 0) {
+    registrar(
+      'acao_desconhecida',
+      'acao',
+      acao,
+      '',
+      'negado',
+      'Ação desconhecida negada por padrão (fail-closed). Nenhuma alteração foi gravada.',
+    )
+    throw new BadRequestError(
+      'A ação "' +
+        acao +
+        '" não existe nesta etapa do sistema — nada foi alterado. As ações válidas para o ' +
+        'envio são: ' +
+        ACOES_DESTA_COLECAO.join(', ') +
+        '. Se você chegou aqui por um botão da tela, ele está desatualizado: recarregue a página.',
+    )
+  }
+
   // O fato do envio é imutável: nem vendedor nem gestor reescrevem a história.
   const CONGELADOS = [
     'envio_id',
