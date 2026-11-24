@@ -303,11 +303,15 @@ onRecordUpdateRequest((e) => {
 
   function lerJSON(valor) {
     // LIÇÃO T-F3-002: JSONField chega como []byte no JSVM — Array.isArray não reconhece.
+    // LIÇÃO 24/11/2026 (defeito real): converter byte a byte com String.fromCharCode trata
+    // cada byte como um caractere latino e CORROMPE acento — a mensagem de pendência do folder
+    // chegou ao champion como "nÃ£o tem versÃ£o aprovada" em vez de "não tem versão aprovada".
+    // O JSON cru já é UTF-8: basta o getString, que decodifica certo. O fallback por bytes
+    // fica só para quando o valor não for texto.
     try {
       if (valor === null || valor === undefined || valor === '') return []
       let txt = valor
       if (typeof valor !== 'string') {
-        // []byte vira string de bytes [ ... ]
         const arr = []
         for (let i = 0; i < valor.length; i++) arr.push(valor[i])
         txt = String.fromCharCode.apply(null, arr)
@@ -414,7 +418,10 @@ onRecordUpdateRequest((e) => {
       )
     }
 
-    const atuais = lerJSON(r.get('pendencias'))
+    // `r.get()` devolve []byte (JSONField no JSVM) e a conversão byte a byte corrompia acento;
+    // `getString()` já entrega o JSON decodificado em UTF-8. É por aqui que o texto chega certo
+    // ao champion — a mensagem de pendência é lida por ele, não por mim.
+    const atuais = lerJSON(r.getString('pendencias'))
     const bloqueantes = atuais.filter(function (p) {
       return p && p.bloqueia_aprovacao === true
     })
