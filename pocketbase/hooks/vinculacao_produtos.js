@@ -224,18 +224,20 @@ onRecordCreateRequest((e) => {
     for (const it of itens2) {
       if (it && String(it.id || '') === itemId) {
         it.produto_id = produtoId
-        const taxas = prod.get('taxas') || {}
-        let t = taxas
-        if (typeof t === 'string') {
-          try {
-            t = JSON.parse(t)
-          } catch (err) {
-            t = {}
-          }
+        // ATENÇÃO: campo JSON no hook JSVM chega como []byte — `prod.get('taxas')` não é
+        // objeto e `t.mao_de_obra…` sai `undefined` em SILÊNCIO (foi o que deixou as 3 linhas
+        // sem mão de obra e sem ANVISA na primeira execução). Ler pelo getString, que devolve
+        // o JSON como texto, é o caminho que funciona neste runtime.
+        let t = {}
+        try {
+          t = JSON.parse(prod.getString('taxas') || '{}')
+        } catch (err) {
+          t = {}
         }
-        if (t && t.mao_de_obra_ate_300ml !== undefined)
+        if (!t || typeof t !== 'object') t = {}
+        if (t.mao_de_obra_ate_300ml !== undefined && t.mao_de_obra_ate_300ml !== null)
           it.mao_de_obra = String(t.mao_de_obra_ate_300ml)
-        if (t && t.anvisa !== undefined) it.anvisa = String(t.anvisa)
+        if (t.anvisa !== undefined && t.anvisa !== null) it.anvisa = String(t.anvisa)
       }
     }
     pedido.set('produtos', JSON.stringify(itens2))
@@ -399,17 +401,17 @@ onRecordUpdateRequest((e) => {
           // Mão-de-obra e ANVISA vêm do catálogo governado (taxas) para a linha do pedido —
           // é o que a fórmula da Cotação/proposta usa. Sem taxa cadastrada, não se inventa
           // número: o campo fica como está e a proposta acusa a falta.
-          let t = prod.get('taxas') || {}
-          if (typeof t === 'string') {
-            try {
-              t = JSON.parse(t)
-            } catch (err) {
-              t = {}
-            }
+          // Campo JSON no JSVM chega como []byte: ler por getString (ver comentário acima).
+          let t = {}
+          try {
+            t = JSON.parse(prod.getString('taxas') || '{}')
+          } catch (err) {
+            t = {}
           }
-          if (t && t.mao_de_obra_ate_300ml !== undefined && t.mao_de_obra_ate_300ml !== null)
+          if (!t || typeof t !== 'object') t = {}
+          if (t.mao_de_obra_ate_300ml !== undefined && t.mao_de_obra_ate_300ml !== null)
             it.mao_de_obra = String(t.mao_de_obra_ate_300ml)
-          if (t && t.anvisa !== undefined && t.anvisa !== null) it.anvisa = String(t.anvisa)
+          if (t.anvisa !== undefined && t.anvisa !== null) it.anvisa = String(t.anvisa)
         }
       }
       pedido.set('produtos', JSON.stringify(itens))
