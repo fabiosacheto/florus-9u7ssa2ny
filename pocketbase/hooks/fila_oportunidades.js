@@ -51,16 +51,29 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
   }
 
   // Pedido de prova nunca aparece na tela do champion (lição T-F3-005/T-F3-008).
+  // Olha o prefixo do número E o próprio pedido (tag `limpeza-prova` / intenção `teste`),
+  // que é como a fila de pendências já filtra — pedido de ensaio não polui a fila real.
   function ehPedidoDeProva(pedidoRef) {
     const p = String(pedidoRef || '').toUpperCase()
     if (!p) return false
-    return (
+    if (
       p.indexOf('PROVA') === 0 ||
       p.indexOf('DEMO') === 0 ||
       p.indexOf('CP-F') === 0 ||
       p.indexOf('LIMPEZA') === 0 ||
       p.indexOf('TESTE') === 0
-    )
+    ) {
+      return true
+    }
+    try {
+      const ped = $app.findFirstRecordByData('pedidos', 'pedido_id', String(pedidoRef))
+      const tags = String(ped.getString('tags') || '')
+      const intencao = String(ped.getString('intencao') || '')
+      if (tags.indexOf('limpeza-prova') >= 0 || intencao === 'teste') return true
+    } catch (_) {
+      return false
+    }
+    return false
   }
 
   const agora = new Date()
