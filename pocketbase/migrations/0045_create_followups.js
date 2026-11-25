@@ -1,4 +1,4 @@
-// 0045_create_followups.js
+// 0045_create_followups.js — recarga (deploy do backend)
 // T-F4-001 (SPEC-4-001, onda 1) — PRÓXIMA AÇÃO depois do envio + FILA DE OPORTUNIDADES.
 //
 // INSUMOS DECIDIDOS PELO CHAMPION (26/11/2026) — não são números meus:
