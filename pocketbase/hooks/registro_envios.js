@@ -52,6 +52,10 @@ onRecordCreateRequest((e) => {
       ev.set('motivo', motivoEv || '')
       ev.set('versao', r.getInt('documento_versao') || 0)
       ev.set('resultado', resultado || 'sucesso')
+      // ACHADO DO ENSAIO T-F3-008 (25/11/2026): sem esta referência o evento de envio não
+      // aparecia na Trilha filtrada por pedido — o envio da proposta existia e ficava
+      // invisível para quem consulta a história do pedido.
+      ev.set('pedido_id_ref', r.getString('pedido_id') || '')
       $app.save(ev)
     } catch (err) {
       console.error('envios: falha ao registrar auditoria', acao, err)
@@ -284,6 +288,8 @@ onRecordUpdateRequest((e) => {
       ev.set('motivo', motivoEv || '')
       ev.set('versao', r.getInt('documento_versao') || 0)
       ev.set('resultado', resultado || 'sucesso')
+      // Mesma correção do CREATE: o evento do envio precisa carregar o pedido.
+      ev.set('pedido_id_ref', r.getString('pedido_id') || '')
       $app.save(ev)
     } catch (err) {
       console.error('envios: falha ao registrar auditoria (update)', acaoEv, err)
