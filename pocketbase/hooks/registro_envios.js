@@ -294,7 +294,7 @@ onRecordUpdateRequest((e) => {
   // Mesmo defeito dos hooks de proposta e folder: ação não reconhecida atravessava o arquivo
   // e saía pelo `return e.next()` do fim, respondendo 200 sem fazer nada. Aqui a lista é a das
   // ações que a tela de Envios realmente envia. Qualquer outra é NEGADA com motivo e trilha.
-  const ACOES_DESTA_COLECAO = ['confirmar_recebimento', 'registrar_falha']
+  const ACOES_DESTA_COLECAO = ['confirmar_recebimento', 'registrar_falha', 'marcar_duplicado']
   if (acao && ACOES_DESTA_COLECAO.indexOf(acao) < 0) {
     registrar(
       'acao_desconhecida',
@@ -402,6 +402,62 @@ onRecordUpdateRequest((e) => {
       'confirmado',
       'sucesso',
       'Cliente recebeu e dúvidas esclarecidas · contato: ' + contato,
+    )
+    return e.next()
+  }
+
+  // ---- AÇÃO: marcar como duplicado (25/11/2026) ----
+  // ACHADO DO TESTE DO CHAMPION: a idempotência é por documento+versão+destinatário, e o
+  // destinatário é TEXTO LIVRE — "Maria Erotides" e "Maria — Gerente de Compras (+55 11 …)"
+  // são a mesma pessoa e passaram como dois envios distintos. O sistema precisa poder
+  // reconhecer isso SEM apagar (retenção) e SEM mentir que falhou: "falhou" é sobre o ato
+  // não ter concluído, e aqui o ato concluiu — o registro é que foi feito em duplicidade.
+  // A marca fica visível em `observacoes` (que a tela sempre mostra) e na trilha.
+  if (acao === 'marcar_duplicado') {
+    let alcada = null
+    try {
+      alcada = $app.findFirstRecordByData('matriz_alcadas', 'acao', 'registrar_envio')
+    } catch (err) {
+      alcada = null
+    }
+    const minimoDup = alcada ? alcada.getString('papel_minimo') : ''
+    const ordemDup = { vendedor: 1, gestor: 2, admin: 3 }
+    if (!minimoDup || !ordemDup[papel] || ordemDup[papel] < (ordemDup[minimoDup] || 99)) {
+      registrar(
+        'marcar_duplicado',
+        'papel',
+        papel,
+        minimoDup,
+        'negado',
+        'Papel abaixo da alçada para marcar duplicado',
+      )
+      throw new ForbiddenError('Seu papel não permite marcar envio como duplicado.')
+    }
+    const motivo = String(body.motivo || '').trim()
+    if (motivo.length < 10) {
+      throw new BadRequestError(
+        'Diga por que este registro é duplicado (mínimo 10 caracteres) — é o que fica na trilha.',
+      )
+    }
+    const notaDup =
+      '[DUPLICADO — registrado por engano] ' +
+      motivo +
+      ' · marcado por ' +
+      (auth ? auth.get('name') || auth.get('email') || '' : '') +
+      ' em ' +
+      new Date().toISOString().slice(0, 16).replace('T', ' ')
+    const obsAntes = String(r.getString('observacoes') || '')
+    if (obsAntes.indexOf('[DUPLICADO') === 0) {
+      throw new BadRequestError('Este envio já está marcado como duplicado.')
+    }
+    r.set('observacoes', notaDup + (obsAntes ? ' — antes: ' + obsAntes : ''))
+    registrar(
+      'marcar_duplicado',
+      'observacoes',
+      obsAntes.slice(0, 120),
+      'marcado como duplicado',
+      'sucesso',
+      motivo,
     )
     return e.next()
   }
