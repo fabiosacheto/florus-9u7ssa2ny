@@ -815,12 +815,18 @@ onRecordCreateRequest((e) => {
   } catch (err) {
     console.error('propostas: amostras inválidas', err)
   }
+  // ORDEM DO PROCESSO (champion 25/11/2026): a proposta comercial existe para o cliente ver o
+  // VALOR do projeto. As amostras são geradas e enviadas DEPOIS de o cliente aprovar os
+  // valores, e o aceite vem depois do teste da amostra (que pode ser recusada e repetida).
+  // Portanto o registro de amostra é LEMBRETE do aceite, nunca bloqueio: faltar lote e
+  // validade aqui NÃO impede revisar nem enviar a proposta. Antes disto o hook invertia a
+  // ordem e prendia a proposta em rascunho esperando dado que só nasce na produção.
   if (amostras.length === 0) {
     pend(
       'amostras_nao_registradas',
-      'Nenhuma amostra aprovada registrada — a proposta só é aceita pela Florus com a indicação das amostras aprovadas pelo cliente (ID · descrição · lote · validade). Registre as amostras enviadas.',
-      true,
-      'Vendedor (amostras)',
+      'Amostras a registrar no aceite — depois de o cliente aprovar os valores e testar a amostra, o ID, a descrição, o lote e a validade de cada uma entram nesta tabela. Este registro não impede enviar a proposta.',
+      false,
+      'Vendedor (amostras, no aceite)',
     )
   } else {
     const incompletas = []
@@ -839,10 +845,10 @@ onRecordCreateRequest((e) => {
     if (incompletas.length > 0) {
       pend(
         'amostras_incompletas',
-        'Complete as amostras — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade): ' +
+        'Amostras sem lote/validade ainda — normal nesta etapa: o lote nasce na produção, depois do aceite. Complete quando a amostra for enviada: ' +
           incompletas.join(' · '),
-        true,
-        'Vendedor (amostras)',
+        false,
+        'Vendedor (amostras, no aceite)',
       )
     }
     let semAprovacao = 0
@@ -1117,9 +1123,9 @@ onRecordCreateRequest((e) => {
       herdadas.push({
         codigo: 'amostras_nao_registradas',
         rotulo:
-          'Nenhuma amostra aprovada registrada — a proposta só é aceita pela Florus com a indicação das amostras aprovadas pelo cliente (ID · descrição · lote · validade).',
-        bloqueia_envio: true,
-        dono: 'Vendedor (amostras)',
+          'Amostras a registrar no aceite — a tabela do documento é preenchida depois do teste da amostra. Não impede enviar a proposta.',
+        bloqueia_envio: false,
+        dono: 'Vendedor (amostras, no aceite)',
       })
     } else {
       const faltandoAmostra = []
@@ -1138,10 +1144,10 @@ onRecordCreateRequest((e) => {
         herdadas.push({
           codigo: 'amostras_incompletas',
           rotulo:
-            'Complete as amostras — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade): ' +
+            'Amostras sem lote/validade ainda — o lote nasce na produção, depois do aceite. Complete quando a amostra for enviada: ' +
             faltandoAmostra.join(' · '),
-          bloqueia_envio: true,
-          dono: 'Vendedor (amostras)',
+          bloqueia_envio: false,
+          dono: 'Vendedor (amostras, no aceite)',
         })
       }
       let semAprov = 0
@@ -1582,10 +1588,10 @@ onRecordUpdateRequest((e) => {
       novas.push({
         codigo: 'amostras_incompletas',
         rotulo:
-          'Complete as amostras — o cliente precisa dos quatro dados para aprovar (ID, descrição, lote e validade): ' +
+          'Amostras sem lote/validade ainda — o lote nasce na produção, depois do aceite. Complete quando a amostra for enviada: ' +
           semDado.join(' · '),
-        bloqueia_envio: true,
-        dono: 'Vendedor (amostras)',
+        bloqueia_envio: false,
+        dono: 'Vendedor (amostras, no aceite)',
       })
     }
     let semAprov = 0

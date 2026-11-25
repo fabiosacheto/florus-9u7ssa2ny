@@ -635,7 +635,8 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
           <p className="mt-1 text-[11px] text-sky-800">
             “Imprimir / Salvar PDF” abre a janela de impressão do navegador — escolha “Salvar como
             PDF” no destino. Alteração de condições fica pendente até um gestor aprovar. As amostras
-            aprovadas são condição para a Florus aceitar a proposta.
+            são registradas depois: primeiro o cliente aprova os valores desta proposta, só então a
+            Florus gera e envia a amostra, e no aceite o cliente indica qual aprovou.
           </p>
         </div>
       )}
