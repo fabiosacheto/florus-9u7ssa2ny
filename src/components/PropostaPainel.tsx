@@ -632,6 +632,21 @@ export default function PropostaPainel({ pedidoId }: { pedidoId: string }) {
               </Button>
             )}
           </div>
+          {/* ACHADO DO TESTE (25/11/2026): os três botões de rascunho somem quando a proposta
+              já está revisada, e quem abre a tela depois disso não encontra o que o roteiro
+              mandou procurar ("não achei onde alterar condições"). Botão que some sem
+              explicação parece funcionalidade ausente: aqui se diz o que aconteceu e onde
+              está a ação válida para o estado ATUAL. */}
+          {selecionada.estado === 'revisada' && !ehSubstituida && (
+            <p className="mt-1.5 rounded bg-white/70 px-2 py-1 text-[11px] text-sky-900">
+              <strong>Esta proposta já está revisada</strong> (estado “pronta para envio”). Por isso
+              as ações de rascunho — alterar condições de pagamento, registrar amostras e marcar
+              como revisada — não aparecem mais: elas agem sobre um documento em preparo. O próximo
+              passo é <strong>enviar</strong> (menu Envios, no topo). Para mudar qualquer conteúdo
+              desta proposta, use <strong>“Criar nova versão”</strong>, logo abaixo — a atual fica
+              guardada como substituída, nada é apagado.
+            </p>
+          )}
           <p className="mt-1 text-[11px] text-sky-800">
             “Imprimir / Salvar PDF” abre a janela de impressão do navegador — escolha “Salvar como
             PDF” no destino. Alteração de condições fica pendente até um gestor aprovar. As amostras
