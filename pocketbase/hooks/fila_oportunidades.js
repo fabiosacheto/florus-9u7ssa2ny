@@ -69,11 +69,28 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
       const ped = $app.findFirstRecordByData('pedidos', 'pedido_id', String(pedidoRef))
       const tags = String(ped.getString('tags') || '')
       const intencao = String(ped.getString('intencao') || '')
-      if (tags.indexOf('limpeza-prova') >= 0 || intencao === 'teste') return true
+      const cliente = String(ped.getString('razao_social') || '').toUpperCase()
+      if (
+        tags.indexOf('limpeza-prova') >= 0 ||
+        intencao === 'teste' ||
+        cliente.indexOf('PROVA') === 0
+      )
+        return true
     } catch (_) {
       return false
     }
     return false
+  }
+
+  // Ensaio identificado pelo próprio nome do cliente no envio (ex.: "PROVA T-F3-008 (ensaio)").
+  function ehClienteDeProva(nome) {
+    const n = String(nome || '').toUpperCase()
+    return (
+      n.indexOf('PROVA') === 0 ||
+      n.indexOf('DEMO') === 0 ||
+      n.indexOf('ENSAIO') >= 0 ||
+      n.indexOf('TESTE') === 0
+    )
   }
 
   const agora = new Date()
@@ -94,6 +111,7 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
     // visibilidade: vendedor só as dele (mesma regra da RLS, aplicada explicitamente)
     if (!veTudo && f.getString('vendedor_id') !== meuId) continue
     if (ehPedidoDeProva(f.getString('pedido_id'))) continue
+    if (ehClienteDeProva(f.getString('cliente_nome'))) continue
 
     const envioId = f.getString('envio_id')
     // envio confirmado, falhou ou marcado como duplicado saiu do desfecho pendente — a
@@ -164,6 +182,7 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
     for (const env of envios) {
       const envioId = env.getString('envio_id')
       if (ehPedidoDeProva(env.getString('pedido_id'))) continue
+      if (ehClienteDeProva(env.getString('cliente_nome'))) continue
       let tem = null
       try {
         tem = $app.findFirstRecordByData('followups', 'envio_id', envioId)
