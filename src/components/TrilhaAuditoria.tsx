@@ -71,7 +71,7 @@ const SUPERFICIE: Record<string, string[]> = {
     'arquivar_folder',
   ],
   Envio: ['registrar_envio', 'confirmar_recebimento', 'registrar_falha', 'marcar_duplicado'],
-  Follow-up: ['criar_followup', 'criar_followup_manual', 'configurar_sla'],
+  'Follow-up': ['criar_followup', 'criar_followup_manual', 'configurar_sla'],
   Catálogo: ['criar_produto', 'editar_produto', 'aprovar_produto', 'rollback_produto'],
   Preço: ['alterar_preco', 'aprovar_preco', 'rejeitar_preco', 'rollback_preco'],
   Investimento: [
