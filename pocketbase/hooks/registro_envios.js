@@ -256,7 +256,96 @@ onRecordCreateRequest((e) => {
     'Envio registrado por ' + canal + ' para ' + destinatario + ' · ' + docId,
   )
 
-  return e.next()
+  const res = e.next()
+
+  // ---------------- T-F4-001: a PRÓXIMA AÇÃO nasce do envio (SPEC-4-001) ----------------
+  // Criada aqui, depois do envio gravado, porque é o único ponto comprovado de execução deste
+  // runtime para o ato (o hook after-success não dispara nesta instância). Se falhar, o envio
+  // permanece e a fila mostra "envio sem próxima ação" — o caminho de recuperação da SPEC.
+  // O follow-up NÃO envia mensagem, não negocia e não fecha: só organiza (regra da fase).
+  try {
+    const envioId = r.getString('envio_id')
+    let jaExiste = null
+    try {
+      jaExiste = $app.findFirstRecordByData('followups', 'envio_id', envioId)
+    } catch (_) {
+      jaExiste = null
+    }
+    if (!jaExiste) {
+      let slaDias = 3
+      try {
+        const cfg = $app.findFirstRecordByData('config_followup', 'chave', 'followup')
+        slaDias = cfg.getInt('sla_dias') || 3
+      } catch (_) {
+        slaDias = 3
+      }
+      const enviadoEm = new Date(String(r.getString('enviado_em') || '').replace(' ', 'T'))
+      const base = isNaN(enviadoEm.getTime()) ? agora : enviadoEm
+      const prazo = new Date(base.getTime() + slaDias * 24 * 60 * 60 * 1000)
+      let seq = 0
+      try {
+        const anteriores = $app.findRecordsByFilter('followups', '', '-followup_id', 500, 0)
+        for (const x of anteriores) {
+          const n = parseInt(String(x.getString('followup_id') || '').split('-')[2], 10)
+          if (!isNaN(n) && n > seq) seq = n
+        }
+      } catch (_) {
+        seq = 0
+      }
+      const f = new Record($app.findCollectionByNameOrId('followups'))
+      f.set('followup_id', 'FU-' + agora.getFullYear() + '-' + String(seq + 1).padStart(4, '0'))
+      f.set('envio_id', envioId)
+      f.set('pedido_id', r.getString('pedido_id') || '')
+      f.set('cliente_nome', r.getString('cliente_nome') || '')
+      f.set('documento_id', docId)
+      f.set('documento_versao', r.getInt('documento_versao') || 0)
+      f.set('canal', canal)
+      f.set('destinatario', destinatario)
+      f.set(
+        'proxima_acao',
+        'Confirmar com o cliente o recebimento da proposta e esclarecer as dúvidas',
+      )
+      f.set('vendedor_id', r.getString('vendedor_id') || '')
+      f.set('vendedor_nome', r.getString('vendedor_nome') || '')
+      f.set('sla_dias', slaDias)
+      f.set('enviado_em', base.toISOString())
+      f.set('prazo_em', prazo.toISOString())
+      f.set('estado', 'aberta')
+      f.set('origem', 'envio')
+      f.set('motivo', '')
+      $app.save(f)
+
+      try {
+        const colA = $app.findCollectionByNameOrId('auditoria')
+        const evF = new Record(colA)
+        evF.set(
+          'event_id',
+          'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+        )
+        evF.set('ator_id', r.getString('vendedor_id') || '')
+        evF.set('ator_nome', r.getString('vendedor_nome') || '')
+        evF.set('ator_papel', 'sistema')
+        evF.set('acao', 'criar_followup')
+        evF.set('campo', 'prazo_em')
+        evF.set('antes', '')
+        evF.set('depois', prazo.toISOString().slice(0, 10))
+        evF.set(
+          'motivo',
+          'Próxima ação criada pelo envio ' + envioId + ' (prazo de ' + slaDias + ' dias)',
+        )
+        evF.set('versao', r.getInt('documento_versao') || 0)
+        evF.set('resultado', 'permitido')
+        evF.set('pedido_id_ref', r.getString('pedido_id') || '')
+        $app.save(evF)
+      } catch (errA) {
+        console.error('followup: falha ao registrar auditoria da criação', errA)
+      }
+    }
+  } catch (errF) {
+    console.error('followup: falha ao criar a próxima ação do envio', errF)
+  }
+
+  return res
 })
 
 // =============================== UPDATE ===============================
