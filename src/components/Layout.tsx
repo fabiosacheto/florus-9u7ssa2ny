@@ -5,6 +5,7 @@ import {
   BarChart3,
   FileSearch,
   FileText,
+  ListChecks,
   LogOut,
   Package,
   Send,
@@ -23,6 +24,7 @@ interface LayoutProps {
   onAbrirConteudos?: () => void
   onAbrirFolder?: () => void
   onAbrirEnvios?: () => void
+  onAbrirFila?: () => void
   onAbrirTrilha?: () => void
 }
 
@@ -34,6 +36,7 @@ export default function Layout({
   onAbrirConteudos,
   onAbrirFolder,
   onAbrirEnvios,
+  onAbrirFila,
   onAbrirTrilha,
 }: LayoutProps) {
   const usuario = pb.authStore.model
@@ -95,6 +98,17 @@ export default function Layout({
               >
                 <Send className="h-3.5 w-3.5 mr-1" />
                 Envios
+              </Button>
+            )}
+            {onAbrirFila && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAbrirFila}
+                className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+              >
+                <ListChecks className="h-3.5 w-3.5 mr-1" />
+                Fila
               </Button>
             )}
             {podeVerTudo() && onAbrirTrilha && (
