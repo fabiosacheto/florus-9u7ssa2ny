@@ -1,6 +1,6 @@
 // pocketbase/hooks/fila_oportunidades.js
 // T-F4-001 (SPEC-4-001) — FILA DE OPORTUNIDADES (CA-4-001 / CA-4-002).
-// Rota server-side GET /backend/v1/fila-oportunidades: devolve as oportunidades enviadas que
+// Rota server-side GET /fila-oportunidades: devolve as oportunidades enviadas que
 // estão aguardando desfecho, com idade, prazo e atraso calculados AQUI (servidor), não na tela.
 //
 // POR QUE SERVIDOR: a idade e o atraso precisam ser os mesmos para todo mundo, e o vendedor
@@ -19,7 +19,7 @@
 //
 // LIÇÃO JSVM: tudo INLINE no handler.
 
-routerAdd('GET', '/backend/v1/fila-oportunidades', (e) => {
+routerAdd('GET', '/fila-oportunidades', (e) => {
   const auth = e.auth
   const papel = auth ? auth.get('role') || '' : ''
   if (!papel) {

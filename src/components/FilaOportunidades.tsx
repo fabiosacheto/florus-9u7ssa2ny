@@ -117,7 +117,7 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
     setErro('')
     try {
       const resp = await pb.send<Resposta>(
-        '/backend/v1/fila-oportunidades' + (somenteAtrasadas ? '?atrasadas=1' : ''),
+        '/fila-oportunidades' + (somenteAtrasadas ? '?atrasadas=1' : ''),
         { method: 'GET' },
       )
       setDados(resp)
