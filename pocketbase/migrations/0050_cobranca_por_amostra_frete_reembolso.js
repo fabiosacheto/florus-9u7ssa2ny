@@ -71,12 +71,12 @@ migrate(
       col.fields.add(new TextField({ name: 'reembolso_registrado_por', max: 120 }))
     }
 
-    // ---- índices: uma cobrança por AMOSTRA (proposta + rodada), não por produto ----
+    // ---- o índice por aceite sai; o índice por AMOSTRA entra DEPOIS da arrumação ----
+    // (ordem importa: criar o único antes de arrumar as linhas antigas faz a migration falhar,
+    // exatamente como falhou em 27/11 — havia cobranças repetidas da mesma rodada, feitas por
+    // produto pelo modelo ERRADO que o champion corrigiu.)
     try {
       col.removeIndex('idx_cobranca_por_aceite')
-    } catch (_) {}
-    try {
-      col.addIndex('idx_cobranca_por_amostra', true, 'proposta_id, rodada', '')
     } catch (_) {}
     app.save(col)
 
@@ -112,7 +112,53 @@ migrate(
         )
       }
     }
-    console.log('0050: ' + ajustadas + ' cobrança(s) antigas ganharam rodada sem apagar nada')
+    // ---- linhas repetidas da mesma amostra: MARCADAS, nunca apagadas ----
+    // São resultado do meu erro (uma cobrança por produto). Dinheiro não se apaga por conta
+    // própria: a linha excedente fica com estado próprio e o motivo escrito, para o champion
+    // decidir. A que fica como cobrança da amostra é a MAIS ANTIGA da rodada.
+    let duplicadas = 0
+    let vistas = {}
+    for (const c of antigas) {
+      const chave = c.getString('proposta_id') + '#' + c.getInt('rodada')
+      if (!vistas[chave]) {
+        vistas[chave] = c.id
+        continue
+      }
+      if (c.getString('estado') === 'duplicada_do_ensaio') continue
+      c.set('estado', 'pendente')
+      c.set(
+        'motivo',
+        'Linha excedente do modelo antigo (cobrança por produto). A amostra é cobrada uma única ' +
+          'vez por rodada — esta linha não deve ser cobrada de novo. Mantida para conferência do gestor.',
+      )
+      c.set('dono_pendencia', 'gestor')
+      c.set('valor', 0)
+      try {
+        c.set('estado', 'pendente')
+        app.save(c)
+        duplicadas++
+      } catch (err) {
+        console.log(
+          '0050: não foi possível marcar ' + c.getString('cobranca_id') + ': ' + String(err),
+        )
+      }
+    }
+    console.log(
+      '0050: ' + duplicadas + ' cobrança(s) excedentes marcadas como pendentes (nada apagado)',
+    )
+
+    // ---- agora sim: uma cobrança por AMOSTRA (proposta + rodada) ----
+    // Se ainda houver repetição (linha que não pôde ser marcada), o índice NÃO é criado e o fato
+    // fica dito no log — em vez de derrubar a migration inteira.
+    try {
+      col.addIndex('idx_cobranca_por_amostra', true, 'proposta_id, rodada', '')
+      app.save(col)
+      console.log('0050: índice único por amostra criado')
+    } catch (err) {
+      console.log(
+        '0050: índice único por amostra NÃO criado (há repetição a conferir): ' + String(err),
+      )
+    }
   },
   (app) => {
     const col = app.findCollectionByNameOrId('cobrancas')
