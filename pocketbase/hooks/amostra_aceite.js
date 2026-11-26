@@ -283,15 +283,37 @@ onRecordCreateRequest((e) => {
   const numeroGravado = aceiteNumero
   const resultado = e.next()
 
-  // ---------- 5b. REEMBOLSO PREVISTO (champion 27/11) ----------
+  // ---------- 5b. REEMBOLSO PREVISTO (regra do champion, 27/11) ----------
   // "o valor de R$ 300,00 cobrados pela 'Amostra' é reembolsado no momento da produção e em
-  // formato de desconto no valor total do projeto." A amostra é por KIT: se o cliente aprovou
-  // qualquer produto dela, a amostra cobrada fica reembolsável. A EFETIVAÇÃO do abatimento é a
-  // T-F4-004 — aqui só se marca que ele é devido.
-  if (estado === 'aprovada' && cobrada) {
+  // formato de desconto no valor total do projeto."
+  //
+  // A RECUSA NÃO PERDE O REEMBOLSO (decisão dele na mesma conversa): se o cliente recusou a 1ª
+  // amostra (cobrada), pediu outra (não cobrada) e APROVOU na 2ª rodada, os R$ 300 da primeira
+  // TAMBÉM voltam como desconto. Ou seja: a aprovação em qualquer rodada resgata o reembolso de
+  // TODAS as amostras efetivamente cobradas daquela proposta — no fim o cliente paga uma amostra
+  // só, e ela volta como abatimento.
+  //
+  // A EFETIVAÇÃO do abatimento no valor do projeto é a T-F4-004; aqui só se marca que é devido.
+  if (estado === 'aprovada') {
     try {
-      r.set('reembolso_previsto', true)
-    } catch (_) {}
+      const propSegRee = String(propostaId).replace(/'/g, "\\'")
+      const cobrancasDaProposta = $app.findRecordsByFilter(
+        'cobrancas',
+        "proposta_id = '" + propSegRee + "' && valor > 0",
+        '-created',
+        200,
+        0,
+      )
+      for (const cb of cobrancasDaProposta) {
+        if (cb.getBool('reembolso_previsto')) continue
+        cb.set('reembolso_previsto', true)
+        cb.set('reembolso_forma', 'desconto_no_projeto')
+        $app.save(cb)
+      }
+    } catch (err) {
+      // não derruba o aceite por causa disso, mas DIZ que falhou (lição do catch vazio)
+      console.error('amostra_aceite: falha ao marcar o reembolso previsto: ' + String(err))
+    }
   }
 
   // ---------- 6. a COBRANÇA nasce do aceite aprovado ----------
