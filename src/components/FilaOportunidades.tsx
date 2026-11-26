@@ -181,6 +181,8 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
   // histórico (Trilha) de uma oportunidade
   const [historicoDe, setHistoricoDe] = useState<string>('')
   const [historico, setHistorico] = useState<EventoTrilha[]>([])
+  const [historicoNegados, setHistoricoNegados] = useState<EventoTrilha[]>([])
+  const [erroHistorico, setErroHistorico] = useState('')
   const [carregandoHistorico, setCarregandoHistorico] = useState(false)
 
   const veTudo = podeVerTudo()
@@ -331,20 +333,32 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
     if (historicoDe === item.record_id) {
       setHistoricoDe('')
       setHistorico([])
+      setErroHistorico('')
       return
     }
     setHistoricoDe(item.record_id)
+    setHistorico([])
+    setErroHistorico('')
     setCarregandoHistorico(true)
     try {
-      const filtro = encodeURIComponent(
-        `(pedido_id_ref='${item.pedido_id}' && (acao='adiar_followup' || acao='encerrar_followup' || acao='reabrir_followup' || acao='concluir_followup' || acao='criar_followup'))`,
+      // Rota própria do servidor: filtra pela OPORTUNIDADE (`followup_id_ref`), confere a
+      // posse e separa o que aconteceu do que foi negado.
+      // DEFEITO CORRIGIDO (26/11): antes eu filtrava a Trilha pelo PEDIDO e mandava o filtro
+      // já codificado — o SDK codificava de novo, a API respondia 400 e o catch vazio
+      // mostrava "Nenhum evento registrado ainda". Nunca esconder falha de leitura.
+      const resp = await pb.send<{
+        itens: EventoTrilha[]
+        negados: EventoTrilha[]
+        total: number
+        tentativas_negadas: number
+      }>(`/followup-historico?followup=${encodeURIComponent(item.record_id)}`, { method: 'GET' })
+      setHistorico(resp.itens || [])
+      setHistoricoNegados(resp.negados || [])
+    } catch (e) {
+      setErroHistorico(
+        (e as { message?: string })?.message ||
+          'Não foi possível ler o histórico desta oportunidade.',
       )
-      const lista = await pb
-        .collection('auditoria')
-        .getFullList<EventoTrilha>({ filter: filtro, sort: '-created' })
-      setHistorico(lista)
-    } catch {
-      setHistorico([])
     } finally {
       setCarregandoHistorico(false)
     }
@@ -742,12 +756,31 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
                     {/* ---------- HISTÓRICO ---------- */}
                     {historicoDe === item.record_id && (
                       <div className="mt-2 rounded-md border bg-muted/20 p-2">
-                        <p className="mb-1 text-xs font-medium">Histórico desta oportunidade</p>
+                        <p className="mb-1 text-xs font-medium">
+                          Histórico desta oportunidade
+                          {historico.length > 0 && (
+                            <span className="ml-1 font-normal text-muted-foreground">
+                              ({historico.length}{' '}
+                              {historico.length === 1 ? 'registro' : 'registros'})
+                            </span>
+                          )}
+                        </p>
                         {carregandoHistorico ? (
                           <p className="text-xs text-muted-foreground">Carregando...</p>
+                        ) : erroHistorico ? (
+                          <div className="rounded border border-rose-200 bg-rose-50 p-2 text-xs text-rose-900">
+                            <strong>Não consegui ler o histórico.</strong> {erroHistorico}
+                            <button
+                              type="button"
+                              className="ml-1 underline"
+                              onClick={() => verHistorico(item)}
+                            >
+                              Tentar de novo
+                            </button>
+                          </div>
                         ) : historico.length === 0 ? (
                           <p className="text-xs text-muted-foreground">
-                            Nenhum evento registrado ainda.
+                            Nenhuma mudança registrada nesta oportunidade ainda.
                           </p>
                         ) : (
                           <ul className="max-h-48 space-y-1 overflow-y-auto">
@@ -757,7 +790,12 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
                                   {dataHoraBR(ev.created)}
                                 </span>{' '}
                                 · <strong>{ROTULO_ACAO[ev.acao] || ev.acao}</strong>
-                                {ev.antes || ev.depois ? (
+                                {ev.campo === 'prazo_em' ? (
+                                  <span className="text-muted-foreground">
+                                    {' '}
+                                    (prazo {dataBR(ev.antes)} → {dataBR(ev.depois)})
+                                  </span>
+                                ) : ev.antes || ev.depois ? (
                                   <span className="text-muted-foreground">
                                     {' '}
                                     ({ev.antes || '—'} → {ev.depois || '—'})
@@ -771,6 +809,13 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
                                 </span>
                               </li>
                             ))}
+                            {historicoNegados.length > 0 && (
+                              <li className="rounded border border-dashed bg-white p-1.5 text-xs text-muted-foreground">
+                                {historicoNegados.length === 1
+                                  ? '1 tentativa foi recusada pelo sistema (sem motivo ou sem permissão) — não alterou nada.'
+                                  : `${historicoNegados.length} tentativas foram recusadas pelo sistema (sem motivo ou sem permissão) — não alteraram nada.`}
+                              </li>
+                            )}
                           </ul>
                         )}
                       </div>

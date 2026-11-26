@@ -72,6 +72,9 @@ onRecordUpdateRequest((e) => {
       ev.set('versao', 0)
       ev.set('resultado', resultado || 'permitido')
       ev.set('pedido_id_ref', r.getString('pedido_id') || '')
+      // a referência da OPORTUNIDADE, não só do pedido: um pedido pode ter mais de uma
+      // oportunidade, e o histórico tem de ser de uma só (defeito achado pelo champion 26/11)
+      ev.set('followup_id_ref', r.id || r.getString('followup_id') || '')
       $app.save(ev)
     } catch (err) {
       console.error('followup: falha ao registrar auditoria da transição', acao, err)
