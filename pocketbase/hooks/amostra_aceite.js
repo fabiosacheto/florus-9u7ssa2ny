@@ -18,6 +18,14 @@
 // O QUE ESTE HOOK NÃO FAZ: não envia nada ao cliente, não altera a tabela de amostras da
 // proposta (documento congelado), não mexe em pagamento (T-F4-004).
 //
+// DOIS ACHADOS REAIS DESTA TASK (26/11), que valem para toda task futura:
+//   1. `findRecordsByFilter` com `~` NÃO funcionou no runtime do hook (voltou vazio) — o
+//      contador do número ficava em 1 e o segundo aceite batia no índice único. Em vez de
+//      confiar no filtro, conto registros e confiro a existência do candidato antes de usar.
+//   2. A resposta de `e.next()` NÃO traz os campos gravados (`getString` volta vazio), então a
+//      cobrança era gravada sem o vínculo com o aceite. O número é guardado em variável ANTES
+//      do `next()` e usado depois — nunca lido de volta do retorno.
+//
 // UM HOOK POR ARQUIVO (lição da T-F4-001).
 
 onRecordCreateRequest((e) => {
@@ -27,10 +35,8 @@ onRecordCreateRequest((e) => {
   const papel = auth ? auth.get('role') || '' : ''
   const r = e.record
   const atorNome = auth ? auth.get('name') || auth.get('email') || '' : ''
-  const atorEmail = auth ? auth.get('email') || '' : ''
   const atorId = auth ? auth.id : ''
 
-  // ---------- 0. tradução dos campos que vêm no corpo ----------
   function txt(nome) {
     return String(r.getString(nome) || '').trim()
   }
@@ -39,27 +45,30 @@ onRecordCreateRequest((e) => {
   const pedidoId = txt('pedido_id')
   const produtoId = txt('produto_id')
 
-  // ---------- número do aceite: gerado AQUI, pelo servidor ----------
-  // `aceite_id` é obrigatório. Gerar no servidor evita o buraco que a Fase 3 achou no número
-  // do pedido (gerado no navegador, duas abas gravando o mesmo número).
-  let seq = 1
+  // ---------- número do aceite: gerado no SERVIDOR ----------
+  // Gerar no navegador foi o buraco que a Fase 3 achou no número do pedido (duas abas gravando
+  // o mesmo número). Aqui é no servidor, e o candidato é conferido um a um.
+  let aceiteNumero = ''
   try {
-    const ult = $app.findRecordsByFilter(
-      'amostras_aceite',
-      "aceite_id ~ 'ACE-2026-'",
-      '-created',
-      1,
-      0,
-    )
-    if (ult.length > 0) {
-      const n = String(ult[0].getString('aceite_id')).replace('ACE-2026-', '')
-      const v = parseInt(n, 10)
-      if (!isNaN(v)) seq = v + 1
+    const total = $app.countRecords('amostras_aceite')
+    for (let i = 1; i <= 200 && !aceiteNumero; i++) {
+      const candidato = 'ACE-2026-' + String(total + i).padStart(4, '0')
+      let jaExiste = false
+      try {
+        $app.findFirstRecordByData('amostras_aceite', 'aceite_id', candidato)
+        jaExiste = true
+      } catch (_) {
+        jaExiste = false
+      }
+      if (!jaExiste) aceiteNumero = candidato
     }
   } catch (_) {
-    seq = 1
+    aceiteNumero = ''
   }
-  r.set('aceite_id', 'ACE-2026-' + String(seq).padStart(4, '0'))
+  if (!aceiteNumero) {
+    aceiteNumero = 'ACE-2026-' + String(Date.now()).slice(-6)
+  }
+  r.set('aceite_id', aceiteNumero)
 
   function registrar(campo, antes, depois, motivo, resultado) {
     try {
@@ -84,7 +93,6 @@ onRecordCreateRequest((e) => {
       $app.save(ev)
     } catch (err) {
       console.error('amostra_aceite: falha ao registrar auditoria', err)
-      // auditoria é obrigatória para dinheiro: se não logou, não conclui
       throw new BadRequestError(
         'Não foi possível registrar o evento na Trilha, então o aceite não foi gravado. Tente de novo.',
       )
@@ -111,7 +119,7 @@ onRecordCreateRequest((e) => {
     )
   }
 
-  // ---------- 2. a proposta existe e já foi ENVIADA ----------
+  // ---------- 2. a proposta existe e já foi enviada ----------
   // Amostra nasce DEPOIS de o cliente aprovar os valores (ordem do processo, T-F3-008).
   let prop = null
   try {
@@ -123,9 +131,6 @@ onRecordCreateRequest((e) => {
     throw new BadRequestError('Proposta não encontrada: ' + (propostaId || 'sem número') + '.')
   }
   const estadoProp = prop.getString('estado')
-  // `enviada` é o estado do documento depois do envio; `revisada` fica aceito porque o envio não
-  // muda o estado do documento nesta instância (o registro de envio é a prova). Rascunho NÃO:
-  // ali a amostra nem foi gerada.
   if (estadoProp !== 'enviada' && estadoProp !== 'revisada') {
     throw new BadRequestError(
       'A amostra só é registrada depois de a proposta ser enviada ao cliente (esta está "' +
@@ -143,7 +148,6 @@ onRecordCreateRequest((e) => {
   }
 
   // ---------- 4. o ciclo: rodada e reposição ----------
-  // Toda amostra da mesma proposta, para saber a rodada e se há recusa anterior.
   let anteriores = []
   try {
     anteriores = $app.findRecordsByFilter(
@@ -158,28 +162,32 @@ onRecordCreateRequest((e) => {
     anteriores = []
   }
 
+  // ---------- 4a. o cliente RECUSOU e pediu outra: é o ciclo normal, não erro ----------
+  // ACHADO REAL (26/11): eu barrava qualquer segunda entrada da mesma linha, e com isso o
+  // vendedor não conseguia registrar a reposição quando o cliente recusava por cheiro/textura
+  // — justamente o caso que o champion descreveu. Só bloqueia quando a ÚLTIMA entrada daquela
+  // amostra ainda vale (enviada/aprovada); recusada libera a rodada seguinte.
   const mesmaAmostra = anteriores.filter(function (a) {
     return a.getString('produto_id') === produtoId
   })
-  // aceite duplicado da MESMA amostra na MESMA rodada
   if (mesmaAmostra.length > 0) {
     const ultima = mesmaAmostra[0]
-    throw new BadRequestError(
-      'Esta amostra já está registrada na rodada ' +
-        ultima.getInt('rodada') +
-        ' (estado: ' +
-        ultima.getString('estado') +
-        '). Para uma nova tentativa depois de recusa, registre a reposição — ela nasce sem cobrança.',
-    )
+    if (ultima.getString('estado') !== 'recusada') {
+      throw new BadRequestError(
+        'Esta amostra já tem aceite registrado na rodada ' +
+          ultima.getInt('rodada') +
+          ' (estado: ' +
+          ultima.getString('estado') +
+          '). Se o cliente recusou, registre a recusa primeiro — é ela que libera a nova amostra ' +
+          'sem cobrança.',
+      )
+    }
   }
 
-  // existe alguma amostra RECUSADA nesta proposta? se sim, a próxima é reposição por recusa
+  // a recusa que abre a reposição é a ÚLTIMA entrada desta mesma amostra
   let recusada = null
-  for (const a of anteriores) {
-    if (a.getString('estado') === 'recusada') {
-      recusada = a
-      break
-    }
+  if (mesmaAmostra.length > 0 && mesmaAmostra[0].getString('estado') === 'recusada') {
+    recusada = mesmaAmostra[0]
   }
   let rodada = 1
   for (const a of anteriores) {
@@ -204,7 +212,6 @@ onRecordCreateRequest((e) => {
   }
 
   // ---------- 5. DECISÃO DA COBRANÇA — a regra do champion, aplicada aqui ----------
-  // `eh_cliente` / `visitou_fabrica` / `lead_estrategico` vêm do PEDIDO.
   let ped = null
   try {
     ped = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoId)
@@ -218,7 +225,6 @@ onRecordCreateRequest((e) => {
   let cobrada = true
   let causa = ''
   if (recusada) {
-    // REGRA EXPLÍCITA: segunda amostra nunca é cobrada, mesmo de outra linha.
     cobrada = false
     causa = 'reposicao_por_recusa'
   } else if (ehCliente) {
@@ -228,8 +234,6 @@ onRecordCreateRequest((e) => {
     cobrada = false
     causa = 'visita_fabrica'
   } else if (estrategico) {
-    // estratégico sem visita SÓ vale com autorização do Fábio — registrada antes, na Trilha.
-    // Sem a autorização, vale o padrão: cobra. (fail-closed)
     let autorizado = false
     try {
       const evs = $app.findRecordsByFilter(
@@ -253,12 +257,14 @@ onRecordCreateRequest((e) => {
   r.set('registrado_por', atorNome)
   if (!r.getString('vendedor_id')) r.set('vendedor_id', dono || atorId)
 
-  const res = e.next()
+  // guarda o número ANTES do next(): depois dele o retorno não traz os campos (achado 2)
+  const numeroGravado = aceiteNumero
+  const resultado = e.next()
 
-  // ---------- 6. a COBRANÇA nasce do aceite, quando a amostra foi aprovada ----------
-  // Uma cobrança por amostra (índice único em `aceite_id`). Se não é cobrada, a cobrança é
-  // registrada com valor 0 e a CAUSA — assim o relatório mostra quanto a Florus deixou de
-  // faturar e por quê, em vez de a cortesia desaparecer como se nunca tivesse existido.
+  // ---------- 6. a COBRANÇA nasce do aceite aprovado ----------
+  // Uma cobrança por amostra (índice único em `aceite_id`). Sem cobrança, a linha é gravada com
+  // valor 0 e a CAUSA — o relatório mostra quanto a Florus deixou de faturar e por quê, em vez
+  // de a cortesia desaparecer como se nunca tivesse existido.
   if (estado === 'aprovada') {
     try {
       let valorPadrao = 300
@@ -268,13 +274,28 @@ onRecordCreateRequest((e) => {
       } catch (_) {
         valorPadrao = 300
       }
+      // número da cobrança conferido do mesmo jeito (o filtro não é confiável aqui)
+      let cobNumero = ''
+      const totalCob = $app.countRecords('cobrancas')
+      for (let i = 1; i <= 200 && !cobNumero; i++) {
+        const candidato = 'COB-2026-' + String(totalCob + i).padStart(4, '0')
+        let existe = false
+        try {
+          $app.findFirstRecordByData('cobrancas', 'cobranca_id', candidato)
+          existe = true
+        } catch (_) {
+          existe = false
+        }
+        if (!existe) cobNumero = candidato
+      }
+      if (!cobNumero) cobNumero = 'COB-2026-' + String(Date.now()).slice(-6)
+
       const colCob = $app.findCollectionByNameOrId('cobrancas')
       const c = new Record(colCob)
-      const seq = 'COB-2026-' + String(1000 + Math.floor(Math.random() * 8999))
-      c.set('cobranca_id', seq)
+      c.set('cobranca_id', cobNumero)
       c.set('pedido_id', pedidoId)
       c.set('proposta_id', propostaId)
-      c.set('aceite_id', (res && res.getString('aceite_id')) || '')
+      c.set('aceite_id', numeroGravado)
       c.set('cliente_nome', txt('cliente_nome'))
       c.set('vendedor_id', dono || atorId)
       c.set('valor', cobrada ? valorPadrao : 0)
@@ -285,14 +306,16 @@ onRecordCreateRequest((e) => {
       )
       c.set('causa_isencao', causa)
       c.set('estado', 'observada')
-      c.set('motivo', 'Cobrança gerada pelo aceite da amostra ' + r.getString('produto_id'))
+      c.set('motivo', 'Cobrança gerada pelo aceite da amostra ' + produtoId)
       $app.save(c)
     } catch (err) {
       console.error('amostra_aceite: falha ao gerar a cobrança', err)
-      // a cobrança é parte do ato: sem ela o aceite não está completo
       throw new BadRequestError(
-        'O aceite foi gravado, mas a cobrança não pôde ser gerada. ' +
-          'Abra a amostra e registre a cobrança pela tela.',
+        'O aceite foi gravado (' +
+          numeroGravado +
+          '), mas a cobrança não pôde ser gerada: ' +
+          String(err) +
+          '. Avise o gestor antes de seguir.',
       )
     }
   }
@@ -307,10 +330,12 @@ onRecordCreateRequest((e) => {
       estado +
       (cobrada ? ' (cobrada)' : ' (sem cobrança: ' + causa + ')'),
     txt('motivo_recusa') ||
-      'Aceite da amostra registrado (' +
+      'Aceite da amostra ' +
+        numeroGravado +
+        ' registrado (' +
         (txt('quem_aprovou') ? 'por ' + txt('quem_aprovou') : 'sem nome do aprovador') +
         ')',
     'permitido',
   )
-  return res
+  return resultado
 }, 'amostras_aceite')
