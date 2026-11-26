@@ -398,10 +398,22 @@ onRecordCreateRequest((e) => {
       c.set('reembolso_forma', cobrada ? 'desconto_no_projeto' : 'nao_se_aplica')
       // frete: R$ 300 vale para destinatário no Brasil; fora do Brasil é à parte, calculado
       // pelo endereço e pela empresa de remessa — o sistema registra, não calcula.
-      const pais = txt('destino_pais')
-      const internacional = !!pais && pais.toUpperCase().indexOf('BRASIL') < 0 && pais !== 'BR'
+      // o país vem do aceite; se o campo não vier preenchido, tenta o endereço do pedido
+      let pais = txt('destino_pais')
+      if (!pais && ped) {
+        const uf = String(ped.getString('endereco_estado') || '').toUpperCase()
+        const cidade = String(ped.getString('endereco_cidade') || '')
+        if (uf)
+          pais = 'Brasil' // pedido com UF é brasileiro
+        else if (cidade) pais = cidade
+      }
+      const paisUp = String(pais || '').toUpperCase()
+      const internacional =
+        !!paisUp && paisUp.indexOf('BRASIL') < 0 && paisUp !== 'BR' && paisUp.indexOf('BRAZIL') < 0
       c.set('internacional', internacional)
       c.set('destino_pais', pais)
+      r.set('destino_pais', pais)
+      r.set('internacional', internacional)
       c.set('frete_valor', 0)
       c.set('motivo', 'Cobrança da amostra (kit) gerada pelo aceite — rodada ' + rodada)
       $app.save(c)
