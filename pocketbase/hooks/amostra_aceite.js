@@ -148,15 +148,18 @@ onRecordCreateRequest((e) => {
   }
 
   // ---------- 4. o ciclo: rodada e reposição ----------
+  // ACHADO REAL (27/11): `findRecordsByFilter` com bind de parâmetro (`{:p}`) NÃO funciona no
+  // runtime do hook — voltava vazio, a rodada ficava sempre em 1 e a reposição batia no índice
+  // único. Passa a montar o filtro com o valor já embutido, escapando a aspa simples.
+  const propostaSegura = String(propostaId).replace(/'/g, "\\'")
   let anteriores = []
   try {
     anteriores = $app.findRecordsByFilter(
       'amostras_aceite',
-      'proposta_id = {:p}',
+      "proposta_id = '" + propostaSegura + "'",
       '-rodada,-created',
       200,
       0,
-      { p: propostaId },
     )
   } catch (_) {
     anteriores = []
@@ -236,13 +239,15 @@ onRecordCreateRequest((e) => {
   } else if (estrategico) {
     let autorizado = false
     try {
+      const pedidoSeguro = String(pedidoId).replace(/'/g, "\\'")
       const evs = $app.findRecordsByFilter(
         'auditoria',
-        "acao = 'autorizar_cortesia_amostra' && pedido_id_ref = {:p} && resultado = 'permitido'",
+        "acao = 'autorizar_cortesia_amostra' && pedido_id_ref = '" +
+          pedidoSeguro +
+          "' && resultado = 'permitido'",
         '-created',
         1,
         0,
-        { p: pedidoId },
       )
       autorizado = evs.length > 0
     } catch (_) {

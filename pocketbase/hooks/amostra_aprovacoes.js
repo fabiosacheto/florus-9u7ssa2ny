@@ -30,6 +30,11 @@ routerAdd('GET', '/amostras-oportunidade', (e) => {
   } catch (_) {
     fup = ''
   }
+  // PERMISSÃO ANTES DE VALIDAÇÃO: quem não tem papel não descobre detalhe do pedido alheio.
+  // (Lição da própria task: a ordem das checagens decide se o sistema vaza informação.)
+  if (['vendedor', 'gestor', 'admin'].indexOf(papel) < 0) {
+    return e.json(403, { error: 'Seu papel não tem acesso às amostras.' })
+  }
   if (!fup) return e.json(400, { error: 'Informe a oportunidade.' })
 
   let f = null
@@ -219,6 +224,7 @@ routerAdd('POST', '/amostra/autorizar-cortesia', (e) => {
   }
 
   // ---------- só o aprovador configurado ----------
+  // PRIMEIRO a permissão, depois o resto: quem não aprova não descobre se a cobrança existe.
   let aprovadores = []
   try {
     const cfg = $app.findFirstRecordByData('config_cobranca', 'chave', 'amostra')
