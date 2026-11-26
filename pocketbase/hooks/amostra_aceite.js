@@ -203,10 +203,16 @@ onRecordCreateRequest((e) => {
   if (anteriores.length > 0 && anteriores[0].getString('estado') === 'recusada') {
     recusada = anteriores[0]
   }
+  // ---------- RODADA = A AMOSTRA (o kit), NÃO O PRODUTO (champion 27/11) ----------
+  // "Quando o cliente solicita Amostra o valor inclui vários produtos." Então os produtos
+  // aprovados de um mesmo envio pertencem à MESMA rodada: a rodada só avança quando a anterior
+  // foi RECUSADA (o cliente pediu outra amostra). Antes eu incrementava por produto e isso
+  // multiplicava a cobrança — era o erro que ele apontou (3 produtos viravam R$ 900).
   let rodada = 1
-  for (const a of anteriores) {
-    const rd = a.getInt('rodada') || 1
-    if (rd >= rodada) rodada = rd + 1
+  if (anteriores.length > 0) {
+    const ultimaDaProposta = anteriores[0]
+    rodada = ultimaDaProposta.getInt('rodada') || 1
+    if (ultimaDaProposta.getString('estado') === 'recusada') rodada = rodada + 1
   }
 
   const estado = txt('estado') || 'enviada'
@@ -277,12 +283,51 @@ onRecordCreateRequest((e) => {
   const numeroGravado = aceiteNumero
   const resultado = e.next()
 
+  // ---------- 5b. REEMBOLSO PREVISTO (champion 27/11) ----------
+  // "o valor de R$ 300,00 cobrados pela 'Amostra' é reembolsado no momento da produção e em
+  // formato de desconto no valor total do projeto." A amostra é por KIT: se o cliente aprovou
+  // qualquer produto dela, a amostra cobrada fica reembolsável. A EFETIVAÇÃO do abatimento é a
+  // T-F4-004 — aqui só se marca que ele é devido.
+  if (estado === 'aprovada' && cobrada) {
+    try {
+      r.set('reembolso_previsto', true)
+    } catch (_) {}
+  }
+
   // ---------- 6. a COBRANÇA nasce do aceite aprovado ----------
   // Uma cobrança por amostra (índice único em `aceite_id`). Sem cobrança, a linha é gravada com
   // valor 0 e a CAUSA — o relatório mostra quanto a Florus deixou de faturar e por quê, em vez
   // de a cortesia desaparecer como se nunca tivesse existido.
   if (estado === 'aprovada') {
     try {
+      // ---------- UMA COBRANÇA POR AMOSTRA (proposta + rodada) ----------
+      // Sem isso, aprovar 3 produtos geraria 3 cobranças de R$ 300. A amostra é uma só, com os
+      // produtos que tiver (champion 27/11/2026).
+      let jaCobrada = null
+      try {
+        const propSeg = String(propostaId).replace(/'/g, "\\'")
+        const lista = $app.findRecordsByFilter(
+          'cobrancas',
+          "proposta_id = '" + propSeg + "' && rodada = " + rodada,
+          '-created',
+          1,
+          0,
+        )
+        jaCobrada = lista.length > 0 ? lista[0] : null
+      } catch (_) {
+        jaCobrada = null
+      }
+      if (jaCobrada) {
+        registrar(
+          'amostra',
+          '',
+          (produtoId || 'amostra') + ' r' + rodada + ' ' + estado + ' (amostra já cobrada)',
+          'Amostra desta rodada já tem cobrança — não se cobra duas vezes pela mesma amostra',
+          'permitido',
+        )
+        return resultado
+      }
+
       let valorPadrao = 300
       try {
         const cfg = $app.findFirstRecordByData('config_cobranca', 'chave', 'amostra')
@@ -314,15 +359,29 @@ onRecordCreateRequest((e) => {
       c.set('aceite_id', numeroGravado)
       c.set('cliente_nome', txt('cliente_nome'))
       c.set('vendedor_id', dono || atorId)
+      c.set('rodada', rodada)
       c.set('valor', cobrada ? valorPadrao : 0)
       c.set('valor_padrao', valorPadrao)
       c.set(
         'regra_aplicada',
-        cobrada ? 'Valor padrão de amostra (config_cobranca)' : 'Sem cobrança — ' + causa,
+        cobrada
+          ? 'Valor padrão da AMOSTRA (kit), uma vez por amostra — config_cobranca'
+          : 'Sem cobrança — ' + causa,
       )
       c.set('causa_isencao', causa)
       c.set('estado', 'observada')
-      c.set('motivo', 'Cobrança gerada pelo aceite da amostra ' + produtoId)
+      // reembolso: o valor da amostra volta como desconto no projeto quando o cliente aprova
+      // os produtos e a produção começa (champion 27/11). A efetivação é a T-F4-004.
+      c.set('reembolso_previsto', cobrada)
+      c.set('reembolso_forma', cobrada ? 'desconto_no_projeto' : 'nao_se_aplica')
+      // frete: R$ 300 vale para destinatário no Brasil; fora do Brasil é à parte, calculado
+      // pelo endereço e pela empresa de remessa — o sistema registra, não calcula.
+      const pais = txt('destino_pais')
+      const internacional = !!pais && pais.toUpperCase().indexOf('BRASIL') < 0 && pais !== 'BR'
+      c.set('internacional', internacional)
+      c.set('destino_pais', pais)
+      c.set('frete_valor', 0)
+      c.set('motivo', 'Cobrança da amostra (kit) gerada pelo aceite — rodada ' + rodada)
       $app.save(c)
     } catch (err) {
       console.error('amostra_aceite: falha ao gerar a cobrança', err)
