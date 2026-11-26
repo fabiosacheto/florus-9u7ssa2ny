@@ -1,18 +1,22 @@
 // pocketbase/hooks/fila_oportunidades.js
-// T-F4-001 (SPEC-4-001) — FILA DE OPORTUNIDADES (CA-4-001 / CA-4-002).
-// Rota server-side GET /fila-oportunidades: devolve as oportunidades enviadas que
-// estão aguardando desfecho, com idade, prazo e atraso calculados AQUI (servidor), não na tela.
+// T-F4-001 + T-F4-002 (SPEC-4-001) — FILA DE OPORTUNIDADES.
+// Rota server-side GET /fila-oportunidades: devolve as oportunidades enviadas que ainda aguardam
+// desfecho, com idade, prazo e atraso calculados AQUI (servidor), não na tela.
 //
-// POR QUE SERVIDOR: a idade e o atraso precisam ser os mesmos para todo mundo, e o vendedor
-// não pode receber a oportunidade de outro nem por engano de filtro na tela. A permissão é
-// aplicada aqui e reforçada pela RLS da coleção.
+// POR QUE SERVIDOR: a idade e o atraso precisam ser os mesmos para todo mundo, e o vendedor não
+// pode receber a oportunidade de outro nem por engano de filtro na tela. A permissão é aplicada
+// aqui e reforçada pela RLS da coleção.
 //
 // VISIBILIDADE (decisão do champion, 26/11/2026):
 //   gestor/admin → todas as oportunidades;
 //   vendedor     → só as dele.
 //
 // SLA: lido do registro (`sla_dias` gravado na criação), nunca recalculado com o SLA de hoje —
-// mudar o SLA depois não reescreve o passado.
+// mudar o SLA depois não reescreve o passado. Adiar (T-F4-002) muda `prazo_em` e conta
+// `adiamentos`, sem tocar no `sla_dias` original.
+//
+// LEMBRETE (T-F4-002): `?resumo=1` devolve SÓ os contadores — é o que o aviso do menu usa.
+// Decisão do champion: lembrete só na tela, sem e-mail e sem WhatsApp.
 //
 // O QUE ESTA ROTA NÃO FAZ: não envia mensagem, não altera nada (leitura pura), não fecha
 // oportunidade. O follow-up organiza; quem age é o vendedor.
@@ -40,8 +44,9 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
     }
   }
   const somenteAtrasadas = String(qget('atrasadas', '')).toLowerCase() === '1'
+  const somenteResumo = String(qget('resumo', '')).toLowerCase() === '1'
 
-  // SLA vigente (só para exibir no cabeçalho da tela)
+  // SLA vigente (para o cabeçalho da tela e para o aviso do menu)
   let slaVigente = 3
   try {
     const cfg = $app.findFirstRecordByData('config_followup', 'chave', 'followup')
@@ -51,8 +56,6 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
   }
 
   // Pedido de prova nunca aparece na tela do champion (lição T-F3-005/T-F3-008).
-  // Olha o prefixo do número E o próprio pedido (tag `limpeza-prova` / intenção `teste`),
-  // que é como a fila de pendências já filtra — pedido de ensaio não polui a fila real.
   function ehPedidoDeProva(pedidoRef) {
     const p = String(pedidoRef || '').toUpperCase()
     if (!p) return false
@@ -93,9 +96,28 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
     )
   }
 
+  // Uma oportunidade "viva na fila": aberta, visível ao usuário, de pedido real e cujo envio
+  // ainda está aguardando desfecho. É a MESMA regra para a lista e para o contador do menu —
+  // número do menu nunca pode discordar da lista que o vendedor abre.
+  function viva(f) {
+    if (!veTudo && f.getString('vendedor_id') !== meuId) return false
+    if (ehPedidoDeProva(f.getString('pedido_id'))) return false
+    if (ehClienteDeProva(f.getString('cliente_nome'))) return false
+    let env = null
+    try {
+      env = $app.findFirstRecordByData('envios', 'envio_id', f.getString('envio_id'))
+    } catch (_) {
+      env = null
+    }
+    if (env) {
+      if (env.getString('estado') !== 'enviado') return false
+      if (String(env.getString('observacoes') || '').indexOf('DUPLICADO') >= 0) return false
+    }
+    return true
+  }
+
   const agora = new Date()
   const msDia = 24 * 60 * 60 * 1000
-  const itens = []
 
   let followups = []
   try {
@@ -107,26 +129,34 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
     })
   }
 
+  // ---- contadores (lista e menu usam o mesmo cálculo) ----
+  let abertasTotal = 0
+  let vencidasTotal = 0
+  let hojeTotal = 0
   for (const f of followups) {
-    // visibilidade: vendedor só as dele (mesma regra da RLS, aplicada explicitamente)
-    if (!veTudo && f.getString('vendedor_id') !== meuId) continue
-    if (ehPedidoDeProva(f.getString('pedido_id'))) continue
-    if (ehClienteDeProva(f.getString('cliente_nome'))) continue
+    if (!viva(f)) continue
+    abertasTotal++
+    const prazo = new Date(String(f.getString('prazo_em') || '').replace(' ', 'T'))
+    if (isNaN(prazo.getTime())) continue
+    const dias = Math.floor((prazo.getTime() - agora.getTime()) / msDia)
+    if (agora.getTime() > prazo.getTime()) vencidasTotal++
+    else if (dias <= 0) hojeTotal++
+  }
 
-    const envioId = f.getString('envio_id')
-    // envio confirmado, falhou ou marcado como duplicado saiu do desfecho pendente — a
-    // oportunidade não fica na fila pedindo uma ação que já aconteceu.
-    let env = null
-    try {
-      env = $app.findFirstRecordByData('envios', 'envio_id', envioId)
-    } catch (_) {
-      env = null
-    }
-    if (env) {
-      const estadoEnvio = env.getString('estado')
-      if (estadoEnvio !== 'enviado') continue
-      if (String(env.getString('observacoes') || '').indexOf('DUPLICADO') >= 0) continue
-    }
+  // `?resumo=1`: o menu precisa do número, não do dado do cliente.
+  if (somenteResumo) {
+    return e.json(200, {
+      visao: veTudo ? 'todas' : 'minhas',
+      abertas: abertasTotal,
+      vencidas: vencidasTotal,
+      vence_hoje: hojeTotal,
+      sla_vigente: slaVigente,
+    })
+  }
+
+  const itens = []
+  for (const f of followups) {
+    if (!viva(f)) continue
 
     const enviadoEmStr = String(f.getString('enviado_em') || '').replace(' ', 'T')
     const enviadoEm = new Date(enviadoEmStr)
@@ -138,8 +168,8 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
 
     const idadeDias = Math.floor((agora.getTime() - base.getTime()) / msDia)
     const diasParaPrazo = prazoOk ? Math.floor((prazoEm.getTime() - agora.getTime()) / msDia) : 0
-    // atrasada = passou do prazo (o dia do prazo ainda não conta como atraso)
     const atrasada = prazoOk && agora.getTime() > prazoEm.getTime()
+    const venceHoje = prazoOk && !atrasada && diasParaPrazo <= 0
 
     if (somenteAtrasadas && !atrasada) continue
 
@@ -155,7 +185,7 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
     itens.push({
       followup_id: f.getString('followup_id'),
       record_id: f.id,
-      envio_id: envioId,
+      envio_id: f.getString('envio_id'),
       pedido_id: f.getString('pedido_id') || '',
       cliente_nome: f.getString('cliente_nome') || '',
       documento_id: f.getString('documento_id') || '',
@@ -171,6 +201,9 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
       idade_dias: idadeDias,
       dias_para_prazo: diasParaPrazo,
       atrasada: atrasada,
+      vence_hoje: venceHoje,
+      adiamentos: f.getInt('adiamentos') || 0,
+      ultimo_motivo: f.getString('motivo_ultima_transicao') || '',
       origem: f.getString('origem') || '',
     })
   }
@@ -205,9 +238,10 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
     }
   } catch (_) {}
 
-  // ordenação: atrasadas primeiro, depois as mais antigas
+  // ordenação: atrasadas primeiro, depois as que vencem hoje, depois as mais antigas
   itens.sort(function (a, b) {
     if (a.atrasada !== b.atrasada) return a.atrasada ? -1 : 1
+    if (a.vence_hoje !== b.vence_hoje) return a.vence_hoje ? -1 : 1
     return b.idade_dias - a.idade_dias
   })
 
@@ -219,6 +253,11 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
     atrasadas: itens.filter(function (i) {
       return i.atrasada
     }).length,
+    vencem_hoje: itens.filter(function (i) {
+      return i.vence_hoje
+    }).length,
+    abertas: abertasTotal,
+    vencidas: vencidasTotal,
     orfaos: orfaos,
     itens: itens,
   })

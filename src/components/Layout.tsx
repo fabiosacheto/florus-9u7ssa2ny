@@ -1,4 +1,5 @@
 /* Layout Component - Header with user info, role badge, admin access and logout */
+import { useEffect, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import {
@@ -40,6 +41,31 @@ export default function Layout({
   onAbrirTrilha,
 }: LayoutProps) {
   const usuario = pb.authStore.model
+
+  // LEMBRETE SÓ NA TELA (T-F4-002, decisão do champion): o menu mostra quantas
+  // oportunidades estão vencidas para quem entrou. Nenhuma mensagem sai do sistema —
+  // o aviso é o contador aqui e o destaque na Fila.
+  const [vencidas, setVencidas] = useState(0)
+
+  useEffect(() => {
+    let ativo = true
+    async function buscar() {
+      try {
+        const r = await pb.send<{ vencidas?: number }>('/fila-oportunidades?resumo=1', {
+          method: 'GET',
+        })
+        if (ativo) setVencidas(Number(r?.vencidas || 0))
+      } catch {
+        if (ativo) setVencidas(0)
+      }
+    }
+    buscar()
+    const t = window.setInterval(buscar, 120000)
+    return () => {
+      ativo = false
+      window.clearInterval(t)
+    }
+  }, [])
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -109,6 +135,18 @@ export default function Layout({
               >
                 <ListChecks className="h-3.5 w-3.5 mr-1" />
                 Fila
+                {vencidas > 0 && (
+                  <span
+                    className="ml-1 rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-amber-950"
+                    title={
+                      vencidas === 1
+                        ? '1 oportunidade passou do prazo combinado'
+                        : `${vencidas} oportunidades passaram do prazo combinado`
+                    }
+                  >
+                    {vencidas}
+                  </span>
+                )}
               </Button>
             )}
             {podeVerTudo() && onAbrirTrilha && (

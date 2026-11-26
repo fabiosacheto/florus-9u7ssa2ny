@@ -1,14 +1,18 @@
-/* T-F4-001 (SPEC-4-001) — FILA DE OPORTUNIDADES.
+/* T-F4-001 + T-F4-002 (SPEC-4-001) — FILA DE OPORTUNIDADES.
    O que esta tela é: a lista das propostas enviadas que ainda aguardam desfecho, com a
    próxima ação de cada uma, há quantos dias está parada e quem passou do prazo (SLA).
    O que ela NÃO é: não envia mensagem, não negocia e não fecha nada — quem age é o vendedor,
    no WhatsApp, e o que ele fez fica registrado no sistema.
 
-   PROCESSO DO CHAMPION:
+   PROCESSO E DECISÕES DO CHAMPION:
      • SLA padrão = 3 dias, contado do envio registrado; configurável, troca auditada (26/11).
-     • Fila: gestor/admin veem tudo; vendedor vê só as dele (o servidor aplica a regra e a RLS
-       reforça — esta tela não decide visibilidade, ela mostra o que o servidor devolveu).
-     • Atraso é INFORMAÇÃO, não cobrança: mostra o atraso sem alarme, sem contador de culpa.
+     • Fila: gestor/admin veem tudo; vendedor vê só as dele.
+     • LEMBRETE SÓ NA TELA (T-F4-002): a próxima ação que vence hoje ou já venceu fica
+       destacada aqui e o menu mostra o contador. Sem e-mail, sem WhatsApp, sem custo.
+     • ADIAR/ENCERRAR/REABRIR: vendedor dono + gestor/admin; SEMPRE com motivo escrito.
+       Adiar muda a data combinada; encerrar tira da fila sem apagar; reabrir devolve ao
+       trabalho com o histórico anterior inteiro preservado na Trilha.
+     • CONCLUIR registra que a ação foi feita — é o ato normal que tira a oportunidade da fila.
 
    LIÇÃO T-F3-005/T-F3-008: a fila não lista registros de prova (o servidor já os filtra). */
 
@@ -21,7 +25,20 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Separator } from '@/components/ui/separator'
 import { toast } from '@/components/ui/use-toast'
-import { AlertTriangle, ArrowLeft, Clock, ListChecks, RefreshCw, Timer } from 'lucide-react'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BellRing,
+  CalendarClock,
+  Check,
+  Clock,
+  History,
+  ListChecks,
+  RefreshCw,
+  RotateCcw,
+  Timer,
+  XCircle,
+} from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { podeVerTudo } from '@/lib/papeis'
 
@@ -44,6 +61,9 @@ interface ItemFila {
   idade_dias: number
   dias_para_prazo: number
   atrasada: boolean
+  vence_hoje: boolean
+  adiamentos: number
+  ultimo_motivo: string
   origem: string
 }
 
@@ -64,11 +84,37 @@ interface Resposta {
   visao: 'todas' | 'minhas'
   total: number
   atrasadas: number
+  vencem_hoje: number
+  abertas: number
+  vencidas: number
   orfaos: Orfao[]
   itens: ItemFila[]
 }
 
+interface EventoTrilha {
+  id: string
+  created: string
+  acao: string
+  campo: string
+  antes: string
+  depois: string
+  motivo: string
+  ator_nome: string
+  ator_papel: string
+  resultado: string
+  pedido_id_ref: string
+}
+
 const canalLabel: Record<string, string> = { whatsapp: 'WhatsApp', email: 'E-mail' }
+
+const ROTULO_ACAO: Record<string, string> = {
+  adiar_followup: 'Adiou o prazo',
+  encerrar_followup: 'Encerrou a oportunidade',
+  reabrir_followup: 'Reabriu a oportunidade',
+  concluir_followup: 'Concluiu a próxima ação',
+  criar_followup: 'Criou a próxima ação',
+  configurar_sla: 'Alterou o prazo padrão',
+}
 
 function dataBR(iso: string) {
   if (!iso) return '—'
@@ -77,21 +123,36 @@ function dataBR(iso: string) {
   return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
+function dataHoraBR(iso: string) {
+  if (!iso) return '—'
+  const d = new Date(iso.replace(' ', 'T'))
+  if (isNaN(d.getTime())) return '—'
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 function idadeTexto(dias: number) {
   if (dias <= 0) return 'hoje'
   return dias === 1 ? '1 dia parada' : `${dias} dias parada`
 }
 
-function atrasoTexto(item: ItemFila) {
+function prazoTexto(item: ItemFila) {
   if (!item.prazo_em) return 'sem prazo'
-  if (!item.atrasada) {
-    if (item.dias_para_prazo === 0) return 'vence hoje'
-    return item.dias_para_prazo === 1 ? 'vence amanhã' : `vence em ${item.dias_para_prazo} dias`
+  if (item.atrasada) {
+    const dias = Math.abs(item.dias_para_prazo)
+    if (dias === 0) return 'atrasada desde ontem'
+    return dias === 1 ? '1 dia de atraso' : `${dias} dias de atraso`
   }
-  const dias = Math.abs(item.dias_para_prazo)
-  if (dias === 0) return 'atrasada desde ontem'
-  return dias === 1 ? '1 dia de atraso' : `${dias} dias de atraso`
+  if (item.vence_hoje) return 'vence hoje'
+  return item.dias_para_prazo === 1 ? 'vence amanhã' : `vence em ${item.dias_para_prazo} dias`
 }
+
+type Acao = 'adiar' | 'concluir' | 'encerrar' | 'reabrir'
 
 interface FilaOportunidadesProps {
   onVoltar: () => void
@@ -109,6 +170,18 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
   const [motivoSla, setMotivoSla] = useState('')
   const [configId, setConfigId] = useState('')
   const [salvandoSla, setSalvandoSla] = useState(false)
+
+  // ação aberta no cartão (uma por vez: o formulário abre ONDE o vendedor está olhando)
+  const [acaoAberta, setAcaoAberta] = useState<{ id: string; acao: Acao } | null>(null)
+  const [motivoAcao, setMotivoAcao] = useState('')
+  const [novaData, setNovaData] = useState('')
+  const [erroAcao, setErroAcao] = useState('')
+  const [salvandoAcao, setSalvandoAcao] = useState(false)
+
+  // histórico (Trilha) de uma oportunidade
+  const [historicoDe, setHistoricoDe] = useState<string>('')
+  const [historico, setHistorico] = useState<EventoTrilha[]>([])
+  const [carregandoHistorico, setCarregandoHistorico] = useState(false)
 
   const veTudo = podeVerTudo()
 
@@ -134,7 +207,6 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
     carregar()
   }, [carregar])
 
-  // id do registro de configuração (para o formulário do SLA)
   useEffect(() => {
     if (!veTudo) return
     let ativo = true
@@ -203,6 +275,81 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
     }
   }
 
+  function abrirAcao(id: string, acao: Acao) {
+    setAcaoAberta({ id, acao })
+    setMotivoAcao('')
+    setNovaData('')
+    setErroAcao('')
+    setHistoricoDe('')
+    // data sugerida: amanhã + SLA, só como ponto de partida (o vendedor decide)
+    const d = new Date()
+    d.setDate(d.getDate() + (dados?.sla_vigente || 3))
+    setNovaData(d.toISOString().slice(0, 10))
+  }
+
+  async function executarAcao(item: ItemFila, acao: Acao) {
+    setErroAcao('')
+    if (acao !== 'concluir' && motivoAcao.trim().length < 10) {
+      setErroAcao('Escreva o motivo com pelo menos 10 caracteres — ele fica na Trilha.')
+      return
+    }
+    if (acao === 'adiar' && !novaData) {
+      setErroAcao('Informe a nova data combinada com o cliente.')
+      return
+    }
+    setSalvandoAcao(true)
+    try {
+      const body: Record<string, unknown> = { acao, motivo: motivoAcao.trim() }
+      if (acao === 'adiar') body.nova_data = novaData
+      await pb.collection('followups').update(item.record_id, body)
+      setAcaoAberta(null)
+      setMotivoAcao('')
+      await carregar()
+      const rotulo =
+        acao === 'adiar'
+          ? 'Prazo adiado'
+          : acao === 'concluir'
+            ? 'Próxima ação concluída'
+            : acao === 'encerrar'
+              ? 'Oportunidade encerrada'
+              : 'Oportunidade reaberta'
+      toast({
+        title: rotulo,
+        description:
+          acao === 'adiar'
+            ? 'A nova data e o motivo ficaram registrados na Trilha.'
+            : 'O que aconteceu ficou registrado na Trilha.',
+      })
+    } catch (e) {
+      setErroAcao((e as { message?: string })?.message || 'A ação não foi registrada.')
+    } finally {
+      setSalvandoAcao(false)
+    }
+  }
+
+  async function verHistorico(item: ItemFila) {
+    if (historicoDe === item.record_id) {
+      setHistoricoDe('')
+      setHistorico([])
+      return
+    }
+    setHistoricoDe(item.record_id)
+    setCarregandoHistorico(true)
+    try {
+      const filtro = encodeURIComponent(
+        `(pedido_id_ref='${item.pedido_id}' && (acao='adiar_followup' || acao='encerrar_followup' || acao='reabrir_followup' || acao='concluir_followup' || acao='criar_followup'))`,
+      )
+      const lista = await pb
+        .collection('auditoria')
+        .getFullList<EventoTrilha>({ filter: filtro, sort: '-created' })
+      setHistorico(lista)
+    } catch {
+      setHistorico([])
+    } finally {
+      setCarregandoHistorico(false)
+    }
+  }
+
   if (carregando && !dados) {
     return (
       <div className="container mx-auto max-w-5xl p-6">
@@ -237,6 +384,33 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
       {erro && (
         <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
           {erro}
+        </div>
+      )}
+
+      {/* ---------- AVISO DE LEMBRETE (só na tela — decisão do champion) ---------- */}
+      {((dados?.vencidas ?? 0) > 0 || (dados?.vencem_hoje ?? 0) > 0) && (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+          <BellRing className="mt-0.5 h-4 w-4 text-amber-700" />
+          <div className="text-sm text-amber-950">
+            <p className="font-medium">Seu lembrete de hoje</p>
+            <p>
+              {(dados?.vencidas ?? 0) > 0 && (
+                <>
+                  <strong>{dados?.vencidas}</strong>{' '}
+                  {(dados?.vencidas ?? 0) === 1
+                    ? 'oportunidade já passou do prazo combinado'
+                    : 'oportunidades já passaram do prazo combinado'}
+                  {(dados?.vencem_hoje ?? 0) > 0 ? ' e ' : '.'}{' '}
+                </>
+              )}
+              {(dados?.vencem_hoje ?? 0) > 0 && (
+                <>
+                  <strong>{dados?.vencem_hoje}</strong>{' '}
+                  {(dados?.vencem_hoje ?? 0) === 1 ? 'vence hoje.' : 'vencem hoje.'}
+                </>
+              )}
+            </p>
+          </div>
         </div>
       )}
 
@@ -279,7 +453,8 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
           <p className="text-xs text-muted-foreground">
             <strong>Mostrar só as atrasadas</strong> filtra a lista para quem passou do prazo.{' '}
             <strong>Alterar o prazo padrão</strong> muda o SLA usado nas próximas oportunidades —
-            esta ação é de gestor e administrador.
+            esta ação é de gestor e administrador. Cada oportunidade tem os seus próprios botões,
+            dentro do cartão dela.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -343,7 +518,7 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
         </CardContent>
       </Card>
 
-      {/* ---------- ENVIOS SEM PRÓXIMA AÇÃO (pendência nomeada) ---------- */}
+      {/* ---------- ENVIOS SEM PRÓXIMA AÇÃO ---------- */}
       {orfaos.length > 0 && (
         <Card className="border-amber-300">
           <CardHeader className="pb-2">
@@ -384,60 +559,225 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
               {somenteAtrasadas ? ' fora do prazo' : ' no momento'}.
             </p>
           ) : (
-            <div className="max-h-[560px] space-y-3 overflow-y-auto pr-1">
-              {itens.map((item) => (
-                <div
-                  key={item.record_id}
-                  className={
-                    'rounded-lg border p-3 ' +
-                    (item.atrasada ? 'border-amber-300 bg-amber-50' : 'bg-white')
-                  }
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold">{item.cliente_nome || 'Sem cliente'}</span>
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {item.followup_id}
+            <div className="max-h-[600px] space-y-3 overflow-y-auto pr-1">
+              {itens.map((item) => {
+                const abertaAqui = acaoAberta?.id === item.record_id
+                return (
+                  <div
+                    key={item.record_id}
+                    className={
+                      'rounded-lg border p-3 ' +
+                      (item.atrasada || item.vence_hoje
+                        ? 'border-amber-300 bg-amber-50'
+                        : 'bg-white')
+                    }
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold">{item.cliente_nome || 'Sem cliente'}</span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {item.followup_id}
+                        </span>
+                        {item.atrasada ? (
+                          <Badge className="bg-amber-200 text-amber-950">
+                            <AlertTriangle className="mr-1 h-3 w-3" />
+                            {prazoTexto(item)}
+                          </Badge>
+                        ) : item.vence_hoje ? (
+                          <Badge className="bg-amber-100 text-amber-900">
+                            <BellRing className="mr-1 h-3 w-3" />
+                            {prazoTexto(item)}
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-emerald-100 text-emerald-900">
+                            {prazoTexto(item)}
+                          </Badge>
+                        )}
+                        {item.adiamentos > 0 && (
+                          <Badge className="bg-neutral-100 text-neutral-700">
+                            <History className="mr-1 h-3 w-3" />
+                            {item.adiamentos === 1
+                              ? 'adiada 1 vez'
+                              : `adiada ${item.adiamentos} vezes`}
+                          </Badge>
+                        )}
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {idadeTexto(item.idade_dias)}
                       </span>
-                      {item.atrasada ? (
-                        <Badge className="bg-amber-200 text-amber-950">
-                          <AlertTriangle className="mr-1 h-3 w-3" />
-                          {atrasoTexto(item)}
-                        </Badge>
-                      ) : (
-                        <Badge className="bg-emerald-100 text-emerald-900">
-                          {atrasoTexto(item)}
-                        </Badge>
+                    </div>
+
+                    <p className="mt-2 text-sm">
+                      <span className="text-muted-foreground">Próxima ação:</span>{' '}
+                      {item.proxima_acao}
+                    </p>
+
+                    <Separator className="my-2" />
+
+                    <div className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
+                      <p>
+                        Proposta {item.documento_id} · v{item.documento_versao} · envio{' '}
+                        <span className="font-mono">{item.envio_id}</span>
+                      </p>
+                      <p>
+                        Enviada em {dataBR(item.enviado_em)} por{' '}
+                        {canalLabel[item.canal] || item.canal || '—'}
+                      </p>
+                      <p>Para: {item.destinatario || '—'}</p>
+                      <p>
+                        Responsável: {item.vendedor_nome || '—'} · prazo {item.sla_dias} dias (
+                        {dataBR(item.prazo_em)})
+                      </p>
+                    </div>
+
+                    {/* ---------- AÇÕES DESTA OPORTUNIDADE (bloco próprio, rótulos exatos) ---------- */}
+                    <div className="mt-3 rounded-md border bg-white/70 p-2">
+                      <p className="text-[11px] text-muted-foreground">
+                        <strong>Concluir</strong> registra que você falou com o cliente.{' '}
+                        <strong>Adiar</strong> muda a data combinada (com motivo).{' '}
+                        <strong>Encerrar</strong> tira da fila sem apagar.{' '}
+                        <strong>Histórico</strong> mostra tudo o que já aconteceu.
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => abrirAcao(item.record_id, 'concluir')}
+                        >
+                          <Check className="mr-1 h-3.5 w-3.5" />
+                          Concluir
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => abrirAcao(item.record_id, 'adiar')}
+                        >
+                          <CalendarClock className="mr-1 h-3.5 w-3.5" />
+                          Adiar
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => abrirAcao(item.record_id, 'encerrar')}
+                        >
+                          <XCircle className="mr-1 h-3.5 w-3.5" />
+                          Encerrar
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => verHistorico(item)}>
+                          <History className="mr-1 h-3.5 w-3.5" />
+                          {historicoDe === item.record_id ? 'Fechar histórico' : 'Histórico'}
+                        </Button>
+                      </div>
+
+                      {abertaAqui && acaoAberta && (
+                        <div className="mt-2 rounded border bg-muted/30 p-2">
+                          <p className="text-sm font-medium">
+                            {acaoAberta.acao === 'concluir'
+                              ? 'Concluir a próxima ação'
+                              : acaoAberta.acao === 'adiar'
+                                ? 'Adiar o prazo'
+                                : 'Encerrar a oportunidade'}
+                          </p>
+                          <p className="mb-2 text-xs text-muted-foreground">
+                            {acaoAberta.acao === 'concluir'
+                              ? 'Registra que a conversa com o cliente aconteceu. O motivo é opcional.'
+                              : acaoAberta.acao === 'adiar'
+                                ? 'O cliente pediu mais tempo? Escolha a nova data e diga por quê — fica na Trilha.'
+                                : 'Encerrar não apaga: a oportunidade sai da fila e o histórico fica. Diga por quê.'}
+                          </p>
+                          {acaoAberta.acao === 'adiar' && (
+                            <div className="mb-2">
+                              <Label htmlFor="nova-data">Nova data combinada</Label>
+                              <Input
+                                id="nova-data"
+                                type="date"
+                                value={novaData}
+                                onChange={(e) => setNovaData(e.target.value)}
+                              />
+                            </div>
+                          )}
+                          {acaoAberta.acao !== 'concluir' && (
+                            <div className="mb-2">
+                              <Label htmlFor="motivo-acao">
+                                Motivo{' '}
+                                {acaoAberta.acao === 'adiar' ? 'do adiamento' : 'do encerramento'}{' '}
+                                (obrigatório)
+                              </Label>
+                              <Textarea
+                                id="motivo-acao"
+                                rows={2}
+                                placeholder="Ex.: o cliente vai avaliar com o sócio e responde na semana que vem"
+                                value={motivoAcao}
+                                onChange={(e) => setMotivoAcao(e.target.value)}
+                              />
+                            </div>
+                          )}
+                          {erroAcao && (
+                            <p className="mb-2 rounded bg-rose-50 p-2 text-xs text-rose-900">
+                              {erroAcao}
+                            </p>
+                          )}
+                          <div className="flex items-center gap-2">
+                            <Button
+                              size="sm"
+                              onClick={() => executarAcao(item, acaoAberta.acao)}
+                              disabled={salvandoAcao}
+                            >
+                              {salvandoAcao
+                                ? 'Registrando...'
+                                : acaoAberta.acao === 'concluir'
+                                  ? 'Registrar conclusão'
+                                  : acaoAberta.acao === 'adiar'
+                                    ? 'Salvar novo prazo'
+                                    : 'Encerrar oportunidade'}
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setAcaoAberta(null)}>
+                              Cancelar
+                            </Button>
+                          </div>
+                        </div>
                       )}
                     </div>
-                    <span className="text-xs text-muted-foreground">
-                      {idadeTexto(item.idade_dias)}
-                    </span>
+
+                    {/* ---------- HISTÓRICO ---------- */}
+                    {historicoDe === item.record_id && (
+                      <div className="mt-2 rounded-md border bg-muted/20 p-2">
+                        <p className="mb-1 text-xs font-medium">Histórico desta oportunidade</p>
+                        {carregandoHistorico ? (
+                          <p className="text-xs text-muted-foreground">Carregando...</p>
+                        ) : historico.length === 0 ? (
+                          <p className="text-xs text-muted-foreground">
+                            Nenhum evento registrado ainda.
+                          </p>
+                        ) : (
+                          <ul className="max-h-48 space-y-1 overflow-y-auto">
+                            {historico.map((ev) => (
+                              <li key={ev.id} className="rounded border bg-white p-1.5 text-xs">
+                                <span className="font-mono text-[10px] text-muted-foreground">
+                                  {dataHoraBR(ev.created)}
+                                </span>{' '}
+                                · <strong>{ROTULO_ACAO[ev.acao] || ev.acao}</strong>
+                                {ev.antes || ev.depois ? (
+                                  <span className="text-muted-foreground">
+                                    {' '}
+                                    ({ev.antes || '—'} → {ev.depois || '—'})
+                                  </span>
+                                ) : null}
+                                {ev.motivo ? (
+                                  <span className="block">Motivo: {ev.motivo}</span>
+                                ) : null}
+                                <span className="block text-muted-foreground">
+                                  por {ev.ator_nome || '—'} · {ev.ator_papel || '—'}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                   </div>
-
-                  <p className="mt-2 text-sm">
-                    <span className="text-muted-foreground">Próxima ação:</span> {item.proxima_acao}
-                  </p>
-
-                  <Separator className="my-2" />
-
-                  <div className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-                    <p>
-                      Proposta {item.documento_id} · v{item.documento_versao} · envio{' '}
-                      <span className="font-mono">{item.envio_id}</span>
-                    </p>
-                    <p>
-                      Enviada em {dataBR(item.enviado_em)} por{' '}
-                      {canalLabel[item.canal] || item.canal || '—'}
-                    </p>
-                    <p>Para: {item.destinatario || '—'}</p>
-                    <p>
-                      Responsável: {item.vendedor_nome || '—'} · prazo {item.sla_dias} dias (
-                      {dataBR(item.prazo_em)})
-                    </p>
-                  </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </CardContent>
