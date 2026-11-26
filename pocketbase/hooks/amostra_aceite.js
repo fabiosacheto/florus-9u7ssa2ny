@@ -161,7 +161,17 @@ onRecordCreateRequest((e) => {
       200,
       0,
     )
-  } catch (_) {
+    console.log(
+      'DIAG amostra_aceite: filtro=[' +
+        "proposta_id = '" +
+        propostaSegura +
+        "'] retornou " +
+        anteriores.length +
+        ' registro(s); total da coleção=' +
+        $app.countRecords('amostras_aceite'),
+    )
+  } catch (err) {
+    console.error('DIAG amostra_aceite: findRecordsByFilter lançou: ' + String(err))
     anteriores = []
   }
 
