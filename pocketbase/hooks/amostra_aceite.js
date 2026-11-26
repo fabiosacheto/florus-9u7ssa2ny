@@ -39,6 +39,28 @@ onRecordCreateRequest((e) => {
   const pedidoId = txt('pedido_id')
   const produtoId = txt('produto_id')
 
+  // ---------- número do aceite: gerado AQUI, pelo servidor ----------
+  // `aceite_id` é obrigatório. Gerar no servidor evita o buraco que a Fase 3 achou no número
+  // do pedido (gerado no navegador, duas abas gravando o mesmo número).
+  let seq = 1
+  try {
+    const ult = $app.findRecordsByFilter(
+      'amostras_aceite',
+      "aceite_id ~ 'ACE-2026-'",
+      '-created',
+      1,
+      0,
+    )
+    if (ult.length > 0) {
+      const n = String(ult[0].getString('aceite_id')).replace('ACE-2026-', '')
+      const v = parseInt(n, 10)
+      if (!isNaN(v)) seq = v + 1
+    }
+  } catch (_) {
+    seq = 1
+  }
+  r.set('aceite_id', 'ACE-2026-' + String(seq).padStart(4, '0'))
+
   function registrar(campo, antes, depois, motivo, resultado) {
     try {
       const col = $app.findCollectionByNameOrId('auditoria')
