@@ -157,7 +157,7 @@ onRecordCreateRequest((e) => {
     anteriores = $app.findRecordsByFilter(
       'amostras_aceite',
       "proposta_id = '" + propostaSegura + "'",
-      '-rodada,-created',
+      '-created',
       200,
       0,
     )
@@ -194,10 +194,14 @@ onRecordCreateRequest((e) => {
     }
   }
 
-  // a recusa que abre a reposição é a ÚLTIMA entrada desta mesma amostra
+  // ---------- 4b. a recusa que abre a reposição vale para a PROPOSTA, não para a linha ----------
+  // CORREÇÃO DE DEFEITO (27/11, o TDD pegou): eu olhava só a recusa da MESMA linha e cobrava a
+  // reposição de outra linha. A regra do champion é explícita: "essa nova amostra não é cobrada,
+  // mesmo que seja de uma linha diferente". Então a referência é a ÚLTIMA amostra registrada na
+  // proposta inteira — se ela foi recusada, o que vem agora é reposição e não se cobra.
   let recusada = null
-  if (mesmaAmostra.length > 0 && mesmaAmostra[0].getString('estado') === 'recusada') {
-    recusada = mesmaAmostra[0]
+  if (anteriores.length > 0 && anteriores[0].getString('estado') === 'recusada') {
+    recusada = anteriores[0]
   }
   let rodada = 1
   for (const a of anteriores) {
