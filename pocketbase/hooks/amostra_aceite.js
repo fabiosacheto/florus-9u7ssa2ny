@@ -161,18 +161,15 @@ onRecordCreateRequest((e) => {
       200,
       0,
     )
-    console.log(
-      'DIAG amostra_aceite: filtro=[' +
-        "proposta_id = '" +
-        propostaSegura +
-        "'] retornou " +
-        anteriores.length +
-        ' registro(s); total da coleção=' +
-        $app.countRecords('amostras_aceite'),
-    )
   } catch (err) {
-    console.error('DIAG amostra_aceite: findRecordsByFilter lançou: ' + String(err))
-    anteriores = []
+    // LIÇÃO (26/11): catch vazio esconde erro de leitura e ele parece ausência de dado. Aqui a
+    // falha é DITA, não engolida — foi um `invalid sort field` que custou três ciclos de correção.
+    console.error('amostra_aceite: falha ao ler os aceites anteriores: ' + String(err))
+    throw new BadRequestError(
+      'Não consegui conferir as amostras anteriores desta proposta, então o aceite não foi ' +
+        'gravado (para não cobrar errado). Detalhe: ' +
+        String(err),
+    )
   }
 
   // ---------- 4a. o cliente RECUSOU e pediu outra: é o ciclo normal, não erro ----------
