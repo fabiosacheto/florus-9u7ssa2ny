@@ -41,6 +41,7 @@ import {
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
 import { podeVerTudo } from '@/lib/papeis'
+import AmostrasProposta from '@/components/AmostrasProposta'
 
 interface ItemFila {
   followup_id: string
@@ -752,6 +753,9 @@ export default function FilaOportunidades({ onVoltar }: FilaOportunidadesProps) 
                         </div>
                       )}
                     </div>
+
+                    {/* ---------- AMOSTRAS (T-F4-003) ---------- */}
+                    <AmostrasProposta followupRecordId={item.record_id} />
 
                     {/* ---------- HISTÓRICO ---------- */}
                     {historicoDe === item.record_id && (

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T10:28:19.916Z",
+  "generatedAt": "2026-11-26T10:53:20.185Z",
   "collections": [
     {
       "name": "users",
@@ -448,6 +448,42 @@
         {
           "name": "motivo_arquivamento",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "eh_cliente",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visitou_fabrica",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "visita_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lead_estrategico",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "amostra_fatos_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "amostra_fatos_em",
+          "type": "date",
           "required": false,
           "system": false
         }
@@ -2681,6 +2717,322 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_config_followup_chave` ON `config_followup` (chave)"
+      ]
+    },
+    {
+      "name": "config_cobranca",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "view": "@request.auth.id != ''",
+        "create": null,
+        "update": "@request.auth.role = 'gestor' || @request.auth.role = 'admin'",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "chave",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "valor_padrao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aprovadores",
+          "type": "json",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimo_motivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atualizado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_config_cobranca_chave ON config_cobranca (chave)"
+      ]
+    },
+    {
+      "name": "amostras_aceite",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (@request.auth.role = 'vendedor' && vendedor_id = @request.auth.id)",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (@request.auth.role = 'vendedor' && vendedor_id = @request.auth.id)",
+        "create": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || @request.auth.role = 'vendedor'",
+        "update": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (@request.auth.role = 'vendedor' && vendedor_id = @request.auth.id)",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "aceite_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "pedido_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta_versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "followup_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cliente_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vendedor_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "produto_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "descricao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lote",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "validade",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "rodada",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "amostra_anterior_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estado",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "enviada",
+            "aprovada",
+            "recusada"
+          ]
+        },
+        {
+          "name": "quem_aprovou",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "retorno_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "canal_retorno",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo_recusa",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cobrada",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "causa_isencao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "registrado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_aceite_aceite_id ON amostras_aceite (aceite_id)",
+        "CREATE UNIQUE INDEX idx_aceite_unico ON amostras_aceite (proposta_id, produto_id, rodada)"
+      ]
+    },
+    {
+      "name": "cobrancas",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (@request.auth.role = 'vendedor' && vendedor_id = @request.auth.id)",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (@request.auth.role = 'vendedor' && vendedor_id = @request.auth.id)",
+        "create": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || @request.auth.role = 'vendedor'",
+        "update": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (@request.auth.role = 'vendedor' && vendedor_id = @request.auth.id)",
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "cobranca_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "pedido_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aceite_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "cliente_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vendedor_id",
+          "type": "relation",
+          "required": false,
+          "system": false,
+          "collectionRef": "users"
+        },
+        {
+          "name": "valor",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "valor_padrao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "regra_aplicada",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "causa_isencao",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "estado",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "observada",
+            "confirmada",
+            "pendente",
+            "creditada",
+            "reembolsada"
+          ]
+        },
+        {
+          "name": "dono_pendencia",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazo_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "motivo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "autorizado_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "autorizado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_cobranca_cobranca_id ON cobrancas (cobranca_id)",
+        "CREATE UNIQUE INDEX idx_cobranca_por_aceite ON cobrancas (aceite_id)"
       ]
     }
   ]
