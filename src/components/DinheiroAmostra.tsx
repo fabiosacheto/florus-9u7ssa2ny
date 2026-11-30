@@ -4,15 +4,16 @@
 
    AS DECISÕES DO CHAMPION (30/11/2026), que esta tela só reflete:
      1. FORMAS DE PAGAMENTO: PIX · BOLETO · CARTÃO DE CRÉDITO. NUNCA dinheiro.
-     2. No BOLETO o caminho é outro: a Florus EMITE, o VENDEDOR envia ao cliente, o GESTOR
-        confere o extrato bancário e REGISTRA o pagamento. O vendedor emite, não confirma.
+     2. O BOLETO É GERADO NO SITE DO BANCO — o sistema NÃO gera boleto (confirmado por ele).
+        O vendedor registra o vencimento/linha e marca o envio ao cliente; o GESTOR confere o
+        extrato bancário e REGISTRA o pagamento.
      3. PIX e cartão: o PRÓPRIO VENDEDOR confirma. O comprovante é OPCIONAL.
      4. DIVERGÊNCIA: O PEDIDO ESPERA. Valor diferente abre pendência com dono e prazo.
      5. O DESCONTO É REGISTRADO NO SISTEMA e aplicado NO FECHAMENTO.
      6. PAGAMENTO CONFIRMADO LIBERA O ENVIO DA AMOSTRA.
 
-   O QUE ELA NÃO FAZ: não gera o boleto (o registro é da emissão, não do arquivo), não envia nada
-   ao cliente, não negocia, não fecha pedido, não altera o documento da proposta.
+   O QUE ELA NÃO FAZ: NÃO GERA O BOLETO (ele nasce no site do Banco). Também não envia nada ao
+   cliente, não negocia, não fecha pedido e não altera o documento da proposta.
 
    LIÇÕES QUE ESTÃO APLICADAS AQUI:
      • Ação em bloco próprio, com título e legenda de uma linha dizendo o que cada botão faz.
@@ -127,7 +128,7 @@ const ESTADO_TEXTO: Record<string, string> = {
 
 const TIPO_TEXTO: Record<string, string> = {
   pagamento: 'Pagamento registrado',
-  boleto: 'Boleto emitido',
+  boleto: 'Boleto registrado',
   pendencia: 'Pendência aberta',
   resolucao: 'Pendência resolvida',
   credito: 'Crédito registrado',
@@ -185,7 +186,7 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
   const [motivoCred, setMotivoCred] = useState('')
   const [erroCred, setErroCred] = useState('')
 
-  // boleto (champion 30/11: a Florus emite, o vendedor envia, o gestor confere o extrato)
+  // boleto (gerado no site do Banco; aqui se registra vencimento, linha e envio)
   const [bolAberto, setBolAberto] = useState(false)
   const [vencimento, setVencimento] = useState('')
   const [linhaDigitavel, setLinhaDigitavel] = useState('')
@@ -335,7 +336,7 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
     }
   }
 
-  async function emitirBoleto() {
+  async function registrarBoleto() {
     setErroBol('')
     setSalvando(true)
     try {
@@ -486,7 +487,7 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
 
         {c.boleto_emitido_em && (
           <p className="mt-1 text-[11px] text-neutral-700">
-            Boleto emitido {c.boleto_emitido_por ? `por ${c.boleto_emitido_por}` : ''} em{' '}
+            Boleto registrado {c.boleto_emitido_por ? `por ${c.boleto_emitido_por}` : ''} em{' '}
             {dataBR(c.boleto_emitido_em)}
             {c.boleto_vencimento ? ` · vencimento ${dataBR(c.boleto_vencimento)}` : ''}
             {c.boleto_enviado_em
@@ -509,7 +510,8 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
       <div className="mt-2 rounded border border-emerald-300 bg-white p-2">
         <p className="text-xs font-semibold text-emerald-900">Ações do dinheiro</p>
         <p className="mb-1 text-[11px] text-muted-foreground">
-          Emitir boleto · confirmar pagamento · abrir ou resolver pendência · registrar reembolso.
+          Registrar boleto · confirmar pagamento · abrir ou resolver pendência · registrar
+          reembolso.
         </p>
 
         <div className="flex flex-wrap items-center gap-1">
@@ -549,11 +551,11 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
                 ? 'Amostra sem cobrança não tem boleto.'
                 : jaConfirmado
                   ? 'O pagamento já foi confirmado.'
-                  : 'Você só emite boleto das suas próprias propostas.',
+                  : 'Você só registra boleto das suas próprias propostas.',
             )}
           >
             <FileCheck className="mr-1 h-3 w-3" />
-            {c.boleto_emitido_em ? 'Atualizar boleto' : 'Emitir boleto'}
+            {c.boleto_emitido_em ? 'Atualizar boleto' : 'Registrar boleto'}
           </Button>
 
           <Button
@@ -748,7 +750,9 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
           <div className="mt-2 rounded border border-sky-300 bg-sky-50 p-2">
             <p className="text-xs font-medium">Boleto desta amostra</p>
             <p className="text-[11px] text-muted-foreground">
-              A Florus emite, você envia ao cliente. Quando o cliente pagar,{' '}
+              <strong>O boleto é gerado no site do Banco</strong> — o sistema não gera boleto.
+              Registre aqui o vencimento e a linha digitável e marque quando enviar ao cliente.
+              Quando ele pagar,{' '}
               <strong>o gestor confere no extrato bancário e registra o pagamento</strong> — aí a
               amostra é liberada.
             </p>
@@ -780,7 +784,12 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
               <p className="mt-1 rounded bg-rose-50 p-1 text-[11px] text-rose-900">{erroBol}</p>
             )}
             <div className="mt-1 flex gap-1">
-              <Button size="sm" className="h-7 text-xs" onClick={emitirBoleto} disabled={salvando}>
+              <Button
+                size="sm"
+                className="h-7 text-xs"
+                onClick={registrarBoleto}
+                disabled={salvando}
+              >
                 {salvando ? 'Registrando...' : 'Registrar boleto'}
               </Button>
               <Button
@@ -955,8 +964,9 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
       <p className="mt-2 flex items-start gap-1 text-[11px] text-muted-foreground">
         <Clock className="mt-0.5 h-3 w-3 shrink-0" />
         O pagamento é por <strong>PIX, boleto ou cartão de crédito</strong> — não há pagamento em
-        dinheiro. PIX e cartão o vendedor confirma; <strong>boleto quem registra é o gestor</strong>
-        , que confere o extrato. O pagamento confirmado libera o envio da amostra.
+        dinheiro. <strong>O boleto é gerado no site do Banco</strong> e aqui só se registra. PIX e
+        cartão o vendedor confirma; <strong>boleto quem registra é o gestor</strong>, que confere o
+        extrato. O pagamento confirmado libera o envio da amostra.
       </p>
     </div>
   )
