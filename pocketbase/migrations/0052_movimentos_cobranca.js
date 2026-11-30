@@ -11,21 +11,26 @@
 //      o comprovante, e isso é OPCIONAL (nunca obrigatório).
 //   2. O FINANCEIRO CONFERE NO SISTEMA DELE ("Sistema do Financeiro") — então o Skip REGISTRA e
 //      o Financeiro reconcilia fora; nenhuma integração se presume (gate do consultor).
-//   3. DIVERGÊNCIA: O PEDIDO ESPERA. Nada avança até a pendência ser resolvida. Por isso a
-//      divergência vira `pendente` COM dono e prazo, e a produção não começa com dinheiro em aberto.
+//   3. DIVERGÊNCIA: O PEDIDO ESPERA. Nada avança até a pendência ser resolvida.
 //   4. O DESCONTO DOS R$ 300 É REGISTRADO NO SISTEMA e aplicado NO FECHAMENTO — não vira linha
 //      na proposta. O documento enviado ao cliente não é reescrito (decisão da Fase 3).
 //
 // POR QUE NÃO SE CRIA O PAPEL "financeiro": todos os hooks de alçada usam a precedência
 // vendedor:1 / gestor:2 / admin:3 e RECUSAM papel fora dela (fail-closed). Criar papel novo
-// obrigaria a reabrir essa tabela em todos os hooks já provados, e cada esquecimento vira negativa
-// silenciosa em algo que hoje funciona. A autorização de quem confirma é LISTA CONFIGURADA
-// (`config_cobranca.confirmadores`), o mesmo mecanismo que já funciona para a cortesia.
+// obrigaria a reabrir essa tabela em todos os hooks já provados. A autorização de quem confirma é
+// LISTA CONFIGURADA (`config_cobranca.confirmadores`), o mesmo mecanismo da cortesia.
 
 migrate(
   (app) => {
     // ---------- 1. a coleção do movimento ----------
-    if (!app.hasCollection('movimentos_cobranca')) {
+    let jaExiste = false
+    try {
+      app.findCollectionByNameOrId('movimentos_cobranca')
+      jaExiste = true
+    } catch (_) {
+      jaExiste = false
+    }
+    if (!jaExiste) {
       const mov = new Collection({
         name: 'movimentos_cobranca',
         type: 'base',
@@ -150,8 +155,8 @@ migrate(
     app.save(cfgCol)
 
     // ---------- 3. quem confirma o pagamento (lista configurada, não papel novo) ----------
-    // Decisão 1: é o VENDEDOR — o dono da proposta. A lista semeada autoriza todos os vendedores;
-    // gestor e admin já entram pela alçada. Configurável depois, por gestor/admin, com motivo.
+    // Decisão 1: é o VENDEDOR — o dono da proposta. A lista semeada autoriza o papel vendedor;
+    // gestor e admin já entram pela alçada.
     const cfg = app.findFirstRecordByData('config_cobranca', 'chave', 'amostra')
     if (!cfg.getString('confirmadores')) {
       cfg.set('confirmadores', JSON.stringify(['vendedor']))
