@@ -21,8 +21,12 @@
      paga o padrão (R$ 300) · lead estratégico pode ter cortesia só com autorização do gestor ·
      SEGUNDA AMOSTRA NUNCA É COBRADA, mesmo de outra linha.
 
-   O QUE ELA NÃO FAZ: não envia nada ao cliente, não altera o documento da proposta, não
-   registra pagamento (isso é a T-F4-004). */
+   T-F4-004 (30/11/2026): logo abaixo da amostra aprovada aparece o bloco "Dinheiro desta
+   amostra" — quem confirma o pagamento é o próprio vendedor, o comprovante é opcional,
+   divergência abre pendência e o pedido espera, e o desconto fica registrado para o fechamento.
+   Amostra sem cobrança (cortesia) mostra o motivo e NÃO mostra bloco de pagamento.
+
+   O QUE ELA NÃO FAZ: não envia nada ao cliente, não altera o documento da proposta. */
 
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -49,6 +53,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import DinheiroAmostra from '@/components/DinheiroAmostra'
 
 interface Cobranca {
   record_id: string
@@ -86,6 +91,14 @@ interface ItemAmostra {
   aceites: Aceite[]
 }
 
+interface Fatos {
+  eh_cliente: boolean
+  visitou_fabrica: boolean
+  visita_em: string
+  lead_estrategico: boolean
+  marcado_por: string
+}
+
 interface Dados {
   followup_id: string
   pedido_id: string
@@ -93,39 +106,33 @@ interface Dados {
   proposta_versao: number
   proposta_estado: string
   cliente_nome: string
-  fatos: {
-    eh_cliente: boolean
-    visitou_fabrica: boolean
-    visita_em: string
-    lead_estrategico: boolean
-    marcado_por: string
-  }
+  fatos: Fatos
   cortesia_autorizada: boolean
   valor_padrao: number
   eu_sou_aprovador: boolean
   itens: ItemAmostra[]
 }
 
+interface Props {
+  followupRecordId: string
+}
+
 const CAUSA_TEXTO: Record<string, string> = {
-  cliente: 'cliente da Florus — não paga amostra',
-  visita_fabrica: 'não é cliente, mas visitou a fábrica — cortesia',
-  estrategia: 'cortesia estratégica autorizada pelo gestor',
-  reposicao_por_recusa: 'segunda amostra depois de recusa — não é cobrada',
+  cliente: 'já é cliente da Florus',
+  visita_fabrica: 'visitou a fábrica (cortesia)',
+  estrategia: 'lead estratégico — cortesia autorizada',
+  reposicao_por_recusa: 'reposição da amostra recusada (nunca é cobrada)',
 }
 
 function moeda(v: number) {
-  return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  return (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
 function dataBR(iso: string) {
-  if (!iso) return '—'
-  const d = new Date(iso.length <= 10 ? iso + 'T00:00:00' : iso.replace(' ', 'T'))
-  if (isNaN(d.getTime())) return '—'
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
-}
-
-interface Props {
-  followupRecordId: string
+  if (!iso) return ''
+  const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T'))
+  if (isNaN(d.getTime())) return iso.slice(0, 10)
+  return d.toLocaleDateString('pt-BR')
 }
 
 export default function AmostrasProposta({ followupRecordId }: Props) {
@@ -351,57 +358,84 @@ export default function AmostrasProposta({ followupRecordId }: Props) {
   if (!dados) return null
 
   return (
-    <div className="mt-2 rounded-md border bg-white/70 p-2">
+    <div className="mt-2 rounded-md border bg-muted/20 p-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-1 text-xs font-medium">
-          <Beaker className="h-3.5 w-3.5" />
+        <p className="flex items-center gap-1 text-xs font-semibold">
+          <Beaker className="h-3 w-3" />
           Amostras desta proposta
+          <span className="font-normal text-muted-foreground">
+            ({dados.proposta_id} · {dados.itens.length}{' '}
+            {dados.itens.length === 1 ? 'item' : 'itens'})
+          </span>
         </p>
-        <span className="text-[11px] text-muted-foreground">
-          {dados.proposta_id} · v{dados.proposta_versao} · valor padrão {moeda(dados.valor_padrao)}
-        </span>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-6 px-1 text-[11px]"
+          onClick={carregar}
+          disabled={carregando}
+        >
+          <RefreshCw className={`mr-1 h-3 w-3 ${carregando ? 'animate-spin' : ''}`} />
+          Atualizar
+        </Button>
       </div>
 
-      {/* ---------- OS TRÊS FATOS (marcados pelo vendedor, no pedido) ---------- */}
-      <div className="mt-2 rounded border bg-muted/30 p-2">
-        <p className="text-[11px] font-medium">Quem é este cliente para a Florus</p>
-        <p className="mb-1 text-[11px] text-muted-foreground">
-          Estes três dados decidem se a amostra é cobrada. A visita pode ser marcada depois — se ela
-          acontecer, a cobrança vira cortesia e o histórico fica na Trilha.
+      {dados.proposta_estado && dados.proposta_estado !== 'enviada' && (
+        <p className="mt-1 flex items-start gap-1 rounded border border-amber-200 bg-amber-50 p-1 text-[11px] text-amber-900">
+          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+          A proposta está "{dados.proposta_estado}": a amostra só é registrada depois de ela ser
+          enviada ao cliente.
         </p>
-        <div className="grid gap-1 sm:grid-cols-3">
-          <label className="flex items-center gap-2 text-xs">
+      )}
+
+      <div className="mt-2">
+        <p className="text-[11px] font-medium text-muted-foreground">
+          Os três fatos que decidem a cobrança (ficam no pedido)
+        </p>
+        <div className="mt-1 grid gap-1 sm:grid-cols-3">
+          <label className="flex items-start gap-1 text-[11px]">
             <Checkbox
               checked={ehCliente}
-              onCheckedChange={(v) => setEhCliente(v === true)}
-              id={'cli-' + dados.followup_id}
+              onCheckedChange={(v) => setEhCliente(!!v)}
+              className="mt-0.5"
             />
-            Já é cliente da Florus
+            <span>
+              Já é cliente da Florus
+              <span className="block text-muted-foreground">Cliente não paga amostra.</span>
+            </span>
           </label>
-          <label className="flex items-center gap-2 text-xs">
+          <label className="flex items-start gap-1 text-[11px]">
             <Checkbox
               checked={visitou}
-              onCheckedChange={(v) => setVisitou(v === true)}
-              id={'vis-' + dados.followup_id}
+              onCheckedChange={(v) => setVisitou(!!v)}
+              className="mt-0.5"
             />
-            Visitou a fábrica
+            <span>
+              Visitou a fábrica
+              <span className="block text-muted-foreground">Visita = cortesia.</span>
+            </span>
           </label>
-          <label className="flex items-center gap-2 text-xs">
+          <label className="flex items-start gap-1 text-[11px]">
             <Checkbox
               checked={estrategico}
-              onCheckedChange={(v) => setEstrategico(v === true)}
-              id={'est-' + dados.followup_id}
+              onCheckedChange={(v) => setEstrategico(!!v)}
+              className="mt-0.5"
             />
-            Lead estratégico
+            <span>
+              Lead estratégico
+              <span className="block text-muted-foreground">
+                Cortesia só com o gestor.
+                {dados.cortesia_autorizada && (
+                  <Badge className="ml-1 h-4 bg-emerald-600 text-[9px] text-white">liberada</Badge>
+                )}
+              </span>
+            </span>
           </label>
         </div>
         {visitou && (
           <div className="mt-1 max-w-[200px]">
-            <Label htmlFor={'data-visita-' + dados.followup_id} className="text-[11px]">
-              Data da visita
-            </Label>
+            <Label className="text-[11px]">Data da visita (opcional)</Label>
             <Input
-              id={'data-visita-' + dados.followup_id}
               type="date"
               value={visitaEm}
               onChange={(e) => setVisitaEm(e.target.value)}
@@ -410,122 +444,102 @@ export default function AmostrasProposta({ followupRecordId }: Props) {
           </div>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 text-xs"
-            onClick={salvarFatos}
-            disabled={salvandoFatos}
-          >
+          <Button size="sm" className="h-7 text-xs" onClick={salvarFatos} disabled={salvandoFatos}>
             {salvandoFatos ? 'Salvando...' : 'Salvar estes dados'}
           </Button>
-          <span className="text-[11px] text-muted-foreground">
-            {dados.fatos.marcado_por
-              ? 'último a marcar: ' + dados.fatos.marcado_por
-              : 'ainda não marcado'}
-          </span>
+          {dados.fatos.marcado_por && (
+            <span className="text-[11px] text-muted-foreground">
+              marcados por {dados.fatos.marcado_por}
+            </span>
+          )}
         </div>
-        {ehCliente && (
-          <p className="mt-1 text-[11px] text-emerald-800">
-            Cliente da Florus: a amostra não é cobrada.
-          </p>
-        )}
-        {!ehCliente && visitou && (
-          <p className="mt-1 text-[11px] text-emerald-800">
-            Não é cliente, mas visitou a fábrica: cortesia.
-          </p>
-        )}
-        {!ehCliente && !visitou && (
-          <p className="mt-1 text-[11px] text-amber-800">
-            Não é cliente e não visitou a fábrica: a amostra é cobrada ({moeda(dados.valor_padrao)}
-            ).
-            {estrategico && !dados.cortesia_autorizada
-              ? ' Marcar como estratégico não isenta sozinho — precisa da autorização do gestor.'
-              : ''}
-          </p>
-        )}
-        {dados.cortesia_autorizada && (
-          <p className="mt-1 text-[11px] text-emerald-800">
-            Cortesia estratégica já autorizada para este pedido.
-          </p>
-        )}
       </div>
 
       <Separator className="my-2" />
 
-      {/* ---------- AS AMOSTRAS ---------- */}
+      <p className="text-[11px] font-medium text-muted-foreground">Cada amostra desta proposta</p>
       {dados.itens.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          Esta proposta não lista amostras no documento.
+        <p className="mt-1 text-xs text-muted-foreground">
+          O documento desta proposta não lista amostras.
         </p>
       ) : (
-        <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+        <div className="mt-1 max-h-72 space-y-2 overflow-y-auto pr-1">
           {dados.itens.map((item) => {
-            const ultimo = item.aceites[0]
-            const recusada = ultimo && ultimo.estado === 'recusada'
+            const ultimo = item.aceites.length > 0 ? item.aceites[0] : null
+            const recusada = !!ultimo && ultimo.estado === 'recusada'
             return (
-              <div key={item.produto_id || item.descricao} className="rounded border p-2">
-                <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="text-xs font-medium">
-                    {item.descricao || 'Amostra sem descrição'}
+              <div key={item.produto_id} className="rounded border bg-white p-2 text-xs">
+                <div className="flex flex-wrap items-baseline justify-between gap-1">
+                  <span className="font-medium">{item.descricao || item.produto_id}</span>
+                  <span className="text-muted-foreground">
+                    {item.lote ? `lote ${item.lote}` : 'sem lote'}
+                    {item.validade ? ` · val. ${item.validade}` : ''}
                   </span>
-                  {ultimo ? (
-                    ultimo.estado === 'aprovada' ? (
-                      <Badge className="bg-emerald-100 text-emerald-900">
-                        <ThumbsUp className="mr-1 h-3 w-3" />
-                        aprovada
-                      </Badge>
-                    ) : ultimo.estado === 'recusada' ? (
-                      <Badge className="bg-rose-100 text-rose-900">
-                        <ThumbsDown className="mr-1 h-3 w-3" />
-                        recusada
-                      </Badge>
-                    ) : (
-                      <Badge className="bg-neutral-100 text-neutral-700">enviada</Badge>
-                    )
-                  ) : (
-                    <Badge className="bg-neutral-100 text-neutral-700">sem registro de teste</Badge>
-                  )}
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  ID {item.produto_id || '—'} · lote {item.lote || '—'} · validade{' '}
-                  {item.validade || '—'}
-                  {item.aceites.length > 0 && ' · ' + item.aceites.length + ' rodada(s)'}
-                </p>
 
-                {/* histórico de rodadas */}
-                {item.aceites.map((a) => (
-                  <div key={a.aceite_id} className="mt-1 rounded bg-muted/40 p-1.5 text-[11px]">
-                    <span className="font-mono">{a.aceite_id}</span> · rodada {a.rodada} ·{' '}
-                    {a.estado}
-                    {a.quem_aprovou ? ' por ' + a.quem_aprovou : ''}
-                    {a.motivo_recusa ? ' · motivo: ' + a.motivo_recusa : ''}
-                    {a.cobranca && (
-                      <span className="block">
-                        {a.cobranca.valor > 0 ? (
-                          <>
-                            <Wallet className="mr-1 inline h-3 w-3" />
-                            cobrança {a.cobranca.cobranca_id} de{' '}
-                            <strong>{moeda(a.cobranca.valor)}</strong> ({a.cobranca.estado})
-                          </>
-                        ) : (
-                          <>
-                            <Gift className="mr-1 inline h-3 w-3" />
-                            sem cobrança —{' '}
-                            {CAUSA_TEXTO[a.cobranca.causa_isencao] || a.cobranca.causa_isencao}
-                          </>
+                {item.aceites.length === 0 ? (
+                  <p className="mt-1 text-muted-foreground">
+                    O teste ainda não foi registrado.
+                    {item.aprovada_no_documento && ' (o documento marca como aprovada)'}
+                  </p>
+                ) : (
+                  <div className="mt-1 space-y-1">
+                    {item.aceites.map((a) => (
+                      <div key={a.record_id} className="rounded border bg-muted/30 p-1">
+                        <div className="flex flex-wrap items-baseline gap-1">
+                          <Badge
+                            className={
+                              a.estado === 'aprovada'
+                                ? 'h-4 bg-emerald-600 text-[9px] text-white'
+                                : a.estado === 'recusada'
+                                  ? 'h-4 bg-rose-600 text-[9px] text-white'
+                                  : 'h-4 text-[9px]'
+                            }
+                          >
+                            {a.estado}
+                          </Badge>
+                          <span className="text-muted-foreground">
+                            rodada {a.rodada} · {a.aceite_id} ·{' '}
+                            {a.quem_aprovou ? `quem: ${a.quem_aprovou}` : 'sem responsável'}
+                            {a.retorno_em ? ` · ${dataBR(a.retorno_em)}` : ''}
+                          </span>
+                        </div>
+                        {a.motivo_recusa && (
+                          <p className="text-[11px] text-rose-900">Recusa: {a.motivo_recusa}</p>
                         )}
-                        {a.cobranca.autorizado_por &&
-                          ' · autorizado por ' + a.cobranca.autorizado_por}
-                      </span>
-                    )}
-                    {a.cobranca && a.cobranca.regra_aplicada && (
-                      <span className="block text-muted-foreground">
-                        {a.cobranca.regra_aplicada}
-                      </span>
-                    )}
+                        {a.amostra_anterior_id && (
+                          <p className="text-[11px] text-muted-foreground">
+                            reposição de {a.amostra_anterior_id}
+                          </p>
+                        )}
+                        {a.cobranca && (
+                          <span className="mt-0.5 block text-[11px]">
+                            {a.cobranca.valor > 0 ? (
+                              <>
+                                <Wallet className="mr-1 inline h-3 w-3" />
+                                cobrança {a.cobranca.cobranca_id} de{' '}
+                                <strong>{moeda(a.cobranca.valor)}</strong> ({a.cobranca.estado})
+                              </>
+                            ) : (
+                              <>
+                                <Gift className="mr-1 inline h-3 w-3" />
+                                sem cobrança —{' '}
+                                {CAUSA_TEXTO[a.cobranca.causa_isencao] || a.cobranca.causa_isencao}
+                              </>
+                            )}
+                            {a.cobranca.autorizado_por &&
+                              ' · autorizado por ' + a.cobranca.autorizado_por}
+                          </span>
+                        )}
+                        {a.cobranca && a.cobranca.regra_aplicada && (
+                          <span className="block text-muted-foreground">
+                            {a.cobranca.regra_aplicada}
+                          </span>
+                        )}
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
 
                 {/* ações desta amostra */}
                 <div className="mt-1 flex flex-wrap items-center gap-1">
@@ -596,13 +610,36 @@ export default function AmostrasProposta({ followupRecordId }: Props) {
                   )}
                 </div>
 
+                {/* ---------- DINHEIRO (T-F4-004) ---------- */}
+                {/* Fica aqui, junto da amostra aprovada que gerou a cobrança: quem cobra o
+                    pagamento está olhando este item. Cobrança de cortesia (valor 0) não mostra
+                    o bloco, porque não há pagamento a confirmar. */}
+                {ultimo &&
+                  ultimo.estado === 'aprovada' &&
+                  ultimo.cobranca &&
+                  (ultimo.cobranca.valor > 0 ? (
+                    <DinheiroAmostra
+                      cobrancaRecordId={ultimo.cobranca.record_id}
+                      cobrancaNumero={ultimo.cobranca.cobranca_id}
+                      onAtualizar={carregar}
+                    />
+                  ) : (
+                    <p className="mt-2 rounded border border-emerald-200 bg-emerald-50 p-2 text-[11px] text-emerald-900">
+                      <strong>Sem cobrança:</strong>{' '}
+                      {CAUSA_TEXTO[ultimo.cobranca.causa_isencao] ||
+                        ultimo.cobranca.causa_isencao ||
+                        'cortesia'}
+                      . Não há pagamento a confirmar nesta amostra.
+                    </p>
+                  ))}
+
                 {/* formulário do teste (abre no próprio item) */}
                 {aberto === item.produto_id && (
-                  <div className="mt-1 rounded border bg-muted/30 p-2">
+                  <div className="mt-1 rounded border border-sky-300 bg-sky-50 p-2">
                     <p className="text-xs font-medium">Registrar o retorno do cliente</p>
                     <div className="mt-1 grid gap-1 sm:grid-cols-2">
                       <div>
-                        <Label className="text-[11px]">Quem respondeu no cliente</Label>
+                        <Label className="text-[11px]">Quem no cliente respondeu</Label>
                         <Input
                           value={quemAprovou}
                           onChange={(e) => setQuemAprovou(e.target.value)}
@@ -611,10 +648,11 @@ export default function AmostrasProposta({ followupRecordId }: Props) {
                         />
                       </div>
                       <div>
-                        <Label className="text-[11px]">Por onde veio o retorno</Label>
+                        <Label className="text-[11px]">Como respondeu</Label>
                         <Input
                           value={canal}
                           onChange={(e) => setCanal(e.target.value)}
+                          placeholder="WhatsApp, e-mail, telefone..."
                           className="h-7 text-xs"
                         />
                       </div>
