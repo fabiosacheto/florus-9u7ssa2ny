@@ -108,6 +108,66 @@ migrate(
       console.log('0052: coleção movimentos_cobranca criada')
     }
 
+    // ---------- 1a. o estado próprio das linhas excedentes ----------
+    // O select de `estado` precisa aceitar `excedente_modelo_antigo`, senão o UPDATE abaixo é
+    // recusado pela validação do campo.
+    try {
+      const cobEst = app.findCollectionByNameOrId('cobrancas')
+      const campoEstado = cobEst.fields.getByName('estado')
+      if (campoEstado) {
+        const valores = campoEstado.values ? campoEstado.values() : []
+        if (valores.indexOf('excedente_modelo_antigo') < 0) {
+          campoEstado.values = valores.concat(['excedente_modelo_antigo'])
+          app.save(cobEst)
+          console.log('0052: estado excedente_modelo_antigo aceito no campo')
+        }
+      }
+    } catch (err) {
+      console.log('0052: não foi possível ampliar o select de estado: ' + String(err))
+    }
+
+    // ---------- 1b. O ÍNDICE ÚNICO QUE A T-F4-003 DEIXOU SEM CRIAR ----------
+    // DEFEITO ENCONTRADO AQUI (30/11), investigando por que ESTA migration falhava: a migration
+    // 0050 declarou `idx_cobranca_por_amostra` UNIQUE em (proposta_id, rodada) — a regra do
+    // champion de "uma cobrança por amostra" — mas o índice NUNCA existiu no banco. Cada
+    // `app.save(cobrancas)` reenvia o schema inteiro, e o save falhava com "UNIQUE constraint
+    // failed" por causa das 10 linhas excedentes do modelo antigo na proposta de ensaio
+    // 2026-0079 (todas com valor 0), então o índice era descartado em silêncio. Ou seja: a
+    // proteção contra cobrar duas vezes pela mesma amostra NÃO estava valendo.
+    //
+    // A 0050 já tinha marcado essas linhas como `pendente`, com o motivo escrito — o que faltou
+    // era um estado PRÓPRIO para elas: "pendente" é o estado de uma dívida em aberto, e uma linha
+    // que não cobra nada (valor 0) não é dívida nenhuma. Passam a `excedente_modelo_antigo`,
+    // que é o que são: histórico do modelo errado, preservado, fora do caminho.
+    // NADA É APAGADO: valor, motivo e autoria continuam legíveis.
+    try {
+      app
+        .db()
+        .newQuery(
+          "UPDATE cobrancas SET estado = 'excedente_modelo_antigo' " +
+            "WHERE estado = 'pendente' AND (valor IS NULL OR valor = 0)",
+        )
+        .execute()
+      console.log('0052: linhas excedentes do modelo antigo (valor 0) separadas de pendente')
+    } catch (err) {
+      console.log('0052: não foi possível separar as excedentes: ' + String(err))
+    }
+    // agora o índice único cabe, e vale para todas as cobranças que cobram de verdade
+    try {
+      const cobIdx = app.findCollectionByNameOrId('cobrancas')
+      cobIdx.removeIndex('idx_cobranca_por_amostra')
+      cobIdx.addIndex(
+        'idx_cobranca_por_amostra',
+        true,
+        'proposta_id, rodada',
+        "estado != 'excedente_modelo_antigo'",
+      )
+      app.save(cobIdx)
+      console.log('0052: índice único por amostra (proposta+rodada) criado de verdade')
+    } catch (err) {
+      throw new Error('Não foi possível criar o índice único por amostra: ' + String(err))
+    }
+
     // ---------- 2. o resumo do pagamento também na cobrança ----------
     // O movimento é a história completa; estes campos são o retrato rápido na carteira.
     const cob = app.findCollectionByNameOrId('cobrancas')
