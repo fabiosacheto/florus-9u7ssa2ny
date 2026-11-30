@@ -2,14 +2,17 @@
    Onde vive: dentro do cartão da oportunidade, na Fila, logo abaixo do bloco de amostras — quem
    olha o follow-up é quem cobra o pagamento.
 
-   AS QUATRO DECISÕES DO CHAMPION (30/11/2026), que esta tela só reflete:
-     1. QUEM CONFIRMA O PAGAMENTO É O PRÓPRIO VENDEDOR. O comprovante é OPCIONAL.
-     2. O FINANCEIRO CONFERE NO SISTEMA DELE — aqui se registra, não se importa.
-     3. DIVERGÊNCIA: O PEDIDO ESPERA. Valor diferente abre pendência com dono e prazo.
-     4. O DESCONTO É REGISTRADO NO SISTEMA e aplicado NO FECHAMENTO.
+   AS DECISÕES DO CHAMPION (30/11/2026), que esta tela só reflete:
+     1. FORMAS DE PAGAMENTO: PIX · BOLETO · CARTÃO DE CRÉDITO. NUNCA dinheiro.
+     2. No BOLETO o caminho é outro: a Florus EMITE, o VENDEDOR envia ao cliente, o GESTOR
+        confere o extrato bancário e REGISTRA o pagamento. O vendedor emite, não confirma.
+     3. PIX e cartão: o PRÓPRIO VENDEDOR confirma. O comprovante é OPCIONAL.
+     4. DIVERGÊNCIA: O PEDIDO ESPERA. Valor diferente abre pendência com dono e prazo.
+     5. O DESCONTO É REGISTRADO NO SISTEMA e aplicado NO FECHAMENTO.
+     6. PAGAMENTO CONFIRMADO LIBERA O ENVIO DA AMOSTRA.
 
-   O QUE ELA NÃO FAZ: não envia nada ao cliente, não negocia, não fecha pedido, não altera o
-   documento da proposta.
+   O QUE ELA NÃO FAZ: não gera o boleto (o registro é da emissão, não do arquivo), não envia nada
+   ao cliente, não negocia, não fecha pedido, não altera o documento da proposta.
 
    LIÇÕES QUE ESTÃO APLICADAS AQUI:
      • Ação em bloco próprio, com título e legenda de uma linha dizendo o que cada botão faz.
@@ -87,6 +90,13 @@ interface CobrancaDinheiro {
   reembolso_previsto: boolean
   reembolso_forma: string
   divergencia: number
+  boleto_emitido_em: string
+  boleto_vencimento: string
+  boleto_linha: string
+  boleto_emitido_por: string
+  boleto_enviado_em: string
+  envio_liberado: boolean
+  envio_liberado_em: string
 }
 
 interface Pode {
@@ -96,6 +106,8 @@ interface Pode {
   conciliar: boolean
   credito: boolean
   reembolso: boolean
+  confirmar_boleto: boolean
+  emitir_boleto: boolean
 }
 
 interface Dados {
@@ -115,6 +127,7 @@ const ESTADO_TEXTO: Record<string, string> = {
 
 const TIPO_TEXTO: Record<string, string> = {
   pagamento: 'Pagamento registrado',
+  boleto: 'Boleto emitido',
   pendencia: 'Pendência aberta',
   resolucao: 'Pendência resolvida',
   credito: 'Crédito registrado',
@@ -171,6 +184,13 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
   const [credAberto, setCredAberto] = useState<'credito' | 'reembolso' | ''>('')
   const [motivoCred, setMotivoCred] = useState('')
   const [erroCred, setErroCred] = useState('')
+
+  // boleto (champion 30/11: a Florus emite, o vendedor envia, o gestor confere o extrato)
+  const [bolAberto, setBolAberto] = useState(false)
+  const [vencimento, setVencimento] = useState('')
+  const [linhaDigitavel, setLinhaDigitavel] = useState('')
+  const [boletoEnviado, setBoletoEnviado] = useState(false)
+  const [erroBol, setErroBol] = useState('')
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -315,6 +335,33 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
     }
   }
 
+  async function emitirBoleto() {
+    setErroBol('')
+    setSalvando(true)
+    try {
+      const r = await pb.send<{ mensagem?: string }>('/cobranca/emitir-boleto', {
+        method: 'POST',
+        body: {
+          cobranca: cobrancaRecordId,
+          vencimento,
+          linha: linhaDigitavel.trim(),
+          enviado: boletoEnviado,
+        },
+      })
+      setBolAberto(false)
+      setVencimento('')
+      setLinhaDigitavel('')
+      setBoletoEnviado(false)
+      await carregar()
+      onAtualizar?.()
+      toast({ title: 'Boleto registrado', description: r.mensagem })
+    } catch (e) {
+      setErroBol((e as { message?: string })?.message || 'O boleto não foi registrado.')
+    } finally {
+      setSalvando(false)
+    }
+  }
+
   if (carregando && !dados) {
     return <p className="text-xs text-muted-foreground">Carregando o dinheiro desta amostra...</p>
   }
@@ -425,6 +472,30 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
           </div>
         )}
 
+        {c.estado === 'confirmada' || c.envio_liberado ? (
+          <p className="mt-1 flex items-start gap-1 text-[11px] text-emerald-800">
+            <BadgeCheck className="mt-0.5 h-3 w-3 shrink-0" />
+            Pagamento confirmado — <strong>o envio da amostra está liberado</strong>.
+          </p>
+        ) : (
+          <p className="mt-1 flex items-start gap-1 text-[11px] text-amber-800">
+            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+            O envio da amostra fica retido até o pagamento ser confirmado.
+          </p>
+        )}
+
+        {c.boleto_emitido_em && (
+          <p className="mt-1 text-[11px] text-neutral-700">
+            Boleto emitido {c.boleto_emitido_por ? `por ${c.boleto_emitido_por}` : ''} em{' '}
+            {dataBR(c.boleto_emitido_em)}
+            {c.boleto_vencimento ? ` · vencimento ${dataBR(c.boleto_vencimento)}` : ''}
+            {c.boleto_enviado_em
+              ? ` · enviado ao cliente em ${dataBR(c.boleto_enviado_em)}`
+              : ' · ainda não registrado como enviado ao cliente'}
+            .
+          </p>
+        )}
+
         {c.reembolso_previsto && (
           <p className="mt-1 flex items-start gap-1 text-[11px] text-emerald-800">
             <Undo2 className="mt-0.5 h-3 w-3 shrink-0" />
@@ -438,7 +509,7 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
       <div className="mt-2 rounded border border-emerald-300 bg-white p-2">
         <p className="text-xs font-semibold text-emerald-900">Ações do dinheiro</p>
         <p className="mb-1 text-[11px] text-muted-foreground">
-          Confirmar pagamento · abrir ou resolver pendência · registrar reembolso.
+          Emitir boleto · confirmar pagamento · abrir ou resolver pendência · registrar reembolso.
         </p>
 
         <div className="flex flex-wrap items-center gap-1">
@@ -458,6 +529,31 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
           >
             <Banknote className="mr-1 h-3 w-3" />
             {jaConfirmado ? 'Pagamento confirmado' : 'Confirmar pagamento'}
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            onClick={() => {
+              setBolAberto(true)
+              setErroBol('')
+              setLinhaDigitavel(c.boleto_linha || '')
+              setVencimento(c.boleto_vencimento ? c.boleto_vencimento.slice(0, 10) : '')
+              setBoletoEnviado(!!c.boleto_enviado_em)
+            }}
+            disabled={salvando || semCobranca || jaConfirmado || !(pode.emitir_boleto ?? false)}
+            title={motivoBotao(
+              !semCobranca && !jaConfirmado && (pode.emitir_boleto ?? false),
+              semCobranca
+                ? 'Amostra sem cobrança não tem boleto.'
+                : jaConfirmado
+                  ? 'O pagamento já foi confirmado.'
+                  : 'Você só emite boleto das suas próprias propostas.',
+            )}
+          >
+            <FileCheck className="mr-1 h-3 w-3" />
+            {c.boleto_emitido_em ? 'Atualizar boleto' : 'Emitir boleto'}
           </Button>
 
           <Button
@@ -529,8 +625,9 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
         </div>
 
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Quem confirma o pagamento é o próprio vendedor, e o comprovante é opcional. Divergência de
-          valor não ajusta nada: abre pendência com dono e prazo, e o pedido espera.
+          PIX e cartão o vendedor confirma; <strong>boleto quem registra é o gestor</strong>, que
+          confere o extrato. Divergência de valor não ajusta nada: abre pendência com dono e prazo,
+          e o pedido espera.
         </p>
 
         {/* ---- formulário: confirmar pagamento ---- */}
@@ -554,11 +651,9 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="pix">Pix</SelectItem>
-                    <SelectItem value="boleto">Boleto</SelectItem>
-                    <SelectItem value="transferencia">Transferência</SelectItem>
-                    <SelectItem value="dinheiro">Dinheiro</SelectItem>
-                    <SelectItem value="outro">Outro</SelectItem>
+                    <SelectItem value="pix">PIX</SelectItem>
+                    <SelectItem value="cartao_credito">Cartão de crédito</SelectItem>
+                    <SelectItem value="boleto">Boleto (o gestor confirma no extrato)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -641,6 +736,58 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
                 variant="ghost"
                 className="h-7 text-xs"
                 onClick={() => setPagAberto(false)}
+              >
+                Cancelar
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {/* ---- formulário: boleto ---- */}
+        {bolAberto && (
+          <div className="mt-2 rounded border border-sky-300 bg-sky-50 p-2">
+            <p className="text-xs font-medium">Boleto desta amostra</p>
+            <p className="text-[11px] text-muted-foreground">
+              A Florus emite, você envia ao cliente. Quando o cliente pagar,{' '}
+              <strong>o gestor confere no extrato bancário e registra o pagamento</strong> — aí a
+              amostra é liberada.
+            </p>
+            <div className="mt-1 grid gap-2 sm:grid-cols-2">
+              <div>
+                <Label className="text-[11px]">Vencimento</Label>
+                <Input
+                  type="date"
+                  value={vencimento}
+                  onChange={(e) => setVencimento(e.target.value)}
+                  className="h-7 text-xs"
+                />
+              </div>
+              <div>
+                <Label className="text-[11px]">Linha digitável (opcional)</Label>
+                <Input
+                  value={linhaDigitavel}
+                  onChange={(e) => setLinhaDigitavel(e.target.value)}
+                  placeholder="Cole aqui a linha do boleto"
+                  className="h-7 text-xs"
+                />
+              </div>
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <Checkbox checked={boletoEnviado} onCheckedChange={(v) => setBoletoEnviado(!!v)} />
+              <Label className="text-[11px]">Já enviei este boleto ao cliente</Label>
+            </div>
+            {erroBol && (
+              <p className="mt-1 rounded bg-rose-50 p-1 text-[11px] text-rose-900">{erroBol}</p>
+            )}
+            <div className="mt-1 flex gap-1">
+              <Button size="sm" className="h-7 text-xs" onClick={emitirBoleto} disabled={salvando}>
+                {salvando ? 'Registrando...' : 'Registrar boleto'}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs"
+                onClick={() => setBolAberto(false)}
               >
                 Cancelar
               </Button>
@@ -807,9 +954,9 @@ export default function DinheiroAmostra({ cobrancaRecordId, cobrancaNumero, onAt
 
       <p className="mt-2 flex items-start gap-1 text-[11px] text-muted-foreground">
         <Clock className="mt-0.5 h-3 w-3 shrink-0" />
-        Quem confirma o pagamento é o próprio vendedor; o comprovante é opcional. O Financeiro
-        confere no sistema dele — aqui fica o registro do que aconteceu. Divergência nunca ajusta
-        valor: abre pendência com dono e prazo, e o pedido espera.
+        O pagamento é por <strong>PIX, boleto ou cartão de crédito</strong> — não há pagamento em
+        dinheiro. PIX e cartão o vendedor confirma; <strong>boleto quem registra é o gestor</strong>
+        , que confere o extrato. O pagamento confirmado libera o envio da amostra.
       </p>
     </div>
   )

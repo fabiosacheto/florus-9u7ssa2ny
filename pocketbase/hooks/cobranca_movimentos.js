@@ -2,8 +2,15 @@
 // T-F4-004 (SPEC-4-002, onda 4) — O DINHEIRO DA AMOSTRA: pagamento, pendência, conciliação,
 // crédito e reembolso.
 //
+// FORMAS DE PAGAMENTO (champion 30/11/2026 — consideração que corrigiu a regra):
+//   BOLETO · CARTÃO DE CRÉDITO · PIX.  NUNCA dinheiro.
+//   No BOLETO o caminho é outro: a Florus EMITE, o VENDEDOR envia ao cliente, o GESTOR confere o
+//   extrato bancário e REGISTRA o pagamento. Quem confirma boleto é o GESTOR — o vendedor não vê
+//   extrato. O pagamento confirmado LIBERA O ENVIO DA AMOSTRA.
+//
 // AS QUATRO DECISÕES DO CHAMPION (30/11/2026) — não se reinterpretam:
-//   1. QUEM CONFIRMA O PAGAMENTO É O PRÓPRIO VENDEDOR. O comprovante é OPCIONAL.
+//   1. QUEM CONFIRMA O PAGAMENTO É O PRÓPRIO VENDEDOR (PIX e cartão). O comprovante é OPCIONAL.
+//      No BOLETO é o gestor, porque ele é quem vê o extrato bancário.
 //   2. O FINANCEIRO CONFERE NO SISTEMA DELE — o Skip registra; nenhuma integração se presume.
 //   3. DIVERGÊNCIA: O PEDIDO ESPERA. Divergência abre pendência com dono e prazo; nada avança.
 //   4. O DESCONTO É REGISTRADO NO SISTEMA e aplicado NO FECHAMENTO — não reescreve a proposta.
@@ -158,11 +165,20 @@ routerAdd('GET', '/cobranca-dinheiro', (e) => {
       reembolso_forma: cob.getString('reembolso_forma') || '',
       reembolso_em: String(cob.getString('reembolso_em') || ''),
       divergencia: divergencia,
+      boleto_emitido_em: String(cob.getString('boleto_emitido_em') || ''),
+      boleto_vencimento: String(cob.getString('boleto_vencimento') || ''),
+      boleto_linha: cob.getString('boleto_linha') || '',
+      boleto_emitido_por: cob.getString('boleto_emitido_por') || '',
+      boleto_enviado_em: String(cob.getString('boleto_enviado_em') || ''),
+      envio_liberado: cob.getBool('envio_liberado'),
+      envio_liberado_em: String(cob.getString('envio_liberado_em') || ''),
     },
     movimentos: linha,
     // a permissão é decidida AQUI, não na tela
     pode: {
       confirmar: pode('confirmar_pagamento_amostra') && (veTudo || ehDono),
+      confirmar_boleto: veTudo,
+      emitir_boleto: (veTudo || ehDono) && estado !== 'confirmada',
       abrir_pendencia: pode('registrar_pendencia_amostra') && (veTudo || ehDono),
       resolver_pendencia: pode('resolver_pendencia_amostra') && (veTudo || ehDono),
       conciliar: pode('conciliar_cobranca'),
@@ -174,7 +190,8 @@ routerAdd('GET', '/cobranca-dinheiro', (e) => {
 })
 
 // ================================================================ CONFIRMAR PAGAMENTO
-// Decisão 1 (vendedor confirma) e decisão 3 (divergência = pendência, o pedido espera).
+// PIX e cartão: o vendedor confirma (decisão 1). BOLETO: só o gestor, que vê o extrato.
+// Decisão 3: divergência = pendência, o pedido espera.
 routerAdd('POST', '/cobranca/confirmar-pagamento', (e) => {
   const auth = e.auth
   if (!auth) return e.json(401, { error: 'Faça login.' })
@@ -199,7 +216,24 @@ routerAdd('POST', '/cobranca/confirmar-pagamento', (e) => {
   if (isNaN(valorInformado) || valorInformado < 0) {
     return e.json(400, { error: 'Informe quanto entrou, em reais.' })
   }
-  if (!forma) return e.json(400, { error: 'Diga como o cliente pagou (Pix, boleto...).' })
+  const FORMAS = ['pix', 'boleto', 'cartao_credito']
+  if (!forma) return e.json(400, { error: 'Diga como o cliente pagou: PIX, boleto ou cartão.' })
+  if (FORMAS.indexOf(forma) < 0) {
+    return e.json(400, {
+      error:
+        'Forma de pagamento inválida: "' +
+        forma +
+        '". A Florus recebe por PIX, boleto ou cartão de crédito — não há pagamento em dinheiro.',
+    })
+  }
+  // BOLETO É DO GESTOR: ele confere o extrato bancário e registra. O vendedor não vê extrato.
+  if (forma === 'boleto' && papel === 'vendedor') {
+    return e.json(403, {
+      error:
+        'Boleto quem registra é o gestor comercial: ele confere o pagamento no extrato bancário. ' +
+        'O vendedor emite e envia o boleto, mas não confirma o pagamento.',
+    })
+  }
 
   const ordem = { vendedor: 1, gestor: 2, admin: 3 }
   let al = null
@@ -217,7 +251,7 @@ routerAdd('POST', '/cobranca/confirmar-pagamento', (e) => {
       error: 'Seu papel (' + (papel || 'sem papel') + ') não permite confirmar pagamento.',
     })
   }
-  // A lista configurada decide o vendedor (decisão 1: o próprio vendedor confirma).
+  // A lista configurada decide o vendedor (decisão 1: o próprio vendedor confirma PIX e cartão).
   if (papel === 'vendedor') {
     let confirmadores = ['vendedor']
     try {
@@ -365,6 +399,9 @@ routerAdd('POST', '/cobranca/confirmar-pagamento', (e) => {
     cob.set('estado', 'confirmada')
     cob.set('dono_pendencia', '')
     cob.set('prazo_em', '')
+    // PAGAMENTO CONFIRMADO LIBERA O ENVIO DA AMOSTRA (regra de 30/11/2026)
+    cob.set('envio_liberado', true)
+    cob.set('envio_liberado_em', new Date().toISOString())
   } else {
     cob.set('estado', 'pendente')
     cob.set('dono_pendencia', atorNome)
@@ -421,8 +458,9 @@ routerAdd('POST', '/cobranca/confirmar-pagamento', (e) => {
     estado: bate ? 'confirmada' : 'pendente',
     divergencia: dif,
     pedido_espera: !bate,
+    envio_liberado: bate,
     mensagem: bate
-      ? 'Pagamento confirmado. A produção pode seguir.'
+      ? 'Pagamento confirmado. O envio da amostra está liberado.'
       : 'Pagamento registrado com divergência de R$ ' +
         dif.toFixed(2) +
         '. O pedido fica esperando até a pendência ser resolvida.',
@@ -570,6 +608,10 @@ routerAdd('POST', '/cobranca/pendencia', (e) => {
     cob.set('dono_pendencia', '')
     cob.set('prazo_em', '')
     cob.set('motivo', motivo)
+    if (fecha) {
+      cob.set('envio_liberado', true)
+      cob.set('envio_liberado_em', new Date().toISOString())
+    }
   }
   try {
     $app.save(cob)
@@ -821,6 +863,204 @@ routerAdd('POST', '/cobranca/credito-reembolso', (e) => {
   })
 })
 
+// ================================================================ BOLETO — EMITIR (vendedor)
+// Caminho ditado pelo champion em 30/11/2026: "a Florus tem que gerar esse boleto, o vendedor
+// envia para o cliente, o Gestor encontra o pagamento no extrato bancário e o Gestor registra o
+// pagamento na conta do cliente, liberando o envio da Amostra".
+// Aqui o VENDEDOR (dono da proposta) registra a emissão e o envio do boleto. O pagamento NÃO é
+// confirmado por aqui: quem confere o extrato e confirma é o gestor.
+routerAdd('POST', '/cobranca/emitir-boleto', (e) => {
+  const auth = e.auth
+  if (!auth) return e.json(401, { error: 'Faça login.' })
+  const papel = auth.get('role') || ''
+  const atorNome = auth.get('name') || auth.get('email') || ''
+  if (['vendedor', 'gestor', 'admin'].indexOf(papel) < 0) {
+    return e.json(403, { error: 'Seu papel não tem acesso ao boleto da amostra.' })
+  }
+
+  let body = {}
+  try {
+    body = e.requestInfo().body || {}
+  } catch (_) {
+    body = {}
+  }
+  const cobrancaRecord = String(body.cobranca || '').trim()
+  const vencimento = String(body.vencimento || '').trim()
+  const linha = String(body.linha || '').trim()
+  const jaEnviado = body.enviado === true || String(body.enviado || '') === 'true'
+
+  if (!cobrancaRecord) return e.json(400, { error: 'Informe a cobrança.' })
+
+  let cob = null
+  try {
+    cob = $app.findRecordById('cobrancas', cobrancaRecord)
+  } catch (_) {
+    return e.json(404, { error: 'Cobrança não encontrada.' })
+  }
+  const vendedorId = cob.getString('vendedor_id')
+  if (papel === 'vendedor' && vendedorId && vendedorId !== auth.id) {
+    return e.json(403, { error: 'Você só emite boleto das suas próprias propostas.' })
+  }
+  if (cob.getFloat('valor') <= 0) {
+    return e.json(400, { error: 'Esta amostra não foi cobrada, então não há boleto a emitir.' })
+  }
+  const estado = cob.getString('estado') || 'observada'
+  if (estado === 'confirmada' || estado === 'creditada' || estado === 'reembolsada') {
+    return e.json(409, {
+      error: 'O pagamento desta amostra já está resolvido (' + estado + ').',
+      ja_resolvida: true,
+    })
+  }
+
+  cob.set('forma_pagamento', 'boleto')
+  if (!cob.getString('boleto_emitido_em')) {
+    cob.set('boleto_emitido_em', new Date().toISOString())
+    cob.set('boleto_emitido_por', atorNome)
+  }
+  if (vencimento) cob.set('boleto_vencimento', vencimento)
+  if (linha) cob.set('boleto_linha', linha)
+  if (jaEnviado) cob.set('boleto_enviado_em', new Date().toISOString())
+  try {
+    $app.save(cob)
+  } catch (err) {
+    return e.json(500, { error: 'Não foi possível registrar o boleto.', detalhe: String(err) })
+  }
+
+  // o ato fica no livro do dinheiro: emitir boleto também é movimento
+  let movNumero = ''
+  try {
+    const total = $app.countRecords('movimentos_cobranca')
+    for (let i = 1; i <= 300 && !movNumero; i++) {
+      const candidato = 'MOV-2026-' + String(total + i).padStart(4, '0')
+      let existe = false
+      try {
+        $app.findFirstRecordByData('movimentos_cobranca', 'movimento_id', candidato)
+        existe = true
+      } catch (_) {
+        existe = false
+      }
+      if (!existe) movNumero = candidato
+    }
+  } catch (_) {
+    movNumero = ''
+  }
+  if (!movNumero) movNumero = 'MOV-2026-' + String(Date.now()).slice(-6)
+
+  try {
+    const colMov = $app.findCollectionByNameOrId('movimentos_cobranca')
+    const mov = new Record(colMov)
+    mov.set('movimento_id', movNumero)
+    mov.set('cobranca_id', cob.getString('cobranca_id'))
+    mov.set('cobranca_record', cob.id)
+    mov.set('aceite_id', cob.getString('aceite_id') || '')
+    mov.set('proposta_id', cob.getString('proposta_id') || '')
+    mov.set('pedido_id', cob.getString('pedido_id') || '')
+    mov.set('cliente_nome', cob.getString('cliente_nome') || '')
+    if (vendedorId) mov.set('vendedor_id', vendedorId)
+    mov.set('tipo', 'boleto')
+    mov.set('valor', cob.getFloat('valor'))
+    mov.set('valor_cobrado', cob.getFloat('valor'))
+    mov.set('forma', 'boleto')
+    if (vencimento) mov.set('data_pagamento', vencimento)
+    mov.set('registrado_por', atorNome)
+    mov.set('registrado_por_email', auth.get('email') || '')
+    mov.set('registrado_em', new Date().toISOString())
+    mov.set('estado_anterior', estado)
+    mov.set('estado_novo', estado)
+    mov.set(
+      'motivo',
+      (jaEnviado ? 'Boleto emitido e enviado ao cliente' : 'Boleto emitido') +
+        (linha ? ' — linha ' + linha : ''),
+    )
+    $app.save(mov)
+  } catch (err) {
+    console.error('cobranca_movimentos: falha ao registrar boleto: ' + String(err))
+  }
+
+  try {
+    const col = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(col)
+    ev.set(
+      'event_id',
+      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    )
+    ev.set('ator_id', auth.id)
+    ev.set('ator_nome', atorNome)
+    ev.set('ator_papel', papel)
+    ev.set('acao', 'emitir_boleto_amostra')
+    ev.set('campo', 'boleto_emitido_em')
+    ev.set('antes', '')
+    ev.set('depois', new Date().toISOString())
+    ev.set('motivo', linha || 'Boleto da amostra')
+    ev.set('versao', 0)
+    ev.set('resultado', 'permitido')
+    ev.set('pedido_id_ref', cob.getString('pedido_id') || '')
+    $app.save(ev)
+  } catch (err) {
+    console.error('cobranca_movimentos: falha na Trilha (boleto): ' + String(err))
+  }
+
+  return e.json(200, {
+    ok: true,
+    movimento_id: movNumero,
+    boleto_emitido_em: String(cob.getString('boleto_emitido_em') || ''),
+    mensagem: jaEnviado
+      ? 'Boleto registrado como enviado ao cliente. Quando o gestor confirmar o pagamento no extrato, a amostra é liberada.'
+      : 'Boleto registrado como emitido. Depois de enviar ao cliente, marque o envio.',
+  })
+})
+
+// ================================================================ ENVIO DA AMOSTRA (libera?)
+// A regra de 30/11: o pagamento confirmado LIBERA O ENVIO DA AMOSTRA. Esta rota só DIZ se pode —
+// não dispara logística (fora do escopo desta task).
+routerAdd('GET', '/cobranca/envio-amostra', (e) => {
+  const auth = e.auth
+  if (!auth) return e.json(401, { error: 'Faça login.' })
+  const papel = auth.get('role') || ''
+  if (['vendedor', 'gestor', 'admin'].indexOf(papel) < 0) {
+    return e.json(403, { error: 'Seu papel não tem acesso.' })
+  }
+  let cobrancaRecord = ''
+  try {
+    const q = e.request.url.query().get('cobranca')
+    cobrancaRecord = q === null || q === undefined ? '' : String(q)
+  } catch (_) {
+    cobrancaRecord = ''
+  }
+  if (!cobrancaRecord) return e.json(400, { error: 'Informe a cobrança.' })
+  let cob = null
+  try {
+    cob = $app.findRecordById('cobrancas', cobrancaRecord)
+  } catch (_) {
+    return e.json(404, { error: 'Cobrança não encontrada.' })
+  }
+  const veTudo = papel === 'gestor' || papel === 'admin'
+  const vendedorId = cob.getString('vendedor_id')
+  if (!veTudo && vendedorId && vendedorId !== auth.id) {
+    return e.json(403, { error: 'Você só vê o envio das suas propostas.' })
+  }
+  const estado = cob.getString('estado') || 'observada'
+  const liberado =
+    !!cob.getBool('envio_liberado') || estado === 'confirmada' || estado === 'creditada'
+  let motivo = ''
+  if (!liberado) {
+    motivo =
+      estado === 'pendente'
+        ? 'O pedido espera: a pendência de pagamento precisa ser resolvida.'
+        : estado === 'reembolsada'
+          ? 'Cobrança reembolsada — verifique com o gestor antes de enviar.'
+          : 'O envio da amostra é liberado quando o pagamento é confirmado.'
+  }
+  return e.json(200, {
+    liberado: liberado,
+    estado: estado,
+    motivo: motivo,
+    liberado_em: String(cob.getString('envio_liberado_em') || ''),
+    forma_pagamento: cob.getString('forma_pagamento') || '',
+    boleto_emitido_em: String(cob.getString('boleto_emitido_em') || ''),
+  })
+})
+
 // ================================================================ CONCILIAÇÃO (leitura, gestor/admin)
 // Decisão 2: o Financeiro confere no sistema dele. O que esta rota entrega é a LISTA do que o
 // Skip tem, para a conferência lado a lado — não é importação, não é baixa automática.
@@ -914,6 +1154,8 @@ routerAdd('GET', '/conciliacao-amostras', (e) => {
       tem_comprovante: temComprovante || !!c.getString('comprovante'),
       reembolso_previsto: c.getBool('reembolso_previsto'),
       reembolso_forma: c.getString('reembolso_forma') || '',
+      forma_pagamento: c.getString('forma_pagamento') || '',
+      boleto_emitido_em: String(c.getString('boleto_emitido_em') || ''),
     })
   }
 

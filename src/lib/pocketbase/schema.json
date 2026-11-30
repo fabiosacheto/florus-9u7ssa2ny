@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T11:15:23.862Z",
+  "generatedAt": "2026-11-30T13:10:15.828Z",
   "collections": [
     {
       "name": "users",
@@ -3200,9 +3200,7 @@
           "selectValues": [
             "pix",
             "boleto",
-            "transferencia",
-            "dinheiro",
-            "outro"
+            "cartao_credito"
           ]
         },
         {
@@ -3220,6 +3218,48 @@
         {
           "name": "comprovante",
           "type": "file",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "boleto_emitido_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "boleto_vencimento",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "boleto_linha",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "boleto_emitido_por",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "boleto_enviado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "envio_liberado",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "envio_liberado_em",
+          "type": "date",
           "required": false,
           "system": false
         }
@@ -3299,7 +3339,8 @@
             "pendencia",
             "resolucao",
             "credito",
-            "reembolso"
+            "reembolso",
+            "boleto"
           ]
         },
         {
@@ -3328,9 +3369,7 @@
           "selectValues": [
             "pix",
             "boleto",
-            "transferencia",
-            "dinheiro",
-            "outro"
+            "cartao_credito"
           ]
         },
         {
