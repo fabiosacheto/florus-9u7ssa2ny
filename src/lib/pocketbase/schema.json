@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T13:44:33.274Z",
+  "generatedAt": "2026-11-30T14:14:12.225Z",
   "collections": [
     {
       "name": "users",
@@ -3309,8 +3309,7 @@
             "pendencia",
             "resolucao",
             "credito",
-            "reembolso",
-            "boleto"
+            "reembolso"
           ]
         },
         {
