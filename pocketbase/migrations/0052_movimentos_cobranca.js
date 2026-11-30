@@ -11,14 +11,16 @@
 //      o comprovante, e isso é OPCIONAL (nunca obrigatório).
 //   2. O FINANCEIRO CONFERE NO SISTEMA DELE ("Sistema do Financeiro") — então o Skip REGISTRA e
 //      o Financeiro reconcilia fora; nenhuma integração se presume (gate do consultor).
-//   3. DIVERGÊNCIA: O PEDIDO ESPERA. Nada avança até a pendência ser resolvida.
+//   3. DIVERGÊNCIA: O PEDIDO ESPERA. Nada avança até a pendência ser resolvida. Por isso a
+//      divergência vira `pendente` COM dono e prazo, e a produção não começa com dinheiro em aberto.
 //   4. O DESCONTO DOS R$ 300 É REGISTRADO NO SISTEMA e aplicado NO FECHAMENTO — não vira linha
 //      na proposta. O documento enviado ao cliente não é reescrito (decisão da Fase 3).
 //
 // POR QUE NÃO SE CRIA O PAPEL "financeiro": todos os hooks de alçada usam a precedência
 // vendedor:1 / gestor:2 / admin:3 e RECUSAM papel fora dela (fail-closed). Criar papel novo
-// obrigaria a reabrir essa tabela em todos os hooks já provados. A autorização de quem confirma é
-// LISTA CONFIGURADA (`config_cobranca.confirmadores`), o mesmo mecanismo da cortesia.
+// obrigaria a reabrir essa tabela em todos os hooks já provados, e cada esquecimento vira negativa
+// silenciosa em algo que hoje funciona. A autorização de quem confirma é LISTA CONFIGURADA
+// (`config_cobranca.confirmadores`), o mesmo mecanismo que já funciona para a cortesia.
 
 migrate(
   (app) => {
@@ -215,8 +217,8 @@ migrate(
     app.save(cfgCol)
 
     // ---------- 3. quem confirma o pagamento (lista configurada, não papel novo) ----------
-    // Decisão 1: é o VENDEDOR — o dono da proposta. A lista semeada autoriza o papel vendedor;
-    // gestor e admin já entram pela alçada.
+    // Decisão 1: é o VENDEDOR — o dono da proposta. A lista semeada autoriza todos os vendedores;
+    // gestor e admin já entram pela alçada. Configurável depois, por gestor/admin, com motivo.
     const cfg = app.findFirstRecordByData('config_cobranca', 'chave', 'amostra')
     if (!cfg.getString('confirmadores')) {
       cfg.set('confirmadores', JSON.stringify(['vendedor']))
@@ -231,13 +233,50 @@ migrate(
     // ---------- 4. as alçadas do dinheiro ----------
     // Sem estas linhas o hook fail-closed NEGARIA toda confirmação — foi o achado da análise.
     const alcadas = app.findCollectionByNameOrId('matriz_alcadas')
+    // [acao, papel_minimo, superficie, responsavel, extra]
     const novas = [
-      ['confirmar_pagamento_amostra', 'vendedor'],
-      ['registrar_pendencia_amostra', 'vendedor'],
-      ['resolver_pendencia_amostra', 'gestor'],
-      ['conciliar_cobranca', 'gestor'],
-      ['registrar_credito_amostra', 'admin'],
-      ['registrar_reembolso_amostra', 'admin'],
+      [
+        'confirmar_pagamento_amostra',
+        'vendedor',
+        'amostra-dinheiro',
+        'Vendedor dono (e gestor/admin)',
+        'Decisão do champion 30/11/2026: "o próprio vendedor" confirma; comprovante opcional; divergência vira pendência e o pedido espera',
+      ],
+      [
+        'registrar_pendencia_amostra',
+        'vendedor',
+        'amostra-dinheiro',
+        'Vendedor dono (e gestor/admin)',
+        'Motivo >= 10; dono e prazo gravados; o pedido espera até resolver',
+      ],
+      [
+        'resolver_pendencia_amostra',
+        'gestor',
+        'amostra-dinheiro',
+        'Gestor comercial / admin',
+        'Motivo >= 10; só resolve cobrança que está em pendência; confirma se o pago fecha com o devido',
+      ],
+      [
+        'conciliar_cobranca',
+        'gestor',
+        'amostra-dinheiro',
+        'Gestor comercial / admin',
+        'Leitura da lista de cobranças para conferência contra o Sistema do Financeiro',
+      ],
+      [
+        'registrar_credito_amostra',
+        'admin',
+        'amostra-dinheiro',
+        'Gestor comercial (admin)',
+        'Motivo >= 10; o desconto é registrado no sistema e aplicado no fechamento — a proposta não é reescrita',
+      ],
+      [
+        'registrar_reembolso_amostra',
+        'admin',
+        'amostra-dinheiro',
+        'Gestor comercial (admin)',
+        'Motivo >= 10; só com pagamento confirmado; preserva o registro original',
+      ],
     ]
     for (const par of novas) {
       let existe = null
@@ -250,6 +289,10 @@ migrate(
         const r = new Record(alcadas)
         r.set('acao', par[0])
         r.set('papel_minimo', par[1])
+        r.set('superficie', par[2])
+        r.set('responsavel', par[3])
+        r.set('alcada_extra', par[4])
+        r.set('fonte', 'Decisão do champion 30/11/2026 (T-F4-004)')
         app.save(r)
         console.log('0052: alçada criada ' + par[0] + ' -> ' + par[1])
       }
