@@ -28,7 +28,23 @@ migrate(
     const users = app.findCollectionByNameOrId('users')
     if (!users.fields.getByName('areas')) {
       users.fields.add(
-        new SelectField({ name: 'areas', values: [], maxSelect: 20, required: false }),
+        new SelectField({
+          name: 'areas',
+          values: [
+            'vendas',
+            'financeiro',
+            'regulatorio',
+            'pd_laboratorio',
+            'area_tecnica',
+            'pcp',
+            'producao',
+            'envase',
+            'compras_estoque',
+            'logistica',
+          ],
+          maxSelect: 1,
+          required: false,
+        }),
       )
     }
     app.save(users)

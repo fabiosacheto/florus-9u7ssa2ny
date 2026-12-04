@@ -13,6 +13,9 @@
 // área aparece como PENDÊNCIA NOMEADA), não envia mensagem ao cliente, não negocia, não altera
 // preço, não emite NF. Atraso, escalonamento, timeout e reabertura são a T-F4-006.
 //
+// CADA PESSOA ESTÁ EM UMA ÁREA (`users.areas`, maxSelect 1). Não se cria papel novo: a precedência
+// vendedor → gestor → admin está provada e um papel desconhecido é negado antes do hook.
+//
 // LIÇÕES APLICADAS (cada uma custou uma task):
 //   • UM HOOK POR ARQUIVO, tudo INLINE (o JSVM não carrega função no topo).
 //   • `findRecordsByFilter` com bind volta vazio no hook — o filtro é montado com o valor embutido.
@@ -29,6 +32,7 @@ routerAdd('GET', '/handoff-pedido', (e) => {
   if (['vendedor', 'gestor', 'admin'].indexOf(papel) < 0) {
     return e.json(403, { error: 'Seu papel não tem acesso ao encaminhamento.' })
   }
+  const minhaArea = String(auth.get('areas') || '')
 
   let pedidoId = ''
   try {
@@ -106,7 +110,7 @@ routerAdd('GET', '/handoff-pedido', (e) => {
   } catch (_) {}
 
   // amostra: o que o cliente aprovou (Fase 4)
-  let amostras = { aprovadas: 0, recusadas: 0, ultima: '' }
+  const amostras = { aprovadas: 0, recusadas: 0, ultima: '' }
   try {
     const pedSeg = String(pedidoId).replace(/'/g, "\\'")
     const ace = $app.findRecordsByFilter(
@@ -140,9 +144,7 @@ routerAdd('GET', '/handoff-pedido', (e) => {
       responsavel_padrao: a.getString('responsavel_padrao') || '',
       prazo_padrao_dias: a.getInt('prazo_padrao_dias') || 0,
       // a área só vê o que é dela; gestor e admin veem tudo
-      pode_ver:
-        veTudo ||
-        (Array.isArray(auth.get('areas')) ? auth.get('areas').indexOf(codigo) >= 0 : false),
+      pode_ver: veTudo || minhaArea === codigo,
       tem_responsavel: !!(a.getString('responsavel_padrao') || '').trim(),
       handoff: ativo
         ? {
@@ -180,11 +182,8 @@ routerAdd('GET', '/handoff-pedido', (e) => {
     produtos: produtos,
     amostras: amostras,
     areas: linha,
-    pode: {
-      enviar: veTudo,
-      decidir: veTudo || true, // a área decide o dela — o hook confere quem é da área
-    },
-    eu_sou: { papel: papel, areas: auth.get('areas') || [] },
+    pode: { enviar: veTudo },
+    eu_sou: { papel: papel, area: minhaArea },
   })
 })
 
@@ -223,8 +222,9 @@ routerAdd('POST', '/handoff/enviar', (e) => {
   } catch (_) {
     al = null
   }
-  if (!al)
+  if (!al) {
     return e.json(403, { error: 'O encaminhamento não tem alçada cadastrada (fail-closed).' })
+  }
   const minimo = al.getString('papel_minimo')
   if (!ordem[papel] || ordem[papel] < (ordem[minimo] || 99)) {
     return e.json(403, {
@@ -245,7 +245,6 @@ routerAdd('POST', '/handoff/enviar', (e) => {
 
   for (const areaCodigo of areasPedidas) {
     const codigo = String(areaCodigo)
-    // a área precisa existir e estar ativa
     let area = null
     try {
       area = $app.findFirstRecordByData('areas_handoff', 'codigo', codigo)
@@ -295,7 +294,7 @@ routerAdd('POST', '/handoff/enviar', (e) => {
       continue
     }
 
-    // ---- o pacote: o que o gestor escreveu, ou o padrão da área com os dados do pedido ----
+    // ---- o pacote: o que o gestor escreveu, ou o padrão da área ----
     let pacote = String(pacotes[codigo] || '').trim()
     if (!pacote) pacote = String(area.getString('pacote') || '')
 
@@ -408,7 +407,7 @@ routerAdd('POST', '/handoff/decidir', (e) => {
   if (!auth) return e.json(401, { error: 'Faça login.' })
   const papel = auth.get('role') || ''
   const atorNome = auth.get('name') || auth.get('email') || ''
-  const minhasAreas = Array.isArray(auth.get('areas')) ? auth.get('areas') : []
+  const minhaArea = String(auth.get('areas') || '')
   const veTudo = papel === 'gestor' || papel === 'admin'
 
   let body = {}
@@ -441,7 +440,7 @@ routerAdd('POST', '/handoff/decidir', (e) => {
 
   const area = h.getString('area')
   // PERMISSÃO: a área decide o dela; gestor/admin podem tudo
-  if (!veTudo && minhasAreas.indexOf(area) < 0) {
+  if (!veTudo && minhaArea !== area) {
     return e.json(403, {
       error:
         'Este encaminhamento é da área "' +
@@ -539,20 +538,15 @@ routerAdd('GET', '/handoff-minhas', (e) => {
   const auth = e.auth
   if (!auth) return e.json(401, { error: 'Faça login.' })
   const papel = auth.get('role') || ''
-  const minhasAreas = Array.isArray(auth.get('areas')) ? auth.get('areas') : []
+  const minhaArea = String(auth.get('areas') || '')
   const veTudo = papel === 'gestor' || papel === 'admin'
-  if (!veTudo && minhasAreas.length === 0) {
+  if (!veTudo && !minhaArea) {
     return e.json(200, { itens: [], total: 0, mensagem: 'Você não está em nenhuma área.' })
   }
 
   let lista = []
   try {
-    if (veTudo) {
-      lista = $app.findRecordsByFilter('handoffs', "estado != ''", '-created', 300, 0)
-    } else {
-      // filtro montado com o valor embutido; a lista é pequena e o filtro por área é conferido aqui
-      lista = $app.findRecordsByFilter('handoffs', "estado != ''", '-created', 300, 0)
-    }
+    lista = $app.findRecordsByFilter('handoffs', "estado != ''", '-created', 300, 0)
   } catch (err) {
     return e.json(500, {
       error: 'Não consegui ler os encaminhamentos.',
@@ -563,7 +557,7 @@ routerAdd('GET', '/handoff-minhas', (e) => {
   const itens = []
   for (const h of lista) {
     const area = h.getString('area')
-    if (!veTudo && minhasAreas.indexOf(area) < 0) continue
+    if (!veTudo && minhaArea !== area) continue
     itens.push({
       record_id: h.id,
       handoff_id: h.getString('handoff_id'),
@@ -585,7 +579,7 @@ routerAdd('GET', '/handoff-minhas', (e) => {
   return e.json(200, {
     itens: itens,
     total: itens.length,
-    minhas_areas: minhasAreas,
+    minha_area: minhaArea,
     ve_tudo: veTudo,
   })
 })
