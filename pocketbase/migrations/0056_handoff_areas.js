@@ -153,8 +153,10 @@ migrate(
     for (const [acao, papel] of novas) {
       if (existentes.indexOf(acao) >= 0) continue
       const r = new Record(alc)
+      r.set('superficie', 'handoff')
       r.set('acao', acao)
       r.set('papel_minimo', papel)
+      r.set('fonte', 'T-F4-005 (SPEC-4-003) — encaminhamento para as áreas')
       app.save(r)
     }
     console.log('0056: handoffs, areas_handoff, users.areas e 4 alçadas criadas')
