@@ -73,6 +73,8 @@ migrate(
           { name: 'ordem', type: 'number', required: false, min: 0, onlyInt: true },
           { name: 'ativo', type: 'bool', required: false },
           { name: 'observacao', type: 'text', required: false, max: 1000 },
+          { name: 'created', type: 'autodate', onCreate: true, onUpdate: false },
+          { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true },
         ],
         indexes: [
           'CREATE UNIQUE INDEX idx_areas_handoff_codigo ON areas_handoff (codigo)',
@@ -126,6 +128,8 @@ migrate(
           { name: 'enviado_por', type: 'text', required: false, max: 200 },
           { name: 'enviado_em', type: 'date', required: false },
           { name: 'rodada', type: 'number', required: false, min: 1, onlyInt: true },
+          { name: 'created', type: 'autodate', onCreate: true, onUpdate: false },
+          { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true },
         ],
         indexes: [
           'CREATE UNIQUE INDEX idx_handoff_id ON handoffs (handoff_id)',

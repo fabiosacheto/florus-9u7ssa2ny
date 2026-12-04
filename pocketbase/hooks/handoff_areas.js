@@ -73,7 +73,7 @@ routerAdd('GET', '/handoff-pedido', (e) => {
     handoffs = $app.findRecordsByFilter(
       'handoffs',
       "pedido_id = '" + pedSeg + "'",
-      '-created',
+      'pedido_id,area',
       200,
       0,
     )
@@ -276,7 +276,7 @@ routerAdd('POST', '/handoff/enviar', (e) => {
       const lista = $app.findRecordsByFilter(
         'handoffs',
         "pedido_id = '" + pedSeg + "' && area = '" + arSeg + "' && estado != 'recusado'",
-        '-created',
+        'pedido_id',
         5,
         0,
       )
@@ -546,7 +546,7 @@ routerAdd('GET', '/handoff-minhas', (e) => {
 
   let lista = []
   try {
-    lista = $app.findRecordsByFilter('handoffs', "estado != ''", '-created', 300, 0)
+    lista = $app.findRecordsByFilter('handoffs', "estado != ''", 'pedido_id', 300, 0)
   } catch (err) {
     return e.json(500, {
       error: 'Não consegui ler os encaminhamentos.',
