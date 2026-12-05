@@ -5,26 +5,19 @@
 // documento" — Vendas, Financeiro, Regulatório, P&D/Laboratório, Área Técnica, PCP, Produção,
 // Envase, Compras/Estoque, Logística. A lista é CONFIGURÁVEL (`areas_handoff`), não enum fixo.
 //
-// O QUE O ENCAMINHAMENTO FAZ: leva para cada área o que ela precisa receber para começar, com
-// responsável e prazo; a área ACEITA ou RECUSA COM MOTIVO; a recusa volta para quem encaminhou.
-// Nada avança sem aceite (RN-4.011).
-//
-// O QUE ELE NÃO FAZ: não inventa o fluxo interno de nenhuma área (RN-4.015 — sem responsável, a
-// área aparece como PENDÊNCIA NOMEADA), não envia mensagem ao cliente, não negocia, não altera
-// preço, não emite NF. Atraso, escalonamento, timeout e reabertura são a T-F4-006.
-//
-// CADA PESSOA ESTÁ EM UMA ÁREA (`users.areas`, maxSelect 1). Não se cria papel novo: a precedência
-// vendedor → gestor → admin está provada e um papel desconhecido é negado antes do hook.
+// CONSIDERAÇÃO DELE NO MESMO DIA, depois de testar: "cada área deve receber a proposta para saber
+// exatamente o que o cliente comprou e o que a Florus deve fazer. Para as áreas que não têm relação
+// com o comercial ou o financeiro, não é necessário informar valores."
+// E sobre a trava: "Sim — regra no servidor: a área sem permissão recebe erro ao pedir os valores."
 //
 // LIÇÕES APLICADAS (cada uma custou uma task):
 //   • UM HOOK POR ARQUIVO, tudo INLINE (o JSVM não carrega função no topo).
 //   • `findRecordsByFilter` com bind volta vazio no hook — o filtro é montado com o valor embutido.
 //   • `e.next()` não devolve os campos gravados.
-//   • `catch` vazio transforma falha de leitura em "nenhum dado" — aqui a falha é DITA.
-//   • RLS nega antes do hook, portanto as regras que exigem motivo vivem no hook.
+//   • `catch` vazio esconde falha de leitura — aqui a falha é DITA.
+//   • Coleção nova precisa de `created`/`updated`, senão todo sort por data quebra (migration 0058).
 
 // ================================================================ LEITURA DO PEDIDO
-// O que já foi encaminhado, por área, e o que falta. O pacote é montado do PEDIDO REAL.
 routerAdd('GET', '/handoff-pedido', (e) => {
   const auth = e.auth
   if (!auth) return e.json(401, { error: 'Faça login para ver o encaminhamento.' })
@@ -43,7 +36,6 @@ routerAdd('GET', '/handoff-pedido', (e) => {
   }
   if (!pedidoId) return e.json(400, { error: 'Informe o pedido.' })
 
-  // o pedido precisa existir e o vendedor só vê o dele
   let pedido = null
   try {
     pedido = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoId)
@@ -56,7 +48,6 @@ routerAdd('GET', '/handoff-pedido', (e) => {
     return e.json(403, { error: 'Você só encaminha os seus próprios pedidos.' })
   }
 
-  // ---- catálogo de áreas (configurável) ----
   let areas = []
   try {
     areas = $app.findRecordsByFilter('areas_handoff', 'ativo = true', 'ordem', 100, 0)
@@ -84,7 +75,6 @@ routerAdd('GET', '/handoff-pedido', (e) => {
     })
   }
 
-  // índice por área para não devolver lista solta
   const porArea = {}
   for (const h of handoffs) {
     const a = h.getString('area')
@@ -92,7 +82,6 @@ routerAdd('GET', '/handoff-pedido', (e) => {
     porArea[a].push(h)
   }
 
-  // ---- o que o pedido realmente tem, para montar o pacote ----
   const produtos = []
   try {
     const arr = JSON.parse(pedido.getString('produtos') || '[]')
@@ -109,14 +98,13 @@ routerAdd('GET', '/handoff-pedido', (e) => {
     }
   } catch (_) {}
 
-  // amostra: o que o cliente aprovou (Fase 4)
   const amostras = { aprovadas: 0, recusadas: 0, ultima: '' }
   try {
     const pedSeg = String(pedidoId).replace(/'/g, "\\'")
     const ace = $app.findRecordsByFilter(
       'amostras_aceite',
       "pedido_id = '" + pedSeg + "'",
-      '-created',
+      'pedido_id',
       50,
       0,
     )
@@ -140,10 +128,10 @@ routerAdd('GET', '/handoff-pedido', (e) => {
       codigo: codigo,
       nome: a.getString('nome'),
       ordem: a.getInt('ordem') || 0,
+      ve_valor: a.getBool('ve_valor') === true,
       pacote_padrao: a.getString('pacote') || '',
       responsavel_padrao: a.getString('responsavel_padrao') || '',
       prazo_padrao_dias: a.getInt('prazo_padrao_dias') || 0,
-      // a área só vê o que é dela; gestor e admin veem tudo
       pode_ver: veTudo || minhaArea === codigo,
       tem_responsavel: !!(a.getString('responsavel_padrao') || '').trim(),
       handoff: ativo
@@ -188,8 +176,6 @@ routerAdd('GET', '/handoff-pedido', (e) => {
 })
 
 // ================================================================ ENVIAR
-// Gestor/admin encaminha. Monta o pacote do pedido REAL e grava um handoff por área.
-// Uma área sem responsável NÃO é enviada: fica como pendência nomeada (RN-4.015).
 routerAdd('POST', '/handoff/enviar', (e) => {
   const auth = e.auth
   if (!auth) return e.json(401, { error: 'Faça login.' })
@@ -214,7 +200,6 @@ routerAdd('POST', '/handoff/enviar', (e) => {
     return e.json(400, { error: 'Escolha pelo menos uma área para encaminhar.' })
   }
 
-  // ---- alçada (fail-closed) ----
   const ordem = { vendedor: 1, gestor: 2, admin: 3 }
   let al = null
   try {
@@ -259,7 +244,6 @@ routerAdd('POST', '/handoff/enviar', (e) => {
       responsaveis[codigo] || area.getString('responsavel_padrao') || '',
     ).trim()
     if (!responsavel) {
-      // RN-4.015 — não inventa fluxo nem dono: fica pendência nomeada
       recusados.push({
         area: codigo,
         motivo: 'Sem responsável definido — a área fica como pendência nomeada com dono.',
@@ -268,7 +252,6 @@ routerAdd('POST', '/handoff/enviar', (e) => {
       continue
     }
 
-    // já existe encaminhamento ativo para esta área? (CA-4-014 — sem duplicidade)
     let jaExiste = null
     try {
       const pedSeg = String(pedidoId).replace(/'/g, "\\'")
@@ -294,14 +277,12 @@ routerAdd('POST', '/handoff/enviar', (e) => {
       continue
     }
 
-    // ---- o pacote: o que o gestor escreveu, ou o padrão da área ----
     let pacote = String(pacotes[codigo] || '').trim()
     if (!pacote) pacote = String(area.getString('pacote') || '')
 
     const dias = Number(prazos[codigo] || area.getInt('prazo_padrao_dias') || 0)
     const prazoEm = dias > 0 ? new Date(Date.now() + dias * 24 * 60 * 60 * 1000).toISOString() : ''
 
-    // número do handoff: conferido um a um (o filtro não é confiável no hook)
     let numero = ''
     try {
       const total = $app.countRecords('handoffs')
@@ -320,6 +301,92 @@ routerAdd('POST', '/handoff/enviar', (e) => {
       numero = ''
     }
     if (!numero) numero = 'HND-2026-' + String(Date.now()).slice(-6)
+
+    // ---- DOCUMENTO: a proposta vai no pacote. Duas versões; o valor só na linha que a área
+    // sem permissão não consegue ler (trava no servidor).
+    let documentoCom = ''
+    let documentoSem = ''
+    let propostaId = ''
+    let propostaVersao = 0
+    try {
+      const pedSeg2 = String(pedidoId).replace(/'/g, "\\'")
+      const props = $app.findRecordsByFilter(
+        'propostas',
+        "pedido_id = '" + pedSeg2 + "' && substituido_por = ''",
+        'pedido_id',
+        5,
+        0,
+      )
+      if (props.length > 0) {
+        const prop = props[0]
+        propostaId = prop.getString('proposta_id')
+        propostaVersao = prop.getInt('versao') || 1
+        let blocos = []
+        try {
+          blocos = JSON.parse(prop.getString('blocos') || '[]')
+        } catch (_) {
+          blocos = []
+        }
+        if (!Array.isArray(blocos)) blocos = []
+        const linhaSep = '—'.repeat(48)
+        let semValor =
+          'PROPOSTA ' + propostaId + ' (versão ' + propostaVersao + ')\n' + linhaSep + '\n'
+        let comValor =
+          'PROPOSTA ' + propostaId + ' (versão ' + propostaVersao + ')\n' + linhaSep + '\n'
+        for (const b of blocos) {
+          const nome = String(b.bloco || '')
+          const corpo = String(b.corpo || '')
+          if (!corpo) continue
+          const titulo = String(b.titulo || nome).toUpperCase()
+          if (nome === 'investimento') {
+            comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
+            continue
+          }
+          if (nome === 'condicoes') {
+            comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
+            semValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
+            continue
+          }
+          semValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
+          comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
+        }
+        try {
+          const prods = JSON.parse(prop.getString('produtos') || '[]')
+          if (Array.isArray(prods) && prods.length > 0) {
+            let tabSem = '\n== PRODUTOS DESTA PROPOSTA ==\n'
+            let tabCom = '\n== PRODUTOS DESTA PROPOSTA ==\n'
+            for (const pr of prods) {
+              const base =
+                '- ' +
+                String(pr.produto || '') +
+                ' · ' +
+                String(pr.tamanho || '') +
+                ' · ' +
+                String(pr.quantidade || '') +
+                ' un.\n'
+              tabSem += base
+              tabCom +=
+                base +
+                (pr.objetivo_custo
+                  ? '  objetivo de custo: R$ ' + String(pr.objetivo_custo) + '\n'
+                  : '')
+            }
+            semValor += tabSem
+            comValor += tabCom
+          }
+        } catch (_) {}
+        documentoCom = comValor
+        documentoSem = semValor
+      }
+    } catch (err) {
+      console.error('handoff_areas: falha ao montar o documento: ' + String(err))
+    }
+    if (documentoSem) {
+      documentoSem = pacote + '\n\n' + '='.repeat(48) + '\n\n' + documentoSem
+    }
+    if (documentoCom) {
+      documentoCom = pacote + '\n\n' + '='.repeat(48) + '\n\n' + documentoCom
+    }
 
     const col = $app.findCollectionByNameOrId('handoffs')
     const h = new Record(col)
@@ -346,6 +413,35 @@ routerAdd('POST', '/handoff/enviar', (e) => {
     } catch (err) {
       recusados.push({ area: codigo, motivo: 'Não foi possível gravar: ' + String(err) })
       continue
+    }
+    // ---- grav(e) o documento entregue: a versão que ESTA área pode ver ----
+    try {
+      const colD = $app.findCollectionByNameOrId('handoff_documentos')
+      const veValor = area.getBool('ve_valor') === true
+      const d1 = new Record(colD)
+      d1.set('handoff_record', h.id)
+      d1.set('handoff_id', numero)
+      d1.set('pedido_id', pedidoId)
+      d1.set('proposta_id', propostaId)
+      d1.set('proposta_versao', propostaVersao)
+      d1.set('area', codigo)
+      d1.set('versao', veValor ? 'com_valor' : 'sem_valor')
+      d1.set('documento', veValor ? documentoCom || documentoSem : documentoSem)
+      $app.save(d1)
+      if (veValor && documentoSem) {
+        const d2 = new Record(colD)
+        d2.set('handoff_record', h.id)
+        d2.set('handoff_id', numero)
+        d2.set('pedido_id', pedidoId)
+        d2.set('proposta_id', propostaId)
+        d2.set('proposta_versao', propostaVersao)
+        d2.set('area', codigo)
+        d2.set('versao', 'sem_valor')
+        d2.set('documento', documentoSem)
+        $app.save(d2)
+      }
+    } catch (err) {
+      console.error('handoff_areas: falha ao gravar o documento: ' + String(err))
     }
 
     // trilha
@@ -397,189 +493,5 @@ routerAdd('POST', '/handoff/enviar', (e) => {
     enviados: enviados,
     recusados: recusados,
     mensagem: mensagem,
-  })
-})
-
-// ================================================================ ACEITAR / RECUSAR / CONCLUIR
-// Só quem é da área age nela. Recusa exige motivo e devolve ao responsável (RN-4.012).
-routerAdd('POST', '/handoff/decidir', (e) => {
-  const auth = e.auth
-  if (!auth) return e.json(401, { error: 'Faça login.' })
-  const papel = auth.get('role') || ''
-  const atorNome = auth.get('name') || auth.get('email') || ''
-  const minhaArea = String(auth.get('areas') || '')
-  const veTudo = papel === 'gestor' || papel === 'admin'
-
-  let body = {}
-  try {
-    body = e.requestInfo().body || {}
-  } catch (_) {
-    body = {}
-  }
-  const handoffRecord = String(body.handoff || '').trim()
-  const acao = String(body.acao || '').trim() // aceitar | recusar | concluir
-  const motivo = String(body.motivo || '').trim()
-
-  if (!handoffRecord) return e.json(400, { error: 'Informe o encaminhamento.' })
-  if (['aceitar', 'recusar', 'concluir'].indexOf(acao) < 0) {
-    return e.json(400, { error: 'Ação inválida: use aceitar, recusar ou concluir.' })
-  }
-  if (acao === 'recusar' && motivo.length < 10) {
-    return e.json(400, {
-      error:
-        'Recusar exige motivo, com pelo menos 10 caracteres — é ele que volta para o responsável.',
-    })
-  }
-
-  let h = null
-  try {
-    h = $app.findRecordById('handoffs', handoffRecord)
-  } catch (_) {
-    return e.json(404, { error: 'Encaminhamento não encontrado.' })
-  }
-
-  const area = h.getString('area')
-  // PERMISSÃO: a área decide o dela; gestor/admin podem tudo
-  if (!veTudo && minhaArea !== area) {
-    return e.json(403, {
-      error:
-        'Este encaminhamento é da área "' +
-        (h.getString('area_nome') || area) +
-        '" e você não pertence a ela.',
-    })
-  }
-
-  const estadoAntes = h.getString('estado') || 'enviado'
-
-  // transição válida, não livre
-  if (acao === 'aceitar' && estadoAntes !== 'enviado') {
-    return e.json(409, {
-      error: 'Só se aceita encaminhamento no estado "enviado" (este está "' + estadoAntes + '").',
-    })
-  }
-  if (acao === 'concluir' && estadoAntes !== 'aceito') {
-    return e.json(409, {
-      error: 'Só se conclui encaminhamento aceito pela área (este está "' + estadoAntes + '").',
-    })
-  }
-  if (acao === 'recusar' && (estadoAntes === 'concluido' || estadoAntes === 'recusado')) {
-    return e.json(409, { error: 'Este encaminhamento já foi encerrado (' + estadoAntes + ').' })
-  }
-
-  const agora = new Date().toISOString()
-  if (acao === 'aceitar') {
-    h.set('estado', 'aceito')
-    h.set('aceito_por', atorNome)
-    h.set('aceito_em', agora)
-  } else if (acao === 'concluir') {
-    h.set('estado', 'concluido')
-    h.set('concluido_por', atorNome)
-    h.set('concluido_em', agora)
-  } else {
-    h.set('estado', 'recusado')
-    h.set('motivo_recusa', motivo)
-    h.set('devolvido_a', h.getString('enviado_por') || 'quem encaminhou')
-    h.set('devolvido_em', agora)
-  }
-  try {
-    $app.save(h)
-  } catch (err) {
-    return e.json(500, {
-      error: 'Não foi possível registrar a decisão. Nada foi alterado.',
-      detalhe: String(err),
-    })
-  }
-
-  // trilha
-  try {
-    const colA = $app.findCollectionByNameOrId('auditoria')
-    const ev = new Record(colA)
-    ev.set(
-      'event_id',
-      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
-    )
-    ev.set('ator_id', auth.id)
-    ev.set('ator_nome', atorNome)
-    ev.set('ator_papel', papel)
-    ev.set('acao', acao + '_handoff')
-    ev.set('campo', 'estado')
-    ev.set('antes', estadoAntes)
-    ev.set('depois', h.getString('estado'))
-    ev.set(
-      'motivo',
-      acao === 'recusar' ? motivo : 'Decisão da área ' + (h.getString('area_nome') || area),
-    )
-    ev.set('versao', 0)
-    ev.set('resultado', 'permitido')
-    ev.set('pedido_id_ref', h.getString('pedido_id'))
-    $app.save(ev)
-  } catch (err) {
-    console.error('handoff_areas: falha na Trilha (decidir): ' + String(err))
-  }
-
-  const mensagens = {
-    aceitar: 'Encaminhamento aceito. A área assumiu com o prazo combinado.',
-    recusar:
-      'Recusa registrada. Voltou para ' +
-      (h.getString('devolvido_a') || 'quem encaminhou') +
-      ' com o motivo.',
-    concluir: 'Encaminhamento concluído pela área.',
-  }
-  return e.json(200, {
-    ok: true,
-    estado: h.getString('estado'),
-    mensagem: mensagens[acao],
-  })
-})
-
-// ================================================================ MINHAS ÁREAS
-// A caixa de entrada da pessoa: o que está esperando a área dela.
-routerAdd('GET', '/handoff-minhas', (e) => {
-  const auth = e.auth
-  if (!auth) return e.json(401, { error: 'Faça login.' })
-  const papel = auth.get('role') || ''
-  const minhaArea = String(auth.get('areas') || '')
-  const veTudo = papel === 'gestor' || papel === 'admin'
-  if (!veTudo && !minhaArea) {
-    return e.json(200, { itens: [], total: 0, mensagem: 'Você não está em nenhuma área.' })
-  }
-
-  let lista = []
-  try {
-    lista = $app.findRecordsByFilter('handoffs', "estado != ''", 'pedido_id', 300, 0)
-  } catch (err) {
-    return e.json(500, {
-      error: 'Não consegui ler os encaminhamentos.',
-      detalhe: String(err),
-    })
-  }
-
-  const itens = []
-  for (const h of lista) {
-    const area = h.getString('area')
-    if (!veTudo && minhaArea !== area) continue
-    itens.push({
-      record_id: h.id,
-      handoff_id: h.getString('handoff_id'),
-      pedido_id: h.getString('pedido_id'),
-      cliente_nome: h.getString('cliente_nome') || '',
-      area: area,
-      area_nome: h.getString('area_nome') || '',
-      estado: h.getString('estado') || 'enviado',
-      responsavel: h.getString('responsavel') || '',
-      prazo_em: String(h.getString('prazo_em') || ''),
-      pacote: h.getString('pacote') || '',
-      enviado_por: h.getString('enviado_por') || '',
-      enviado_em: String(h.getString('enviado_em') || ''),
-      motivo_recusa: h.getString('motivo_recusa') || '',
-      devolvido_a: h.getString('devolvido_a') || '',
-    })
-  }
-
-  return e.json(200, {
-    itens: itens,
-    total: itens.length,
-    minha_area: minhaArea,
-    ve_tudo: veTudo,
   })
 })
