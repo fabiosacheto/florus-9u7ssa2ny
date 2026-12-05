@@ -25,6 +25,8 @@ import {
   BadgeCheck,
   Building2,
   CheckCircle2,
+  FileText,
+  Loader2,
   RefreshCw,
   Send,
   UserRound,
@@ -55,6 +57,7 @@ interface AreaLinha {
   pacote_padrao: string
   responsavel_padrao: string
   prazo_padrao_dias: number
+  ve_valor: boolean
   pode_ver: boolean
   tem_responsavel: boolean
   handoff: HandoffAtivo | null
@@ -116,6 +119,48 @@ export default function HandoffAreas({ pedidoId }: Props) {
   const [decidindo, setDecidindo] = useState('')
   const [motivoRecusa, setMotivoRecusa] = useState('')
   const [erroDecisao, setErroDecisao] = useState('')
+
+  // documento que a área recebeu (a proposta, com ou sem valor conforme a área)
+  const [docAberto, setDocAberto] = useState('')
+  const [docTexto, setDocTexto] = useState<Record<string, string>>({})
+  const [docVersao, setDocVersao] = useState<Record<string, string>>({})
+  const [docAviso, setDocAviso] = useState<Record<string, string>>({})
+  const [docErro, setDocErro] = useState<Record<string, string>>({})
+  const [docCarregando, setDocCarregando] = useState('')
+
+  async function abrirDocumento(handoffRecord: string) {
+    if (docAberto === handoffRecord) {
+      setDocAberto('')
+      return
+    }
+    setDocAberto(handoffRecord)
+    setDocCarregando(handoffRecord)
+    setDocErro((m) => ({ ...m, [handoffRecord]: '' }))
+    try {
+      const r = await pb.send<{
+        documento: string
+        versao_entregue: string
+        aviso: string
+        tem_documento: boolean
+        proposta_id: string
+      }>(`/handoff-documento?handoff=${encodeURIComponent(handoffRecord)}`, { method: 'GET' })
+      setDocTexto((m) => ({ ...m, [handoffRecord]: r.documento || '' }))
+      setDocVersao((m) => ({ ...m, [handoffRecord]: r.versao_entregue || '' }))
+      setDocAviso((m) => ({ ...m, [handoffRecord]: r.aviso || '' }))
+      if (!r.tem_documento) {
+        setDocErro((m) => ({
+          ...m,
+          [handoffRecord]:
+            'Este encaminhamento ainda não tem documento: a proposta não estava pronta quando ele foi enviado.',
+        }))
+      }
+    } catch (e) {
+      const msg = (e as { message?: string })?.message || 'Não consegui ler o documento.'
+      setDocErro((m) => ({ ...m, [handoffRecord]: msg }))
+    } finally {
+      setDocCarregando('')
+    }
+  }
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -443,6 +488,64 @@ export default function HandoffAreas({ pedidoId }: Props) {
                       </p>
                     )}
                     {h.aceito_por && <p className="text-emerald-800">Aceito por {h.aceito_por}</p>}
+
+                    {/* O QUE A ÁREA RECEBEU — a proposta, com ou sem valores conforme a área.
+                        O valor não está escondido aqui: ele mora numa versão que esta área não
+                        consegue ler, e o servidor devolve erro se ela pedir. */}
+                    <div className="mt-1 rounded border border-slate-300 bg-slate-50 p-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="text-[11px] font-semibold text-slate-800">
+                          O que esta área recebeu
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 bg-white text-[11px]"
+                          onClick={() => abrirDocumento(h.record_id)}
+                          disabled={docCarregando === h.record_id}
+                        >
+                          {docCarregando === h.record_id ? (
+                            <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                          ) : (
+                            <FileText className="mr-1 h-3 w-3" />
+                          )}
+                          {docAberto === h.record_id ? 'Fechar o documento' : 'Ver o documento'}
+                        </Button>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        A orientação desta área e a proposta do pedido.{' '}
+                        {a.ve_valor
+                          ? 'Esta área vê os valores.'
+                          : 'Esta área recebe a proposta sem os valores.'}
+                      </p>
+                      {docAberto === h.record_id && (
+                        <div className="mt-1">
+                          {docErro[h.record_id] && (
+                            <p className="rounded border border-rose-200 bg-rose-50 p-1 text-[11px] text-rose-900">
+                              {docErro[h.record_id]}
+                            </p>
+                          )}
+                          {docAviso[h.record_id] && (
+                            <p className="mb-1 rounded border border-amber-200 bg-amber-50 p-1 text-[11px] text-amber-900">
+                              {docAviso[h.record_id]}
+                            </p>
+                          )}
+                          {docVersao[h.record_id] && !docErro[h.record_id] && (
+                            <p className="mb-1 text-[11px] font-medium text-slate-700">
+                              Versão entregue:{' '}
+                              {docVersao[h.record_id] === 'com_valor'
+                                ? 'com valores'
+                                : 'sem valores'}
+                            </p>
+                          )}
+                          {docTexto[h.record_id] ? (
+                            <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded border bg-white p-2 font-sans text-[11px] leading-relaxed text-neutral-800">
+                              {docTexto[h.record_id]}
+                            </pre>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
 
                     {/* ações da área — só para quem é da área ou gestor/admin */}
                     {a.pode_ver && h.estado !== 'concluido' && h.estado !== 'recusado' && (
