@@ -133,8 +133,9 @@ routerAdd('POST', '/handoff/decidir', (e) => {
 
 // ================================================================ REGERAR O DOCUMENTO ENTREGUE
 // Conserta encaminhamentos enviados ANTES de a montagem estar certa. Defeito de 04/12/2026:
-// o bloco de CONDIÇÕES levava R$ 34.000,00 e R$ 8.500,00 para a área operacional, e o marcador
-// {{amostras_aprovadas}} saía cru. Só gestor/admin; não muda o estado do encaminhamento.
+// o bloco de CONDIÇÕES levava R$ 34.000,00 e R$ 8.500,00 para a área operacional; o marcador
+// {{amostras_aprovadas}} saía cru; e a lista de escopo ficava com buraco na numeração.
+// Só gestor/admin; não muda o estado do encaminhamento.
 routerAdd('POST', '/handoff/regerar-documento', (e) => {
   const auth = e.auth
   if (!auth) return e.json(401, { error: 'Faça login.' })
@@ -176,21 +177,49 @@ routerAdd('POST', '/handoff/regerar-documento', (e) => {
   const propostaId = prop.getString('proposta_id')
   const propostaVersao = prop.getInt('versao') || 1
 
-  // tira de uma linha qualquer coisa que seja dinheiro
   const tiraDinheiro = (texto) => {
+    const ehDinheiro = (l) =>
+      l.indexOf('R$') >= 0 ||
+      /\d{1,3}(\.\d{3})*,\d{2}/.test(l) ||
+      /\bsinal\b/i.test(l) ||
+      /\bpagamento\b/i.test(l) ||
+      /\bcr[eé]dito\b/i.test(l) ||
+      /\bvalor restante\b/i.test(l) ||
+      /\bparcela\b/i.test(l) ||
+      /\bPIX\b/i.test(l) ||
+      /\bfavorecido\b/i.test(l)
+
     const saida = []
-    for (const l of String(texto).split('\n')) {
-      const temDinheiro =
-        l.indexOf('R$') >= 0 ||
-        /\d{1,3}(\.\d{3})*,\d{2}/.test(l) ||
-        /\bsinal\b/i.test(l) ||
-        /\bpagamento\b/i.test(l) ||
-        /\bcr[eé]dito\b/i.test(l) ||
-        /\bvalor restante\b/i.test(l) ||
-        /\bparcela\b/i.test(l)
-      if (!temDinheiro) saida.push(l)
+    const linhas = String(texto).split('\n')
+    for (let i = 0; i < linhas.length; i++) {
+      const l = linhas[i]
+      if (ehDinheiro(l)) continue
+      // título órfão: linha em MAIÚSCULAS que perdeu todo o conteúdo abaixo
+      const ehTitulo = /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9 ,.\-\/]{6,}$/.test(l.trim()) && l.trim().length > 5
+      if (ehTitulo) {
+        let temConteudo = false
+        for (let j = i + 1; j < linhas.length; j++) {
+          const n = linhas[j].trim()
+          if (!n) continue
+          if (/^[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9 ,.\-\/]{6,}$/.test(n) && n.length > 5) break
+          if (!ehDinheiro(linhas[j])) {
+            temConteudo = true
+          }
+          break
+        }
+        if (!temConteudo) continue
+      }
+      saida.push(l)
     }
-    return saida
+    // RENUMERA a lista: sem os passos de dinheiro, a sequência não pode ficar com buraco
+    let n = 0
+    const renumerada = saida.map((l) => {
+      const m = l.match(/^\s*(\d+)\.\s+(.*)$/)
+      if (!m) return l
+      n++
+      return String(n) + '. ' + m[2]
+    })
+    return renumerada
       .join('\n')
       .replace(/\n{3,}/g, '\n\n')
       .trim()
@@ -358,8 +387,8 @@ routerAdd('POST', '/handoff/regerar-documento', (e) => {
     ev.set('ator_papel', papel)
     ev.set('acao', 'regerar_documento_handoff')
     ev.set('campo', 'documento')
-    ev.set('antes', 'vazamento de valores e marcador cru')
-    ev.set('depois', 'valores fora da versao sem valor; amostras preenchidas')
+    ev.set('antes', 'vazamento de valores, marcador cru e numeracao com buraco')
+    ev.set('depois', 'sem valores, amostras preenchidas e lista renumerada')
     ev.set(
       'motivo',
       'Correção do documento entregue — defeito apontado pelo champion em 04/12/2026',

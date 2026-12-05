@@ -7,8 +7,8 @@
 //     financeiro, não é necessário informar valores."
 //   • "regra no servidor: a área sem permissão recebe erro ao pedir os valores."
 //   • DEPOIS DO TESTE DELE: o bloco de CONDIÇÕES levava R$ 34.000,00 e R$ 8.500,00 para a área
-//     operacional (vazamento) e o marcador {{amostras_aprovadas}} saía cru no documento.
-//     Corrigido aqui: tiraDinheiro() nos blocos que não são investimento, e o marcador vira TABELA.
+//     operacional; o marcador {{amostras_aprovadas}} saía cru; e ao tirar os passos de dinheiro do
+//     ESCOPO a lista ficava com buraco na numeração (6 e 17 sumiam). Tudo corrigido aqui.
 //
 // LIÇÕES APLICADAS: um hook por arquivo e tudo INLINE; filtro montado com o valor embutido;
 // e.next() não devolve campo gravado; catch vazio esconde falha (aqui a falha é DITA).
@@ -298,30 +298,52 @@ routerAdd('POST', '/handoff/enviar', (e) => {
     }
     if (!numero) numero = 'HND-2026-' + String(Date.now()).slice(-6)
 
-    // ---- DOCUMENTO: a proposta vai no pacote, em duas versões ----
     let documentoCom = ''
     let documentoSem = ''
     let propostaId = ''
     let propostaVersao = 0
 
-    // TIRA O DINHEIRO DE UMA LINHA, preservando o texto que não é valor.
-    // Motivo: o bloco de CONDIÇÕES trazia o sinal de R$ 34.000,00 e o restante de R$ 8.500,00 —
-    // a área operacional recebia esses números (defeito achado pelo champion em 04/12/2026).
+    // TIRA O DINHEIRO DE UMA LINHA, preservando o texto que não é valor, e RENUMERA a lista
+    // (sem os passos de pagamento, a sequência não pode ficar com buraco).
     const tiraDinheiro = (texto) => {
+      const ehDinheiro = (l) =>
+        l.indexOf('R$') >= 0 ||
+        /\d{1,3}(\.\d{3})*,\d{2}/.test(l) ||
+        /\bsinal\b/i.test(l) ||
+        /\bpagamento\b/i.test(l) ||
+        /\bcr[eé]dito\b/i.test(l) ||
+        /\bvalor restante\b/i.test(l) ||
+        /\bparcela\b/i.test(l) ||
+        /\bPIX\b/i.test(l) ||
+        /\bfavorecido\b/i.test(l)
+
       const saida = []
-      for (const l of String(texto).split('\n')) {
-        const temDinheiro =
-          l.indexOf('R$') >= 0 ||
-          /\d{1,3}(\.\d{3})*,\d{2}/.test(l) ||
-          /\bsinal\b/i.test(l) ||
-          /\bpagamento\b/i.test(l) ||
-          /\bcredito\b/i.test(l) ||
-          /\bcrédito\b/i.test(l) ||
-          /\bvalor restante\b/i.test(l) ||
-          /\bparcela\b/i.test(l)
-        if (!temDinheiro) saida.push(l)
+      const linhas = String(texto).split('\n')
+      for (let i = 0; i < linhas.length; i++) {
+        const l = linhas[i]
+        if (ehDinheiro(l)) continue
+        const ehTitulo = /^[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9 ,.\-\/]{6,}$/.test(l.trim()) && l.trim().length > 5
+        if (ehTitulo) {
+          let temConteudo = false
+          for (let j = i + 1; j < linhas.length; j++) {
+            const n = linhas[j].trim()
+            if (!n) continue
+            if (/^[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9 ,.\-\/]{6,}$/.test(n) && n.length > 5) break
+            if (!ehDinheiro(linhas[j])) temConteudo = true
+            break
+          }
+          if (!temConteudo) continue
+        }
+        saida.push(l)
       }
-      return saida
+      let n = 0
+      const renumerada = saida.map((l) => {
+        const m = l.match(/^\s*(\d+)\.\s+(.*)$/)
+        if (!m) return l
+        n++
+        return String(n) + '. ' + m[2]
+      })
+      return renumerada
         .join('\n')
         .replace(/\n{3,}/g, '\n\n')
         .trim()
@@ -348,8 +370,7 @@ routerAdd('POST', '/handoff/enviar', (e) => {
         }
         if (!Array.isArray(blocos)) blocos = []
 
-        // ---- AMOSTRAS APROVADAS: o marcador vira TABELA.
-        // Ele saiu cru no teste do champion (04/12). Marcador no documento entregue é defeito.
+        // o marcador {{amostras_aprovadas}} vira TABELA — marcador cru é defeito
         let tabelaAmostras = 'Nenhuma amostra aprovada registrada até o envio desta proposta.'
         try {
           const aceites = $app.findRecordsByFilter(
@@ -392,7 +413,6 @@ routerAdd('POST', '/handoff/enviar', (e) => {
             comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
             continue
           }
-          // nos demais blocos, a versão SEM valor perde as linhas que carregam dinheiro
           semValor += '\n== ' + titulo + ' ==\n' + tiraDinheiro(corpo) + '\n'
           comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
         }
@@ -423,10 +443,8 @@ routerAdd('POST', '/handoff/enviar', (e) => {
           }
         } catch (_) {}
 
-        // o marcador vira a tabela nas DUAS versões (lote e validade não são preço)
         comValor = comValor.split('{{amostras_aprovadas}}').join(tabelaAmostras)
         semValor = semValor.split('{{amostras_aprovadas}}').join(tabelaAmostras)
-        // GUARDA FINAL: nenhum marcador pode sobrar no documento entregue
         documentoCom = comValor.replace(/\{\{[^}]+\}\}/g, '(a preencher)')
         documentoSem = semValor.replace(/\{\{[^}]+\}\}/g, '(a preencher)')
       }
@@ -468,7 +486,7 @@ routerAdd('POST', '/handoff/enviar', (e) => {
       continue
     }
 
-    // ---- grava o documento entregue: SEMPRE as duas versões; a RLS decide quem lê cada uma ----
+    // SEMPRE as duas versões; a RLS decide quem lê cada uma
     try {
       const colD = $app.findCollectionByNameOrId('handoff_documentos')
       const ve = area.getBool('ve_valor') === true
