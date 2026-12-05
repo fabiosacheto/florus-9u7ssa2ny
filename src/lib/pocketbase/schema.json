@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T17:10:00.883Z",
+  "generatedAt": "2026-12-05T17:11:21.294Z",
   "collections": [
     {
       "name": "users",
@@ -57,21 +57,9 @@
         },
         {
           "name": "areas",
-          "type": "select",
+          "type": "text",
           "required": false,
-          "system": false,
-          "selectValues": [
-            "vendas",
-            "financeiro",
-            "regulatorio",
-            "pd_laboratorio",
-            "area_tecnica",
-            "pcp",
-            "producao",
-            "envase",
-            "compras_estoque",
-            "logistica"
-          ]
+          "system": false
         }
       ],
       "indexes": [

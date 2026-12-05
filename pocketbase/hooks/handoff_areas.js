@@ -314,7 +314,11 @@ routerAdd('POST', '/handoff/enviar', (e) => {
       const arSeg = String(codigo).replace(/'/g, "\\'")
       const lista = $app.findRecordsByFilter(
         'handoffs',
-        "pedido_id = '" + pedSeg + "' && area = '" + arSeg + "' && estado != 'recusado'",
+        "pedido_id = '" +
+          pedSeg +
+          "' && area = '" +
+          arSeg +
+          "' && estado != 'recusado' && estado != 'expirado'",
         'pedido_id',
         5,
         0,
