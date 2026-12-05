@@ -411,6 +411,102 @@ routerAdd('POST', '/handoff/regerar-documento', (e) => {
   })
 })
 
+// ================================================================ ARQUIVAR UM ENCAMINHAMENTO
+// Pedido do champion (05/12/2026): limpar os encaminhamentos de teste do pedido da Maria.
+// ARQUIVAR, nunca apagar — há documento entregue e evento na Trilha. A coleção tem updateRule
+// null (só superusuário), então a regra vive AQUI, no hook (a lição da T-F4-002).
+routerAdd('POST', '/handoff/arquivar', (e) => {
+  const auth = e.auth
+  if (!auth) return e.json(401, { error: 'Faça login.' })
+  const papel = auth.get('role') || ''
+  if (papel !== 'gestor' && papel !== 'admin') {
+    return e.json(403, { error: 'Arquivar encaminhamento é do gestor (ou admin).' })
+  }
+  let body = {}
+  try {
+    body = e.requestInfo().body || {}
+  } catch (_) {
+    body = {}
+  }
+  const handoffRecord = String(body.handoff || '').trim()
+  const motivo = String(body.motivo || '').trim()
+  const desarquivar = body.desarquivar === true
+  if (!handoffRecord) return e.json(400, { error: 'Informe o encaminhamento.' })
+  if (!desarquivar && motivo.length < 10) {
+    return e.json(400, { error: 'Para arquivar, escreva o motivo (mínimo 10 caracteres).' })
+  }
+
+  let h = null
+  try {
+    h = $app.findRecordById('handoffs', handoffRecord)
+  } catch (_) {
+    return e.json(404, { error: 'Encaminhamento não encontrado.' })
+  }
+
+  const antes = h.getBool('arquivado') === true
+  h.set('arquivado', !desarquivar)
+  h.set('motivo_arquivamento', desarquivar ? '' : motivo)
+  try {
+    $app.save(h)
+  } catch (err) {
+    return e.json(500, {
+      error: 'Não foi possível arquivar. Nada foi alterado.',
+      detalhe: String(err),
+    })
+  }
+
+  // o documento entregue sai junto da tela (só arquiva, não apaga)
+  try {
+    const hs = String(h.id).replace(/'/g, "\\'")
+    const docs = $app.findRecordsByFilter(
+      'handoff_documentos',
+      "handoff_record = '" + hs + "'",
+      'area',
+      10,
+      0,
+    )
+    for (const d of docs) {
+      d.set('arquivado', !desarquivar)
+      try {
+        $app.save(d)
+      } catch (_) {}
+    }
+  } catch (err) {
+    console.error('arquivar: documento nao acompanhou: ' + String(err))
+  }
+
+  // a Trilha registra a limpeza: quem, o quê e por quê
+  try {
+    const colA = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(colA)
+    ev.set(
+      'event_id',
+      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    )
+    ev.set('ator_id', auth.id)
+    ev.set('ator_nome', auth.get('name') || auth.get('email') || '')
+    ev.set('ator_papel', papel)
+    ev.set('acao', desarquivar ? 'desarquivar_handoff' : 'arquivar_handoff')
+    ev.set('campo', 'arquivado')
+    ev.set('antes', antes ? 'sim' : 'nao')
+    ev.set('depois', desarquivar ? 'nao' : 'sim')
+    ev.set('motivo', motivo || 'desarquivado pelo gestor')
+    ev.set('versao', 0)
+    ev.set('resultado', 'permitido')
+    ev.set('pedido_id_ref', h.getString('pedido_id'))
+    $app.save(ev)
+  } catch (_) {}
+
+  return e.json(200, {
+    ok: true,
+    arquivado: !desarquivar,
+    handoff_id: h.getString('handoff_id'),
+    mensagem: desarquivar
+      ? 'Encaminhamento ' + h.getString('handoff_id') + ' voltou a aparecer.'
+      : 'Encaminhamento ' + h.getString('handoff_id') + ' arquivado. Nada foi apagado.',
+  })
+})
+
 // ================================================================ MINHAS ÁREAS
 routerAdd('GET', '/handoff-minhas', (e) => {
   const auth = e.auth
