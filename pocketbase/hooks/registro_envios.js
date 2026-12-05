@@ -167,8 +167,7 @@ onRecordCreateRequest((e) => {
   //   1. contato do pedido  → pedido_id|nome-do-contato        (o caminho normal)
   //   2. sem nome           → pedido_id|tel:só-digitos  /  pedido_id|mail:e-mail
   //   3. sem pedido/contato → txt:texto-normalizado            (último recurso, declarado)
-  // O que o vendedor digitou continua gravado em `destinatario`: o fato do envio não é reescrito.
-  //
+  // O que o vendedor digitou continua gravado em `destinatario`: o fato do envio não é reescrito.  //
   // SEGUNDO DEFEITO, achado quando o TDD foi preparado: a checagem comparava a versão que vinha
   // NO PEDIDO DO NAVEGADOR (`r.getInt('documento_versao')`, sempre 0 no create) com a versão do
   // registro existente — ou seja, não negava NADA e quem barrava era o índice único do banco, com
@@ -196,6 +195,11 @@ onRecordCreateRequest((e) => {
   const versaoDoc = doc.getInt('versao') || 0
   let destinatarioChave = ''
   let destinatarioOrigem = 'texto'
+  const digitado = semAcento(destinatario)
+  const digitadoDigitos = soDigitos(destinatario)
+  const digitadoEmail = String(destinatario || '')
+    .toLowerCase()
+    .trim()
   const pedidoDoDoc = doc.getString('pedido_id')
   if (pedidoDoDoc) {
     let pedido = null
@@ -210,23 +214,41 @@ onRecordCreateRequest((e) => {
       const email = String(pedido.getString('contato_email') || '')
         .toLowerCase()
         .trim()
-      if (nomeContato) {
+      // O texto digitado é reconhecido como o contato do pedido por NOME, TELEFONE ou E-MAIL —
+      // é a rede B fazendo o seu trabalho. Quem casou, entra na chave do contato.
+      const casouNome =
+        nomeContato &&
+        (digitado === nomeContato ||
+          digitado.indexOf(nomeContato + ' ') === 0 ||
+          digitado.indexOf(' ' + nomeContato) > 0)
+      const casouTelefone =
+        celular && digitadoDigitos && celular.slice(-9) === digitadoDigitos.slice(-9)
+      const casouEmail = email && digitadoEmail === email
+      if (nomeContato && (casouNome || casouTelefone || casouEmail)) {
         destinatarioChave = pedidoDoDoc + '|' + nomeContato
         destinatarioOrigem = 'contato_pedido'
-      } else if (celular) {
+      } else if (casouTelefone) {
         destinatarioChave = pedidoDoDoc + '|tel:' + celular
         destinatarioOrigem = 'telefone'
-      } else if (email) {
+      } else if (casouEmail) {
         destinatarioChave = pedidoDoDoc + '|mail:' + email
         destinatarioOrigem = 'email'
+      } else if (digitado) {
+        // OUTRO DESTINATÁRIO: quem recebeu não é o contato do pedido (um diretor, um sócio).
+        // Isso é EXCEÇÃO DECLARADA e tem chave própria — bloqueá-la seria inventar uma regra
+        // que o processo não tem: é legítimo mandar a proposta para outra pessoa do cliente.
+        destinatarioChave = pedidoDoDoc + '|outro:' + digitado
+        destinatarioOrigem = 'texto'
       }
     }
   }
   if (!destinatarioChave) {
-    // Rede final: sem contato no pedido, a chave é o texto normalizado do próprio destinatário.
-    // Não é a solução — é o que evita bloquear um envio legítimo quando não há contato nenhum.
-    destinatarioChave = 'txt:' + semAcento(destinatario)
+    // Rede final: pedido sem contato nenhum. A chave é o texto normalizado do destinatário —
+    // evita bloquear um envio legítimo quando não há contato para vincular.
+    destinatarioChave = 'txt:' + digitado
+    destinatarioOrigem = 'texto'
   }
+
   r.set('destinatario_chave', destinatarioChave)
   r.set('destinatario_origem', destinatarioOrigem)
 
