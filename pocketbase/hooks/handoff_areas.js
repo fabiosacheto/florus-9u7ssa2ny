@@ -116,13 +116,22 @@ routerAdd('GET', '/handoff-pedido', (e) => {
 
   // ---- T-F4-006: o atraso de cada área é calculado AQUI (servidor), com a configuração
   // vigente. A tela não recalcula nada: dois lugares calculando dariam dois números.
-  const cfgH = { escalar_apos_dias: 1, expirar_apos_dias: 3, quem_reabre: 'gestor_area' }
+  const cfgH = {
+    prazo_padrao_dias: 5,
+    escalar_apos_dias: 1,
+    expirar_apos_dias: 3,
+    escalar_para: 'gestor_dono',
+    quem_reabre: 'gestor_area',
+  }
   try {
     const ch = $app.findFirstRecordByData('config_handoff', 'chave', 'handoff')
+    cfgH.prazo_padrao_dias = ch.getInt('prazo_padrao_dias') || 5
     cfgH.escalar_apos_dias = ch.getInt('escalar_apos_dias')
     cfgH.expirar_apos_dias = ch.getInt('expirar_apos_dias') || 3
+    cfgH.escalar_para = ch.getString('escalar_para') || 'gestor_dono'
     cfgH.quem_reabre = ch.getString('quem_reabre') || 'gestor_area'
   } catch (_) {}
+
   const msDia = 24 * 60 * 60 * 1000
   const agoraH = new Date()
 
