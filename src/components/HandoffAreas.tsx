@@ -128,7 +128,7 @@ export default function HandoffAreas({ pedidoId }: Props) {
   const [docErro, setDocErro] = useState<Record<string, string>>({})
   const [docCarregando, setDocCarregando] = useState('')
 
-  async function abrirDocumento(handoffRecord: string) {
+  async function abrirDocumento(handoffRecord: string, pedirComValor = false) {
     if (docAberto === handoffRecord) {
       setDocAberto('')
       return
@@ -137,13 +137,16 @@ export default function HandoffAreas({ pedidoId }: Props) {
     setDocCarregando(handoffRecord)
     setDocErro((m) => ({ ...m, [handoffRecord]: '' }))
     try {
+      const q = pedirComValor ? '&versao=com_valor' : ''
       const r = await pb.send<{
         documento: string
         versao_entregue: string
         aviso: string
         tem_documento: boolean
         proposta_id: string
-      }>(`/handoff-documento?handoff=${encodeURIComponent(handoffRecord)}`, { method: 'GET' })
+      }>(`/handoff-documento?handoff=${encodeURIComponent(handoffRecord)}${q}`, {
+        method: 'GET',
+      })
       setDocTexto((m) => ({ ...m, [handoffRecord]: r.documento || '' }))
       setDocVersao((m) => ({ ...m, [handoffRecord]: r.versao_entregue || '' }))
       setDocAviso((m) => ({ ...m, [handoffRecord]: r.aviso || '' }))
@@ -288,6 +291,7 @@ export default function HandoffAreas({ pedidoId }: Props) {
   if (!dados) return null
 
   const podeEnviar = dados.pode.enviar
+  const ehGestorOuAdmin = dados.pode.enviar || dados.eu_sou.papel === 'gestor'
   const jaEnviados = dados.areas.filter((a) => a.handoff).length
   const semDonoTotal = dados.areas.filter((a) => !a.tem_responsavel).length
 
@@ -497,20 +501,34 @@ export default function HandoffAreas({ pedidoId }: Props) {
                         <span className="text-[11px] font-semibold text-slate-800">
                           O que esta área recebeu
                         </span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-6 bg-white text-[11px]"
-                          onClick={() => abrirDocumento(h.record_id)}
-                          disabled={docCarregando === h.record_id}
-                        >
-                          {docCarregando === h.record_id ? (
-                            <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                          ) : (
-                            <FileText className="mr-1 h-3 w-3" />
+                        <div className="flex flex-wrap gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-6 bg-white text-[11px]"
+                            onClick={() => abrirDocumento(h.record_id)}
+                            disabled={docCarregando === h.record_id}
+                          >
+                            {docCarregando === h.record_id ? (
+                              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                            ) : (
+                              <FileText className="mr-1 h-3 w-3" />
+                            )}
+                            {docAberto === h.record_id ? 'Fechar o documento' : 'Ver o documento'}
+                          </Button>
+                          {ehGestorOuAdmin && !a.ve_valor && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-6 bg-white text-[11px]"
+                              onClick={() => abrirDocumento(h.record_id, true)}
+                              disabled={docCarregando === h.record_id}
+                              title="Conferência do gestor: a versão com os valores"
+                            >
+                              Ver com valores
+                            </Button>
                           )}
-                          {docAberto === h.record_id ? 'Fechar o documento' : 'Ver o documento'}
-                        </Button>
+                        </div>
                       </div>
                       <p className="text-[11px] text-muted-foreground">
                         A orientação desta área e a proposta do pedido.{' '}
