@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T19:33:04.324Z",
+  "generatedAt": "2026-12-05T00:53:48.497Z",
   "collections": [
     {
       "name": "users",
@@ -3527,6 +3527,12 @@
             "onCreate",
             "onUpdate"
           ]
+        },
+        {
+          "name": "ve_valor",
+          "type": "bool",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
@@ -3708,6 +3714,94 @@
         "CREATE UNIQUE INDEX idx_handoff_ativo_por_area ON handoffs (pedido_id, area) WHERE estado != 'recusado'",
         "CREATE INDEX idx_handoff_pedido ON handoffs (pedido_id)",
         "CREATE INDEX idx_handoff_area ON handoffs (area)"
+      ]
+    },
+    {
+      "name": "handoff_documentos",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (versao = 'com_valor' && (@request.auth.areas = 'vendas' || @request.auth.areas = 'financeiro')) || (versao = 'sem_valor' && @request.auth.areas = area)",
+        "view": "@request.auth.role = 'gestor' || @request.auth.role = 'admin' || (versao = 'com_valor' && (@request.auth.areas = 'vendas' || @request.auth.areas = 'financeiro')) || (versao = 'sem_valor' && @request.auth.areas = area)",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "handoff_record",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "handoff_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "pedido_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta_id",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "proposta_versao",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "area",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "versao",
+          "type": "select",
+          "required": true,
+          "system": false,
+          "selectValues": [
+            "com_valor",
+            "sem_valor"
+          ]
+        },
+        {
+          "name": "documento",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_handoff_doc_unico ON handoff_documentos (handoff_record, versao)",
+        "CREATE INDEX idx_handoff_doc_area ON handoff_documentos (area)"
       ]
     }
   ]
