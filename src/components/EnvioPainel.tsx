@@ -148,7 +148,10 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
           contato_cargo?: string
         }>({ sort: '-created', filter: 'arquivado != true' }),
       ])
-      setEnvios(listaEnvios)
+      // LISTA LIMPA (pedido do champion, 04/12): só entra envio de pedido vivo. Envio de pedido
+      // arquivado é registro de ensaio — fica no banco (retenção) e fora da tela de trabalho.
+      const vivos = new Set(listaPedidos.map((p) => p.pedido_id))
+      setEnvios(listaEnvios.filter((e) => vivos.has(e.pedido_id)))
       const mapa: Record<string, ContatoPedido> = {}
       for (const p of listaPedidos) {
         mapa[p.pedido_id] = {
@@ -470,6 +473,11 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
           <CardTitle className="text-base">Envios registrados</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          {envios.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              Nenhum envio registrado para os pedidos em andamento.
+            </p>
+          )}
           {envios.map((e) => (
             <div key={e.id} className="rounded-lg border p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
