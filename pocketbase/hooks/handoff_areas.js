@@ -114,11 +114,52 @@ routerAdd('GET', '/handoff-pedido', (e) => {
     }
   } catch (_) {}
 
+  // ---- T-F4-006: o atraso de cada área é calculado AQUI (servidor), com a configuração
+  // vigente. A tela não recalcula nada: dois lugares calculando dariam dois números.
+  const cfgH = { escalar_apos_dias: 1, expirar_apos_dias: 3, quem_reabre: 'gestor_area' }
+  try {
+    const ch = $app.findFirstRecordByData('config_handoff', 'chave', 'handoff')
+    cfgH.escalar_apos_dias = ch.getInt('escalar_apos_dias')
+    cfgH.expirar_apos_dias = ch.getInt('expirar_apos_dias') || 3
+    cfgH.quem_reabre = ch.getString('quem_reabre') || 'gestor_area'
+  } catch (_) {}
+  const msDia = 24 * 60 * 60 * 1000
+  const agoraH = new Date()
+
   const linha = []
   for (const a of areas) {
     const codigo = a.getString('codigo')
     const historico = porArea[codigo] || []
     const ativo = historico.length > 0 ? historico[0] : null
+
+    let calc = {
+      atrasado: false,
+      dias_atraso: 0,
+      escalonamento_devido: false,
+      expira_em: '',
+    }
+    if (ativo) {
+      const prazoStr = String(ativo.getString('prazo_em') || '')
+        .replace(' ', 'T')
+        .replace('Z', '')
+      const prazo = prazoStr ? new Date(prazoStr) : null
+      if (prazo && !isNaN(prazo.getTime())) {
+        const expira = new Date(prazo.getTime() + cfgH.expirar_apos_dias * msDia)
+        calc.expira_em = expira.toISOString()
+        const estadoAtivo = ativo.getString('estado') || 'enviado'
+        if (estadoAtivo === 'enviado' || estadoAtivo === 'aceito') {
+          if (agoraH.getTime() > prazo.getTime()) {
+            calc.atrasado = true
+            calc.dias_atraso = Math.max(1, Math.floor((agoraH.getTime() - prazo.getTime()) / msDia))
+          }
+          const quandoEscalar = new Date(prazo.getTime() + cfgH.escalar_apos_dias * msDia)
+          calc.escalonamento_devido =
+            agoraH.getTime() > quandoEscalar.getTime() &&
+            !String(ativo.getString('escalado_em') || '')
+        }
+      }
+    }
+
     linha.push({
       area_record: a.id,
       codigo: codigo,
@@ -144,6 +185,24 @@ routerAdd('GET', '/handoff-pedido', (e) => {
             motivo_recusa: ativo.getString('motivo_recusa') || '',
             devolvido_a: ativo.getString('devolvido_a') || '',
             rodada: ativo.getInt('rodada') || 1,
+            expira_em: calc.expira_em,
+            atrasado: calc.atrasado,
+            dias_atraso: calc.dias_atraso,
+            escalonamento_devido: calc.escalonamento_devido,
+            escalado_em: String(ativo.getString('escalado_em') || ''),
+            escalado_para: ativo.getString('escalado_para') || '',
+            expirado_em: String(ativo.getString('expirado_em') || ''),
+            reaberto_em: String(ativo.getString('reaberto_em') || ''),
+            pode_escalar:
+              calc.escalonamento_devido &&
+              !String(ativo.getString('escalado_em') || '') &&
+              ativo.getString('estado') !== 'recusado' &&
+              ativo.getString('estado') !== 'concluido',
+            pode_reabrir:
+              (ativo.getString('estado') === 'recusado' ||
+                ativo.getString('estado') === 'concluido' ||
+                ativo.getString('estado') === 'expirado') &&
+              (veTudo || (cfgH.quem_reabre !== 'gestor' && minhaArea === codigo)),
           }
         : null,
       historico_total: historico.length,
@@ -166,6 +225,7 @@ routerAdd('GET', '/handoff-pedido', (e) => {
     produtos: produtos,
     amostras: amostras,
     areas: linha,
+    config_atraso: cfgH,
     pode: { enviar: veTudo },
     eu_sou: { papel: papel, area: minhaArea },
   })

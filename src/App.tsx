@@ -16,6 +16,7 @@ import Conteudos from './components/Conteudos'
 import FolderPainel from './components/FolderPainel'
 import EnvioPainel from './components/EnvioPainel'
 import FilaOportunidades from './components/FilaOportunidades'
+import EncaminhamentosPainel from './components/EncaminhamentosPainel'
 import TrilhaAuditoria from './components/TrilhaAuditoria'
 import pb from '@/lib/pocketbase/client'
 import { podeGerenciarUsuarios, podeVerTudo } from '@/lib/papeis'
@@ -30,6 +31,7 @@ const App = () => {
   const [verFolder, setVerFolder] = useState(false)
   const [verEnvios, setVerEnvios] = useState(false)
   const [verFila, setVerFila] = useState(false)
+  const [verEncaminhamentos, setVerEncaminhamentos] = useState(false)
   const [verTrilha, setVerTrilha] = useState(false)
 
   function fecharTelas() {
@@ -41,6 +43,7 @@ const App = () => {
     setVerFolder(false)
     setVerEnvios(false)
     setVerFila(false)
+    setVerEncaminhamentos(false)
     setVerTrilha(false)
   }
 
@@ -105,6 +108,10 @@ const App = () => {
                       fecharTelas()
                       setVerFila(true)
                     }}
+                    onAbrirEncaminhamentos={() => {
+                      fecharTelas()
+                      setVerEncaminhamentos(true)
+                    }}
                     onAbrirTrilha={() => {
                       fecharTelas()
                       setVerTrilha(true)
@@ -127,6 +134,8 @@ const App = () => {
                       <EnvioPainel onVoltar={() => setVerEnvios(false)} />
                     ) : verFila ? (
                       <FilaOportunidades onVoltar={() => setVerFila(false)} />
+                    ) : verEncaminhamentos ? (
+                      <EncaminhamentosPainel onVoltar={() => setVerEncaminhamentos(false)} />
                     ) : verTrilha && podeVerTudo() ? (
                       <TrilhaAuditoria onVoltar={() => setVerTrilha(false)} />
                     ) : verCatalogo ? (

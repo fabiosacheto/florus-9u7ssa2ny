@@ -6,6 +6,11 @@
    documento" — Vendas, Financeiro, Regulatório, P&D/Laboratório, Área Técnica, PCP, Produção,
    Envase, Compras/Estoque, Logística.
 
+   T-F4-006 (05/12/2026): o atraso, a escalada, a expiração e a reabertura. O ATRASO É CALCULADO NO
+   SERVIDOR (`/handoff-pedido` e `/handoff-atrasos`); esta tela só mostra o que ele respondeu —
+   dois lugares calculando dariam dois números. Respostas do champion: escala para gestor + dono
+   da área, 1 dia depois do prazo; expira 3 dias depois; reabre gestor/admin e o dono da área.
+
    LIÇÕES APLICADAS AQUI:
      • Ação em bloco próprio, com título e legenda de uma linha dizendo o que cada botão faz.
      • Botão que a pessoa não pode usar aparece DESABILITADO com o motivo, nunca sumindo.
@@ -28,7 +33,9 @@ import {
   FileText,
   Loader2,
   RefreshCw,
+  RotateCcw,
   Send,
+  Siren,
   UserRound,
   XCircle,
 } from 'lucide-react'
@@ -47,6 +54,17 @@ interface HandoffAtivo {
   motivo_recusa: string
   devolvido_a: string
   rodada: number
+  // T-F4-006 — o atraso vem CALCULADO do servidor; a tela só mostra
+  expira_em: string
+  atrasado: boolean
+  dias_atraso: number
+  escalonamento_devido: boolean
+  escalado_em: string
+  escalado_para: string
+  expirado_em: string
+  reaberto_em: string
+  pode_escalar: boolean
+  pode_reabrir: boolean
 }
 
 interface AreaLinha {
@@ -74,12 +92,19 @@ interface PedidoInfo {
   data_alvo: string
 }
 
+interface ConfigAtraso {
+  escalar_apos_dias: number
+  expirar_apos_dias: number
+  quem_reabre: string
+}
+
 interface Dados {
   pedido: PedidoInfo
   produtos: { produto: string; tamanho: string; objetivo_custo: string; quantidade: string }[]
   amostras: { aprovadas: number; recusadas: number; ultima: string }
   areas: AreaLinha[]
   pode: { enviar: boolean; decidir: boolean }
+  config_atraso?: ConfigAtraso
   eu_sou: { papel: string; areas: string[] }
 }
 
@@ -88,6 +113,7 @@ const ESTADO_TEXTO: Record<string, string> = {
   aceito: 'Aceito pela área',
   recusado: 'Recusado',
   concluido: 'Concluído',
+  expirado: 'Expirou sem resposta',
 }
 
 function dataBR(iso: string) {
@@ -119,6 +145,35 @@ export default function HandoffAreas({ pedidoId }: Props) {
   const [decidindo, setDecidindo] = useState('')
   const [motivoRecusa, setMotivoRecusa] = useState('')
   const [erroDecisao, setErroDecisao] = useState('')
+
+  // T-F4-006 — escalar e reabrir, com motivo
+  const [acaoAberta, setAcaoAberta] = useState('')
+  const [acaoTipo, setAcaoTipo] = useState<'escalar' | 'reabrir'>('escalar')
+  const [motivoAcao, setMotivoAcao] = useState('')
+  const [erroAcao, setErroAcao] = useState('')
+
+  async function escalarOuReabrir(recordId: string) {
+    setErroAcao('')
+    if (motivoAcao.trim().length < 10) {
+      setErroAcao('Escreva o motivo com pelo menos 10 caracteres.')
+      return
+    }
+    setSalvando(true)
+    try {
+      const r = await pb.send<{ mensagem: string }>(
+        acaoTipo === 'escalar' ? '/handoff/escalar' : '/handoff/reabrir',
+        { method: 'POST', body: { handoff: recordId, motivo: motivoAcao.trim() } },
+      )
+      setAcaoAberta('')
+      setMotivoAcao('')
+      await carregar()
+      toast({ title: acaoTipo === 'escalar' ? 'Escalado' : 'Reaberto', description: r.mensagem })
+    } catch (e) {
+      setErroAcao((e as { message?: string })?.message || 'A ação não foi registrada.')
+    } finally {
+      setSalvando(false)
+    }
+  }
 
   // documento que a área recebeu (a proposta, com ou sem valor conforme a área)
   const [docAberto, setDocAberto] = useState('')
@@ -319,6 +374,9 @@ export default function HandoffAreas({ pedidoId }: Props) {
           {jaEnviados > 0
             ? `${jaEnviados} de ${dados.areas.length} áreas receberam este pedido.`
             : 'Nenhuma área recebeu este pedido ainda.'}
+          {dados.config_atraso
+            ? ` Prazo de ${dados.config_atraso.expirar_apos_dias} dias para expirar; escala ${dados.config_atraso.escalar_apos_dias} dia(s) depois do prazo.`
+            : ''}
         </p>
       </CardHeader>
       <CardContent className="space-y-2">
@@ -327,7 +385,7 @@ export default function HandoffAreas({ pedidoId }: Props) {
           <p className="text-xs font-semibold text-sky-900">Ações do encaminhamento</p>
           <p className="mb-1 text-[11px] text-muted-foreground">
             Encaminhar monta o pacote de cada área a partir deste pedido. A área aceita ou recusa
-            com motivo.
+            com motivo; o atraso aparece sozinho e a escalada é registrada.
           </p>
           <Button
             size="sm"
@@ -459,13 +517,16 @@ export default function HandoffAreas({ pedidoId }: Props) {
                       className={
                         h.estado === 'aceito' || h.estado === 'concluido'
                           ? 'font-medium text-emerald-800'
-                          : h.estado === 'recusado'
+                          : h.estado === 'recusado' || h.estado === 'expirado'
                             ? 'font-medium text-rose-800'
                             : 'font-medium text-amber-800'
                       }
                     >
                       {ESTADO_TEXTO[h.estado] || h.estado}
                       {h.prazo_em ? ` · prazo ${dataBR(h.prazo_em)}` : ''}
+                      {h.atrasado && h.dias_atraso > 0
+                        ? ` · ${h.dias_atraso === 1 ? '1 dia de atraso' : `${h.dias_atraso} dias de atraso`}`
+                        : ''}
                     </span>
                   ) : a.tem_responsavel ? (
                     <span className="text-muted-foreground">ainda não encaminhada</span>
@@ -483,7 +544,39 @@ export default function HandoffAreas({ pedidoId }: Props) {
                       <UserRound className="h-3 w-3" />
                       {h.responsavel || '—'} · enviado por {h.enviado_por || '—'} em{' '}
                       {dataBR(h.enviado_em)}
+                      {h.prazo_em ? ` · prazo ${dataBR(h.prazo_em)}` : ''}
                     </p>
+
+                    {/* T-F4-006 — O ATRASO APARECE AQUI, no cartão da área.
+                        O cálculo é do servidor; esta linha só diz o que ele respondeu. */}
+                    {h.escalonamento_devido && !h.escalado_em && (
+                      <p className="mt-1 flex items-start gap-1 rounded bg-rose-100 p-1 text-rose-900">
+                        <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
+                        <span>
+                          Passou do prazo e não respondeu — está para escalar. Vai para{' '}
+                          {dados?.config_atraso?.escalar_para === 'dono'
+                            ? 'o dono da área'
+                            : dados?.config_atraso?.escalar_para === 'gestor'
+                              ? 'o gestor comercial'
+                              : 'o gestor comercial e o dono da área'}
+                          .
+                        </span>
+                      </p>
+                    )}
+                    {h.escalado_em && (
+                      <p className="mt-1 text-rose-900">
+                        Escalado em {dataBR(h.escalado_em)} para {h.escalado_para || '—'}
+                      </p>
+                    )}
+                    {h.estado === 'expirado' && (
+                      <p className="mt-1 flex items-center gap-1 text-rose-900">
+                        <XCircle className="h-3 w-3" />
+                        Expirou em {dataBR(h.expirado_em)} sem resposta da área.
+                      </p>
+                    )}
+                    {h.reaberto_em && (
+                      <p className="text-slate-700">Reaberto em {dataBR(h.reaberto_em)}</p>
+                    )}
                     {h.pacote && (
                       <p className="mt-0.5 whitespace-pre-line text-neutral-700">{h.pacote}</p>
                     )}
@@ -567,7 +660,7 @@ export default function HandoffAreas({ pedidoId }: Props) {
                     </div>
 
                     {/* ações da área — só para quem é da área ou gestor/admin */}
-                    {a.pode_ver && h.estado !== 'concluido' && h.estado !== 'recusado' && (
+                    {a.pode_ver && (
                       <div className="mt-1 flex flex-wrap gap-1">
                         {h.estado === 'enviado' && (
                           <>
@@ -607,6 +700,88 @@ export default function HandoffAreas({ pedidoId }: Props) {
                             Concluir
                           </Button>
                         )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 text-[11px]"
+                          onClick={() => {
+                            setAcaoTipo('escalar')
+                            setAcaoAberta(h.record_id)
+                            setMotivoAcao('')
+                            setErroAcao('')
+                          }}
+                          disabled={!h.pode_escalar || salvando}
+                          title={
+                            h.pode_escalar
+                              ? 'Registra para quem o encaminhamento foi elevado'
+                              : h.escalado_em
+                                ? 'Este encaminhamento já foi escalado'
+                                : 'Escalar aparece quando o prazo passa e a área não responde'
+                          }
+                        >
+                          <Siren className="mr-1 h-3 w-3" />
+                          Escalar
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-6 text-[11px]"
+                          onClick={() => {
+                            setAcaoTipo('reabrir')
+                            setAcaoAberta(h.record_id)
+                            setMotivoAcao('')
+                            setErroAcao('')
+                          }}
+                          disabled={!h.pode_reabrir || salvando}
+                          title={
+                            h.pode_reabrir
+                              ? 'Volta o encaminhamento ao trabalho, com registro'
+                              : 'Reabrir vale para recusado, concluído ou expirado — e é do gestor/admin e do dono da área'
+                          }
+                        >
+                          <RotateCcw className="mr-1 h-3 w-3" />
+                          Reabrir
+                        </Button>
+                      </div>
+                    )}
+
+                    {acaoAberta === h.record_id && (
+                      <div className="mt-1 rounded border border-slate-300 bg-white p-1">
+                        <Label className="text-[11px]">
+                          {acaoTipo === 'escalar'
+                            ? 'Por que está escalando? (obrigatório)'
+                            : 'Por que está reabrindo? (obrigatório)'}
+                        </Label>
+                        <Textarea
+                          rows={2}
+                          value={motivoAcao}
+                          onChange={(e) => setMotivoAcao(e.target.value)}
+                          className="text-xs"
+                          placeholder={
+                            acaoTipo === 'escalar'
+                              ? 'Ex.: a área não respondeu e o cliente cobra o prazo'
+                              : 'Ex.: a área recebeu o material que faltava'
+                          }
+                        />
+                        {erroAcao && <p className="text-[11px] text-rose-900">{erroAcao}</p>}
+                        <div className="mt-0.5 flex gap-1">
+                          <Button
+                            size="sm"
+                            className="h-6 text-[11px]"
+                            onClick={() => escalarOuReabrir(h.record_id)}
+                            disabled={salvando}
+                          >
+                            {acaoTipo === 'escalar' ? 'Confirmar escalada' : 'Confirmar reabertura'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-6 text-[11px]"
+                            onClick={() => setAcaoAberta('')}
+                          >
+                            Cancelar
+                          </Button>
+                        </div>
                       </div>
                     )}
 
@@ -663,7 +838,7 @@ export default function HandoffAreas({ pedidoId }: Props) {
 
         <p className="text-[11px] text-muted-foreground">
           O encaminhamento não envia mensagem ao cliente nem altera preço. Cada área vê só o que é
-          dela; atraso e escalonamento ficam na próxima etapa.
+          dela; o atraso, a escalada e a expiração são calculados aqui no servidor.
         </p>
       </CardContent>
     </Card>

@@ -4,6 +4,7 @@ import { Outlet } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import {
   BarChart3,
+  Building2,
   FileSearch,
   FileText,
   ListChecks,
@@ -26,6 +27,7 @@ interface LayoutProps {
   onAbrirFolder?: () => void
   onAbrirEnvios?: () => void
   onAbrirFila?: () => void
+  onAbrirEncaminhamentos?: () => void
   onAbrirTrilha?: () => void
 }
 
@@ -38,6 +40,7 @@ export default function Layout({
   onAbrirFolder,
   onAbrirEnvios,
   onAbrirFila,
+  onAbrirEncaminhamentos,
   onAbrirTrilha,
 }: LayoutProps) {
   const usuario = pb.authStore.model
@@ -46,6 +49,10 @@ export default function Layout({
   // oportunidades estão vencidas para quem entrou. Nenhuma mensagem sai do sistema —
   // o aviso é o contador aqui e o destaque na Fila.
   const [vencidas, setVencidas] = useState(0)
+
+  // T-F4-006: o mesmo vale para o encaminhamento parado — o menu conta o que passou do
+  // prazo e está para escalar. Nenhum e-mail, nenhum WhatsApp.
+  const [encaminhamentosPendentes, setEncaminhamentosPendentes] = useState(0)
 
   useEffect(() => {
     let ativo = true
@@ -57,6 +64,27 @@ export default function Layout({
         if (ativo) setVencidas(Number(r?.vencidas || 0))
       } catch {
         if (ativo) setVencidas(0)
+      }
+    }
+    buscar()
+    const t = window.setInterval(buscar, 120000)
+    return () => {
+      ativo = false
+      window.clearInterval(t)
+    }
+  }, [])
+
+  useEffect(() => {
+    let ativo = true
+    async function buscar() {
+      try {
+        const r = await pb.send<{ escalar?: number; atrasados?: number }>(
+          '/handoff-atrasos?resumo=1',
+          { method: 'GET' },
+        )
+        if (ativo) setEncaminhamentosPendentes(Number(r?.escalar || 0) + Number(r?.atrasados || 0))
+      } catch {
+        if (ativo) setEncaminhamentosPendentes(0)
       }
     }
     buscar()
@@ -145,6 +173,29 @@ export default function Layout({
                     }
                   >
                     {vencidas}
+                  </span>
+                )}
+              </Button>
+            )}
+            {onAbrirEncaminhamentos && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAbrirEncaminhamentos}
+                className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+              >
+                <Building2 className="h-3.5 w-3.5 mr-1" />
+                Encaminhamentos
+                {encaminhamentosPendentes > 0 && (
+                  <span
+                    className="ml-1 rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-amber-950"
+                    title={
+                      encaminhamentosPendentes === 1
+                        ? '1 encaminhamento passou do prazo ou está para escalar'
+                        : `${encaminhamentosPendentes} encaminhamentos passaram do prazo ou estão para escalar`
+                    }
+                  >
+                    {encaminhamentosPendentes}
                   </span>
                 )}
               </Button>
