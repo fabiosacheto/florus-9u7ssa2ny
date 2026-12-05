@@ -93,8 +93,10 @@ interface PedidoInfo {
 }
 
 interface ConfigAtraso {
+  prazo_padrao_dias: number
   escalar_apos_dias: number
   expirar_apos_dias: number
+  escalar_para: string
   quem_reabre: string
 }
 
@@ -375,7 +377,7 @@ export default function HandoffAreas({ pedidoId }: Props) {
             ? `${jaEnviados} de ${dados.areas.length} áreas receberam este pedido.`
             : 'Nenhuma área recebeu este pedido ainda.'}
           {dados.config_atraso
-            ? ` Prazo de ${dados.config_atraso.expirar_apos_dias} dias para expirar; escala ${dados.config_atraso.escalar_apos_dias} dia(s) depois do prazo.`
+            ? ` Cada área recebe prazo de ${dados.config_atraso.prazo_padrao_dias} dias; a escalada é ${dados.config_atraso.escalar_apos_dias} dia(s) depois do prazo e a expiração, ${dados.config_atraso.expirar_apos_dias} dia(s) depois.`
             : ''}
         </p>
       </CardHeader>
