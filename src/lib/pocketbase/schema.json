@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T17:11:21.294Z",
+  "generatedAt": "2026-12-05T17:12:58.918Z",
   "collections": [
     {
       "name": "users",
@@ -3774,7 +3774,7 @@
         "CREATE UNIQUE INDEX idx_handoff_id ON handoffs (handoff_id)",
         "CREATE INDEX idx_handoff_pedido ON handoffs (pedido_id)",
         "CREATE INDEX idx_handoff_area ON handoffs (area)",
-        "CREATE UNIQUE INDEX idx_handoff_ativo_por_area ON handoffs (pedido_id, area) WHERE estado NOT IN ('recusado', 'expirado')"
+        "CREATE UNIQUE INDEX idx_handoff_ativo_por_area ON handoffs (pedido_id, area) WHERE estado NOT IN ('recusado', 'expirado') AND COALESCE(arquivado, 0) = 0"
       ]
     },
     {

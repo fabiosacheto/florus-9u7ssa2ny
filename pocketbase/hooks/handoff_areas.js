@@ -318,7 +318,7 @@ routerAdd('POST', '/handoff/enviar', (e) => {
           pedSeg +
           "' && area = '" +
           arSeg +
-          "' && estado != 'recusado' && estado != 'expirado'",
+          "' && estado != 'recusado' && estado != 'expirado' && arquivado != true",
         'pedido_id',
         5,
         0,
