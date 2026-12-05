@@ -192,11 +192,13 @@ routerAdd('GET', '/handoff-atrasos', (e) => {
     }
     if (soAtrasados && !atrasado && !escalonamentoDevido && estado !== 'expirado') continue
 
+    // REGRA DO CHAMPION: escala 1 dia DEPOIS do prazo — antes disso não há o que escalar
     const podeEscalar =
       (veTudo || minhaArea === area) &&
       estado !== 'recusado' &&
       estado !== 'concluido' &&
-      !String(h.getString('escalado_em') || '')
+      !String(h.getString('escalado_em') || '') &&
+      escalonamentoDevido
     const podeReabrir =
       (estado === 'recusado' || estado === 'concluido' || estado === 'expirado') &&
       (veTudo || (cfg.quem_reabre !== 'gestor' && minhaArea === area))
@@ -340,11 +342,32 @@ routerAdd('POST', '/handoff/escalar', (e) => {
     })
   }
 
-  const cfg = { escalar_para: 'gestor_dono' }
+  // só se escala DEPOIS do prazo + os dias combinados (1, na decisão dele)
+  const cfg = { escalar_para: 'gestor_dono', escalar_apos_dias: 1 }
   try {
     const c = $app.findFirstRecordByData('config_handoff', 'chave', 'handoff')
     cfg.escalar_para = c.getString('escalar_para') || 'gestor_dono'
+    cfg.escalar_apos_dias = c.getInt('escalar_apos_dias')
   } catch (_) {}
+  const prazoStr = String(h.getString('prazo_em') || '')
+    .replace(' ', 'T')
+    .replace('Z', '')
+  if (prazoStr) {
+    const prazo = new Date(prazoStr)
+    if (!isNaN(prazo.getTime())) {
+      const quando = new Date(prazo.getTime() + cfg.escalar_apos_dias * 24 * 60 * 60 * 1000)
+      if (new Date().getTime() <= quando.getTime()) {
+        return e.json(409, {
+          error:
+            'Ainda não é hora de escalar: a escalada é ' +
+            cfg.escalar_apos_dias +
+            ' dia(s) depois do prazo (' +
+            quando.toLocaleDateString('pt-BR') +
+            ').',
+        })
+      }
+    }
+  }
 
   const responsavel = h.getString('responsavel') || 'o dono da área'
   let destino = 'Gestor comercial'
@@ -487,7 +510,7 @@ routerAdd('POST', '/handoff/reabrir', (e) => {
         pedSeg +
         "' && area = '" +
         arSeg +
-        "' && estado != 'recusado' && estado != 'expirado'",
+        "' && estado != 'recusado' && estado != 'expirado' && arquivado != true",
       'pedido_id',
       5,
       0,
