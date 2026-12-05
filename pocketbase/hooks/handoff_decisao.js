@@ -424,7 +424,13 @@ routerAdd('GET', '/handoff-minhas', (e) => {
 
   let lista = []
   try {
-    lista = $app.findRecordsByFilter('handoffs', "estado != ''", 'pedido_id', 300, 0)
+    lista = $app.findRecordsByFilter(
+      'handoffs',
+      "estado != '' && arquivado != true",
+      'pedido_id',
+      300,
+      0,
+    )
   } catch (err) {
     return e.json(500, {
       error: 'Não consegui ler os encaminhamentos.',

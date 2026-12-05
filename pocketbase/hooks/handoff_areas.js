@@ -59,7 +59,7 @@ routerAdd('GET', '/handoff-pedido', (e) => {
     const pedSeg = String(pedidoId).replace(/'/g, "\\'")
     handoffs = $app.findRecordsByFilter(
       'handoffs',
-      "pedido_id = '" + pedSeg + "'",
+      "pedido_id = '" + pedSeg + "' && arquivado != true",
       'pedido_id,area',
       200,
       0,
