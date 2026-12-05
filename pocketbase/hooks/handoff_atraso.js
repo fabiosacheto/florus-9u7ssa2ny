@@ -17,12 +17,12 @@
 // NADA SAI DO SISTEMA: nem e-mail, nem WhatsApp. O alerta é a tela e o contador do menu — a
 // mesma decisão do lembrete do follow-up (T-F4-002). A escalada é REGISTRADA, não enviada.
 //
-// (A CONFIGURAÇÃO vive em `handoff_config.js`; o histórico da Trilha, em `handoff_historico.js`.
+// (A CONFIGURAÇÃO vive em `handoff_config.js`; o prazo de um encaminhamento, em
+//  `handoff_prazo.js`; o histórico da Trilha, em `handoff_historico.js`.
 //  Um hook por arquivo — arquivo grande trunca ao publicar.)
 //
 // LIÇÕES APLICADAS: tudo INLINE dentro do handler (função no topo do arquivo já quebrou na
-// T-F4-003); filtro com o valor embutido; `e.next()` não devolve campo gravado; e falha de
-// leitura é DITA, nunca vira lista vazia.
+// T-F4-003); filtro com o valor embutido; `catch` vazio esconde falha e aqui a falha é DITA.
 
 // ================================================================ ATRASOS (com timeout aplicado)
 routerAdd('GET', '/handoff-atrasos', (e) => {
@@ -46,6 +46,8 @@ routerAdd('GET', '/handoff-atrasos', (e) => {
   const soAtrasados = String(qget('atrasados', '')).toLowerCase() === '1'
   const soResumo = String(qget('resumo', '')).toLowerCase() === '1'
   const areaFiltro = String(qget('area', ''))
+  // `incluir_teste=1` existe SÓ para o TDD conferir a própria regra sem sujar a tela do champion
+  const incluirTeste = String(qget('incluir_teste', '')).toLowerCase() === '1'
 
   const cfg = {
     prazo_padrao_dias: 5,
@@ -96,7 +98,7 @@ routerAdd('GET', '/handoff-atrasos', (e) => {
     // pedido de prova nunca aparece na tela do champion
     const pedidoRef = String(h.getString('pedido_id') || '')
     const up = pedidoRef.toUpperCase()
-    if (
+    const prefixoProva =
       up.indexOf('PROVA') === 0 ||
       up.indexOf('RV-') === 0 ||
       up.indexOf('RV2-') === 0 ||
@@ -104,16 +106,13 @@ routerAdd('GET', '/handoff-atrasos', (e) => {
       up.indexOf('TESTE') === 0 ||
       up.indexOf('CP-F') === 0 ||
       up.indexOf('LIMPEZA') === 0
-    ) {
-      continue
-    }
-    let ehProva = false
+    let provaPorRegistro = false
     try {
       const ped = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoRef)
-      if (String(ped.getString('tags') || '').indexOf('limpeza-prova') >= 0) ehProva = true
-      if (String(ped.getString('intencao') || '') === 'teste') ehProva = true
+      if (String(ped.getString('tags') || '').indexOf('limpeza-prova') >= 0) provaPorRegistro = true
+      if (String(ped.getString('intencao') || '') === 'teste') provaPorRegistro = true
     } catch (_) {}
-    if (ehProva) continue
+    if (!incluirTeste && (prefixoProva || provaPorRegistro)) continue
 
     let estado = h.getString('estado') || 'enviado'
     const prazoStr = String(h.getString('prazo_em') || '')
@@ -319,17 +318,15 @@ routerAdd('POST', '/handoff/escalar', (e) => {
     })
   }
 
-  const motivo = motivoBody.length >= 10 ? motivoBody : ''
-  if (!motivo) {
-    return e.json(400, {
-      error: 'Escalar exige motivo, com pelo menos 10 caracteres — é ele que fica registrado.',
-    })
-  }
-
   const estado = h.getString('estado') || 'enviado'
   if (estado === 'recusado' || estado === 'concluido') {
     return e.json(409, {
       error: 'Este encaminhamento já foi encerrado (' + estado + '). Reabra antes de escalar.',
+    })
+  }
+  if (motivoBody.length < 10) {
+    return e.json(400, {
+      error: 'Escalar exige motivo, com pelo menos 10 caracteres — é ele que fica registrado.',
     })
   }
   if (String(h.getString('escalado_em') || '')) {
@@ -356,7 +353,7 @@ routerAdd('POST', '/handoff/escalar', (e) => {
 
   h.set('escalado_em', new Date().toISOString())
   h.set('escalado_para', destino)
-  h.set('motivo_escalonamento', motivo)
+  h.set('motivo_escalonamento', motivoBody)
   h.set('escalonamentos', (h.getInt('escalonamentos') || 0) + 1)
   try {
     $app.save(h)
@@ -381,7 +378,7 @@ routerAdd('POST', '/handoff/escalar', (e) => {
     ev.set('campo', 'escalado_para')
     ev.set('antes', '')
     ev.set('depois', destino)
-    ev.set('motivo', motivo)
+    ev.set('motivo', motivoBody)
     ev.set('versao', 0)
     ev.set('resultado', 'permitido')
     ev.set('pedido_id_ref', h.getString('pedido_id'))
