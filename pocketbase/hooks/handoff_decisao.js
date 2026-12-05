@@ -1,9 +1,6 @@
 // pocketbase/hooks/handoff_decisao.js
-// T-F4-005 — A ÁREA RESPONDE E A PESSOA VÊ O QUE É DELA.
-//
-// ARQUIVO SEPARADO PARA NÃO TRUNCAR: o envio já vive em `handoff_areas.js` e o documento em
-// `handoff_documento.js`. Dois arquivos, três responsabilidades — cada um pequeno o bastante para
-// chegar inteiro. (Publicar arquivo grande pela API trunca; é a lição de 18/11 e de 30/11.)
+// T-F4-005 — A ÁREA RESPONDE, E A PESSOA VÊ O QUE É DELA.
+// Inclui a rota que REGERA o documento de encaminhamentos já enviados (correção de 04/12/2026).
 
 // ================================================================ ACEITAR / RECUSAR / CONCLUIR
 // Só quem é da área age nela. Recusa exige motivo e devolve ao responsável (RN-4.012).
@@ -131,6 +128,255 @@ routerAdd('POST', '/handoff/decidir', (e) => {
     ok: true,
     estado: h.getString('estado'),
     mensagem: mensagens[acao],
+  })
+})
+
+// ================================================================ REGERAR O DOCUMENTO ENTREGUE
+// Conserta encaminhamentos enviados ANTES de a montagem estar certa. Defeito de 04/12/2026:
+// o bloco de CONDIÇÕES levava R$ 34.000,00 e R$ 8.500,00 para a área operacional, e o marcador
+// {{amostras_aprovadas}} saía cru. Só gestor/admin; não muda o estado do encaminhamento.
+routerAdd('POST', '/handoff/regerar-documento', (e) => {
+  const auth = e.auth
+  if (!auth) return e.json(401, { error: 'Faça login.' })
+  const papel = auth.get('role') || ''
+  if (papel !== 'gestor' && papel !== 'admin') {
+    return e.json(403, { error: 'Regerar o documento entregue é do gestor (ou admin).' })
+  }
+  let body = {}
+  try {
+    body = e.requestInfo().body || {}
+  } catch (_) {
+    body = {}
+  }
+  const pedidoId = String(body.pedido || '').trim()
+  if (!pedidoId) return e.json(400, { error: 'Informe o pedido.' })
+
+  try {
+    $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoId)
+  } catch (_) {
+    return e.json(404, { error: 'Pedido não encontrado.' })
+  }
+
+  const pedSeg2 = String(pedidoId).replace(/'/g, "\\'")
+  let prop = null
+  try {
+    const props = $app.findRecordsByFilter(
+      'propostas',
+      "pedido_id = '" + pedSeg2 + "' && substituido_por = ''",
+      'pedido_id',
+      5,
+      0,
+    )
+    if (props.length > 0) prop = props[0]
+  } catch (_) {
+    prop = null
+  }
+  if (!prop) return e.json(409, { error: 'Este pedido não tem proposta vigente para entregar.' })
+
+  const propostaId = prop.getString('proposta_id')
+  const propostaVersao = prop.getInt('versao') || 1
+
+  // tira de uma linha qualquer coisa que seja dinheiro
+  const tiraDinheiro = (texto) => {
+    const saida = []
+    for (const l of String(texto).split('\n')) {
+      const temDinheiro =
+        l.indexOf('R$') >= 0 ||
+        /\d{1,3}(\.\d{3})*,\d{2}/.test(l) ||
+        /\bsinal\b/i.test(l) ||
+        /\bpagamento\b/i.test(l) ||
+        /\bcr[eé]dito\b/i.test(l) ||
+        /\bvalor restante\b/i.test(l) ||
+        /\bparcela\b/i.test(l)
+      if (!temDinheiro) saida.push(l)
+    }
+    return saida
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+  }
+
+  let blocos = []
+  try {
+    blocos = JSON.parse(prop.getString('blocos') || '[]')
+  } catch (_) {
+    blocos = []
+  }
+  if (!Array.isArray(blocos)) blocos = []
+
+  // o marcador vira TABELA: ID, descrição, lote e validade
+  let tabelaAmostras = 'Nenhuma amostra aprovada registrada até o envio desta proposta.'
+  try {
+    const aceites = $app.findRecordsByFilter(
+      'amostras_aceite',
+      "pedido_id = '" + pedSeg2 + "' && estado = 'aprovada'",
+      'pedido_id',
+      50,
+      0,
+    )
+    if (aceites.length > 0) {
+      const linhasA = []
+      for (const a of aceites) {
+        linhasA.push(
+          String(a.getString('aceite_id') || '') +
+            ' | ' +
+            String(a.getString('descricao') || '') +
+            ' | lote ' +
+            String(a.getString('lote') || 'a definir') +
+            ' | validade ' +
+            String(a.getString('validade') || 'a definir'),
+        )
+      }
+      tabelaAmostras =
+        'Amostras aprovadas pelo cliente (' + aceites.length + '):\n' + linhasA.join('\n')
+    }
+  } catch (_) {}
+
+  const linhaSep = '----------'
+  let semValor = 'PROPOSTA ' + propostaId + ' (versão ' + propostaVersao + ')\n' + linhaSep + '\n'
+  let comValor = 'PROPOSTA ' + propostaId + ' (versão ' + propostaVersao + ')\n' + linhaSep + '\n'
+  for (const b of blocos) {
+    const nome = String(b.bloco || '')
+    const corpo = String(b.corpo || '')
+    if (!corpo) continue
+    const titulo = String(b.titulo || nome).toUpperCase()
+    if (nome === 'investimento') {
+      comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
+      continue
+    }
+    semValor += '\n== ' + titulo + ' ==\n' + tiraDinheiro(corpo) + '\n'
+    comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
+  }
+  try {
+    const prods = JSON.parse(prop.getString('produtos') || '[]')
+    if (Array.isArray(prods) && prods.length > 0) {
+      let tabSem = '\n== PRODUTOS DESTA PROPOSTA ==\n'
+      let tabCom = '\n== PRODUTOS DESTA PROPOSTA ==\n'
+      for (const pr of prods) {
+        const base =
+          '- ' +
+          String(pr.produto || '') +
+          ' · ' +
+          String(pr.tamanho || '') +
+          ' · ' +
+          String(pr.quantidade || '') +
+          ' un.\n'
+        tabSem += base
+        tabCom +=
+          base +
+          (pr.objetivo_custo ? '  objetivo de custo: R$ ' + String(pr.objetivo_custo) + '\n' : '')
+      }
+      semValor += tabSem
+      comValor += tabCom
+    }
+  } catch (_) {}
+
+  comValor = comValor.split('{{amostras_aprovadas}}').join(tabelaAmostras)
+  semValor = semValor.split('{{amostras_aprovadas}}').join(tabelaAmostras)
+  const documentoCom = comValor.replace(/\{\{[^}]+\}\}/g, '(a preencher)')
+  const documentoSem = semValor.replace(/\{\{[^}]+\}\}/g, '(a preencher)')
+
+  let handoffs = []
+  try {
+    handoffs = $app.findRecordsByFilter(
+      'handoffs',
+      "pedido_id = '" + pedSeg2 + "'",
+      'pedido_id',
+      200,
+      0,
+    )
+  } catch (err) {
+    return e.json(500, { error: 'Não consegui ler os encaminhamentos.', detalhe: String(err) })
+  }
+
+  const colD = $app.findCollectionByNameOrId('handoff_documentos')
+  const regerados = []
+  for (const h of handoffs) {
+    const codigo = h.getString('area')
+    let area = null
+    try {
+      area = $app.findFirstRecordByData('areas_handoff', 'codigo', codigo)
+    } catch (_) {
+      area = null
+    }
+    const ve = area ? area.getBool('ve_valor') === true : false
+    const pacote = h.getString('pacote') || ''
+    const comPacote = pacote ? pacote + '\n\n' + '='.repeat(48) + '\n\n' : ''
+    const linhas = [
+      {
+        versao: ve ? 'com_valor' : 'sem_valor',
+        texto: comPacote + (ve ? documentoCom : documentoSem),
+      },
+      {
+        versao: ve ? 'sem_valor' : 'com_valor',
+        texto: comPacote + (ve ? documentoSem : documentoCom),
+      },
+    ]
+    for (const l of linhas) {
+      if (!l.texto) continue
+      let existente = null
+      try {
+        const hs = String(h.id).replace(/'/g, "\\'")
+        const ls = $app.findRecordsByFilter(
+          'handoff_documentos',
+          "handoff_record = '" + hs + "' && versao = '" + l.versao + "'",
+          'area',
+          5,
+          0,
+        )
+        if (ls.length > 0) existente = ls[0]
+      } catch (_) {}
+      const d = existente || new Record(colD)
+      if (!existente) {
+        d.set('handoff_record', h.id)
+        d.set('handoff_id', h.getString('handoff_id'))
+        d.set('pedido_id', pedidoId)
+        d.set('area', codigo)
+        d.set('versao', l.versao)
+      }
+      d.set('proposta_id', propostaId)
+      d.set('proposta_versao', propostaVersao)
+      d.set('documento', l.texto)
+      try {
+        $app.save(d)
+      } catch (err) {
+        console.error('regerar ' + h.getString('handoff_id') + ' ' + l.versao + ': ' + String(err))
+      }
+    }
+    regerados.push({ handoff_id: h.getString('handoff_id'), area: codigo })
+  }
+
+  try {
+    const colA = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(colA)
+    ev.set(
+      'event_id',
+      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    )
+    ev.set('ator_id', auth.id)
+    ev.set('ator_nome', auth.get('name') || auth.get('email') || '')
+    ev.set('ator_papel', papel)
+    ev.set('acao', 'regerar_documento_handoff')
+    ev.set('campo', 'documento')
+    ev.set('antes', 'vazamento de valores e marcador cru')
+    ev.set('depois', 'valores fora da versao sem valor; amostras preenchidas')
+    ev.set(
+      'motivo',
+      'Correção do documento entregue — defeito apontado pelo champion em 04/12/2026',
+    )
+    ev.set('versao', 0)
+    ev.set('resultado', 'permitido')
+    ev.set('pedido_id_ref', pedidoId)
+    $app.save(ev)
+  } catch (_) {}
+
+  return e.json(200, {
+    ok: true,
+    regerados: regerados,
+    mensagem:
+      regerados.length > 0
+        ? 'Documento regerado para ' + regerados.length + ' encaminhamento(s).'
+        : 'Este pedido não tem encaminhamento para regerar.',
   })
 })
 
