@@ -154,40 +154,125 @@ onRecordCreateRequest((e) => {
     )
   }
 
-  // ---- CA-3-020: idempotência por documento+versão+destinatário ----
+  // =====================================================================================
+  // T-F4-007 — CHAVE ESTÁVEL DE DESTINATÁRIO (pendência P3 da Fase 3)
+  // DECISÃO DO CHAMPION (05/12/2026): **A — vincular ao contato do pedido, com telefone/e-mail
+  // como rede.**
+  //
+  // O DEFEITO: a comparação era pelo TEXTO DIGITADO. "Maria Erotides" e
+  // "Maria — Gerente de Compras (+55 11 99311-7171)" são a mesma pessoa e viraram dois envios
+  // (ENV-2026-0011 e ENV-2026-0012). Texto à mão não é identidade.
+  //
+  // A chave é montada AQUI, no servidor, e NUNCA vem do cliente:
+  //   1. contato do pedido  → pedido_id|nome-do-contato        (o caminho normal)
+  //   2. sem nome           → pedido_id|tel:só-digitos  /  pedido_id|mail:e-mail
+  //   3. sem pedido/contato → txt:texto-normalizado            (último recurso, declarado)
+  // O que o vendedor digitou continua gravado em `destinatario`: o fato do envio não é reescrito.
+  //
+  // SEGUNDO DEFEITO, achado quando o TDD foi preparado: a checagem comparava a versão que vinha
+  // NO PEDIDO DO NAVEGADOR (`r.getInt('documento_versao')`, sempre 0 no create) com a versão do
+  // registro existente — ou seja, não negava NADA e quem barrava era o índice único do banco, com
+  // "Failed to create record". Agora compara com a versão do DOCUMENTO, e a negativa tem motivo.
+  // =====================================================================================
+  function semAcento(s) {
+    return String(s || '')
+      .toLowerCase()
+      .replace(/[àáâãä]/g, 'a')
+      .replace(/[èéêë]/g, 'e')
+      .replace(/[ìíîï]/g, 'i')
+      .replace(/[òóôõö]/g, 'o')
+      .replace(/[ùúûü]/g, 'u')
+      .replace(/ç/g, 'c')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+  }
+  function soDigitos(s) {
+    return String(s || '').replace(/[^0-9]/g, '')
+  }
+  function esc(s) {
+    return String(s || '').replace(/'/g, "\\'")
+  }
+
+  const versaoDoc = doc.getInt('versao') || 0
+  let destinatarioChave = ''
+  let destinatarioOrigem = 'texto'
+  const pedidoDoDoc = doc.getString('pedido_id')
+  if (pedidoDoDoc) {
+    let pedido = null
+    try {
+      pedido = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoDoDoc)
+    } catch (err) {
+      pedido = null
+    }
+    if (pedido) {
+      const nomeContato = semAcento(pedido.getString('contato_nome') || pedido.getString('contato'))
+      const celular = soDigitos(pedido.getString('contato_celular'))
+      const email = String(pedido.getString('contato_email') || '')
+        .toLowerCase()
+        .trim()
+      if (nomeContato) {
+        destinatarioChave = pedidoDoDoc + '|' + nomeContato
+        destinatarioOrigem = 'contato_pedido'
+      } else if (celular) {
+        destinatarioChave = pedidoDoDoc + '|tel:' + celular
+        destinatarioOrigem = 'telefone'
+      } else if (email) {
+        destinatarioChave = pedidoDoDoc + '|mail:' + email
+        destinatarioOrigem = 'email'
+      }
+    }
+  }
+  if (!destinatarioChave) {
+    // Rede final: sem contato no pedido, a chave é o texto normalizado do próprio destinatário.
+    // Não é a solução — é o que evita bloquear um envio legítimo quando não há contato nenhum.
+    destinatarioChave = 'txt:' + semAcento(destinatario)
+  }
+  r.set('destinatario_chave', destinatarioChave)
+  r.set('destinatario_origem', destinatarioOrigem)
+
+  // ---- CA-3-020 / RN-4.016: idempotência pela CHAVE, não pelo texto ----
+  let duplicado = null
   try {
     const existentes = $app.findRecordsByFilter(
       'envios',
       "documento_id = '" +
-        docId +
-        "' && destinatario = '" +
-        destinatario.replace(/'/g, "\\'") +
+        esc(docId) +
+        "' && destinatario_chave = '" +
+        esc(destinatarioChave) +
         "'",
       '-created',
       50,
       0,
     )
     for (const ex of existentes) {
-      if ((ex.getInt('documento_versao') || 0) === (r.getInt('documento_versao') || 0)) {
-        registrar(
-          'registrar_envio',
-          'envio_id',
-          ex.getString('envio_id'),
-          '',
-          'negado',
-          'Reenvio idempotente: mesmo documento, versão e destinatário',
-        )
-        throw new BadRequestError(
-          'Este envio já foi registrado (' +
-            ex.getString('envio_id') +
-            ') para o mesmo ' +
-            'destinatário e a mesma versão. Nenhum registro duplicado foi criado.',
-        )
+      if ((ex.getInt('documento_versao') || 0) === versaoDoc) {
+        duplicado = ex
+        break
       }
     }
   } catch (err) {
-    if (err instanceof BadRequestError) throw err
+    // Falha de leitura aqui não pode virar "não existe": o índice único do banco continua sendo
+    // a barreira final, e essa checagem melhora a MENSAGEM, não a proteção.
     console.error('envios: falha ao checar idempotência', err)
+  }
+  if (duplicado) {
+    registrar(
+      'registrar_envio',
+      'envio_id',
+      duplicado.getString('envio_id'),
+      destinatarioChave,
+      'negado',
+      'Reenvio idempotente: mesmo contato, documento e versão (chave ' + destinatarioOrigem + ')',
+    )
+    throw new BadRequestError(
+      'Este envio já foi registrado (' +
+        duplicado.getString('envio_id') +
+        ') para o mesmo contato e a mesma versão do documento. ' +
+        'O registro é do CONTATO do pedido (' +
+        (doc.getString('cliente_nome') || pedidoDoDoc || docId) +
+        '), então escrever o nome de outro jeito não cria um envio novo. ' +
+        'Nenhum registro duplicado foi criado.',
+    )
   }
 
   // ---- número do envio, gerado no servidor ----
@@ -234,7 +319,7 @@ onRecordCreateRequest((e) => {
 
   // A versão vem SEMPRE do documento, nunca do cliente: `getString` num campo number
   // devolve vazio, e foi assim que a versão gravou 0 no primeiro TDD.
-  r.set('documento_versao', doc.getInt('versao') || 0)
+  r.set('documento_versao', versaoDoc)
   if (!r.getString('cliente_nome')) {
     r.set('cliente_nome', doc.getString('cliente_nome') || doc.getString('titulo') || '')
   }
@@ -418,6 +503,9 @@ onRecordUpdateRequest((e) => {
     'enviado_em',
     'canal',
     'destinatario',
+    // T-F4-007: a chave é do servidor. Nem vendedor nem gestor a reescrevem.
+    'destinatario_chave',
+    'destinatario_origem',
   ]
   for (const campo of CONGELADOS) {
     if (body[campo] !== undefined) {

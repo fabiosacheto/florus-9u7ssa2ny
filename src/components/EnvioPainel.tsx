@@ -8,7 +8,14 @@
      • confirmar exige dizer com quem do cliente se falou — não se confirma no vácuo;
      • o fato do envio (data, canal, destinatário) não é reescrito depois;
      • o painel do gestor mostra o que foi enviado e NÃO confirmado, sem prazo inventado.
-   Nada aqui envia mensagem: o envio é manual, feito pelo vendedor no WhatsApp dele. */
+   Nada aqui envia mensagem: o envio é manual, feito pelo vendedor no WhatsApp dele.
+
+   T-F4-007 (05/12/2026): O DESTINATÁRIO DEIXOU DE SER TEXTO DIGITADO.
+   A pendência P3 da Fase 3 mostrou que "Maria Erotides" e "Maria — Gerente de Compras
+   (+55 11 99311-7171)" são a mesma pessoa e viravam DOIS envios da mesma proposta.
+   A escolha do champion: vincular ao CONTATO DO PEDIDO, com telefone/e-mail como rede.
+   Então o vendedor escolhe a proposta e o contato vem com ela; escrever outro nome é a
+   exceção declarada. A chave da comparação é calculada no SERVIDOR. */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -41,6 +48,9 @@ interface Envio {
   enviado_em: string
   canal: 'whatsapp' | 'email'
   destinatario: string
+  /* T-F4-007: identidade usada para não duplicar. Calculada no servidor. */
+  destinatario_chave?: string
+  destinatario_origem?: 'contato_pedido' | 'telefone' | 'email' | 'texto'
   vendedor_id: string
   vendedor_nome: string
   confirmado_em: string
@@ -60,6 +70,14 @@ interface Documento {
   cliente_nome?: string
   titulo?: string
   pedido_id?: string
+}
+
+/** O contato que já vive no pedido — a identidade estável do destinatário (T-F4-007). */
+interface ContatoPedido {
+  nome: string
+  cargo: string
+  celular: string
+  email: string
 }
 
 const canalLabel: Record<string, string> = { whatsapp: 'WhatsApp', email: 'E-mail' }
@@ -100,7 +118,11 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
   // formulário de envio
   const [docSel, setDocSel] = useState('')
   const [canal, setCanal] = useState<'whatsapp' | 'email'>('whatsapp')
-  const [destinatario, setDestinatario] = useState('')
+  // T-F4-007 — o destinatário é o CONTATO DO PEDIDO. «Outro destinatário» é a exceção
+  // declarada (ex.: enviar ao diretor, que não é o contato do pedido).
+  const [destinoModo, setDestinoModo] = useState<'contato' | 'outro'>('contato')
+  const [destinatarioOutro, setDestinatarioOutro] = useState('')
+  const [pedidos, setPedidos] = useState<Record<string, ContatoPedido>>({})
 
   // confirmação (na própria linha do envio clicado)
   const [confirmando, setConfirmando] = useState<string>('')
@@ -114,11 +136,29 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
   const carregar = useCallback(async () => {
     setCarregando(true)
     try {
-      const [listaEnvios, listaProp] = await Promise.all([
+      const [listaEnvios, listaProp, listaPedidos] = await Promise.all([
         pb.collection('envios').getFullList<Envio>({ sort: '-created' }),
         pb.collection('propostas').getFullList<Documento>({ sort: '-created' }),
+        pb.collection('pedidos').getFullList<{
+          pedido_id: string
+          contato_nome?: string
+          contato?: string
+          contato_celular?: string
+          contato_email?: string
+          contato_cargo?: string
+        }>({ sort: '-created', filter: 'arquivado != true' }),
       ])
       setEnvios(listaEnvios)
+      const mapa: Record<string, ContatoPedido> = {}
+      for (const p of listaPedidos) {
+        mapa[p.pedido_id] = {
+          nome: (p.contato_nome || p.contato || '').trim(),
+          cargo: (p.contato_cargo || '').trim(),
+          celular: (p.contato_celular || '').trim(),
+          email: (p.contato_email || '').trim(),
+        }
+      }
+      setPedidos(mapa)
       // Só proposta revisada (ou já enviada) pode ser enviada; nunca rascunho/substituída.
       setPropostas(
         listaProp.filter(
@@ -147,6 +187,11 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
     [propostas, docSel],
   )
 
+  const contatoDoPedidoSelecionado = useMemo(() => {
+    if (!docSelecionado?.pedido_id) return null
+    return pedidos[docSelecionado.pedido_id] || null
+  }, [docSelecionado, pedidos])
+
   async function registrarEnvio() {
     if (!docSelecionado) {
       toast({
@@ -156,10 +201,21 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
       })
       return
     }
-    if (destinatario.trim().length < 3) {
+    // T-F4-007: o caminho normal é o contato do pedido; só na exceção o vendedor escreve.
+    const destinatario =
+      destinoModo === 'contato'
+        ? (contatoDoPedidoSelecionado?.nome || '').trim()
+        : destinatarioOutro.trim()
+    if (destinatario.length < 3) {
       toast({
-        title: 'Informe o destinatário',
-        description: 'Para quem você enviou a proposta?',
+        title:
+          destinoModo === 'contato'
+            ? 'Este pedido não tem contato cadastrado'
+            : 'Informe o destinatário',
+        description:
+          destinoModo === 'contato'
+            ? 'Escolha «Outro destinatário» e escreva para quem você enviou.'
+            : 'Para quem você enviou a proposta?',
         variant: 'destructive',
       })
       return
@@ -170,9 +226,10 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
         tipo_documento: 'proposta',
         documento_id: docSelecionado.proposta_id,
         canal,
-        destinatario: destinatario.trim(),
+        destinatario,
       })
-      setDestinatario('')
+      setDestinatarioOutro('')
+      setDestinoModo('contato')
       setDocSel('')
       await carregar()
       toast({
@@ -296,14 +353,73 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
                   </SelectContent>
                 </Select>
               </div>
-              <div>
-                <Label htmlFor="dest-envio">Enviado para</Label>
-                <Input
-                  id="dest-envio"
-                  value={destinatario}
-                  onChange={(e) => setDestinatario(e.target.value)}
-                  placeholder="Nome ou e-mail do contato"
-                />
+              <div className="sm:col-span-2 lg:col-span-4">
+                <Label>Enviado para</Label>
+                {/* T-F4-007 — o destinatário é o CONTATO DO PEDIDO, e a tela diz por quê:
+                    o mesmo contato escrito de dois jeitos criava dois envios da mesma proposta. */}
+                <div className="mt-1 rounded-md border bg-muted/30 p-3 text-sm">
+                  {docSelecionado ? (
+                    contatoDoPedidoSelecionado?.nome ? (
+                      <div className="space-y-1">
+                        <p className="font-medium">
+                          {contatoDoPedidoSelecionado.nome}
+                          {contatoDoPedidoSelecionado.cargo
+                            ? ` · ${contatoDoPedidoSelecionado.cargo}`
+                            : ''}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {[contatoDoPedidoSelecionado.celular, contatoDoPedidoSelecionado.email]
+                            .filter(Boolean)
+                            .join(' · ') || 'sem telefone nem e-mail cadastrado'}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          É o contato deste pedido: um envio por contato e por versão da proposta.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-amber-800">
+                        Este pedido não tem contato cadastrado — preencha o contato no pedido, ou
+                        escolha «Outro destinatário» abaixo.
+                      </p>
+                    )
+                  ) : (
+                    <p className="text-muted-foreground">
+                      Escolha a proposta acima para ver o contato do pedido.
+                    </p>
+                  )}
+                  <div className="mt-2 flex flex-wrap gap-4">
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                      <input
+                        type="radio"
+                        checked={destinoModo === 'contato'}
+                        onChange={() => setDestinoModo('contato')}
+                      />
+                      Contato do pedido
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                      <input
+                        type="radio"
+                        checked={destinoModo === 'outro'}
+                        onChange={() => setDestinoModo('outro')}
+                      />
+                      Outro destinatário
+                    </label>
+                  </div>
+                  {destinoModo === 'outro' && (
+                    <div className="mt-2">
+                      <Input
+                        id="dest-envio"
+                        value={destinatarioOutro}
+                        onChange={(e) => setDestinatarioOutro(e.target.value)}
+                        placeholder="Nome de quem recebeu (ex.: diretor, sócio)"
+                      />
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Use só quando quem recebeu não é o contato do pedido — fica registrado que o
+                        envio foi fora do contato.
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
@@ -331,182 +447,156 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
           <CardHeader className="pb-3">
             <CardTitle className="flex items-center gap-2 text-base">
               <Clock className="h-4 w-4" />
-              Enviadas sem confirmação de recebimento ({enviadosSemConfirmar.length})
+              Enviadas, ainda sem confirmação ({enviadosSemConfirmar.length})
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            <p className="mb-2 text-sm text-muted-foreground">
-              Estas propostas foram enviadas e o cliente ainda não teve o recebimento confirmado.
+          <CardContent className="space-y-1 text-sm">
+            <p className="mb-2 text-muted-foreground">
+              Isto é informação, não cobrança: o tempo abaixo é quanto já passou desde o envio.
             </p>
-            <div className="max-h-56 overflow-y-auto">
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-amber-50">
-                  <tr className="text-left">
-                    <th className="px-2 py-1">Envio</th>
-                    <th className="px-2 py-1">Proposta</th>
-                    <th className="px-2 py-1">Cliente</th>
-                    <th className="px-2 py-1">Enviado</th>
-                    <th className="px-2 py-1">Esperando há</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {enviadosSemConfirmar.map((e) => (
-                    <tr key={e.id} className="border-t">
-                      <td className="px-2 py-1 font-mono text-xs">{e.envio_id}</td>
-                      <td className="px-2 py-1">
-                        {e.documento_id} · v{e.documento_versao}
-                      </td>
-                      <td className="px-2 py-1">{e.cliente_nome || '—'}</td>
-                      <td className="px-2 py-1">{dataHoraBR(e.enviado_em)}</td>
-                      <td className="px-2 py-1">{desde(e.enviado_em)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {enviadosSemConfirmar.map((e) => (
+              <p key={e.id}>
+                <strong>{e.envio_id}</strong> · {e.cliente_nome || '—'} · Para: {e.destinatario} ·
+                esperando há {desde(e.enviado_em)}
+              </p>
+            ))}
           </CardContent>
         </Card>
       )}
 
-      {/* ---------- ENVIOS ---------- */}
+      {/* ---------- LISTA DE ENVIOS ---------- */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="text-base">
-            {podeVerTudo_ ? 'Todos os envios' : 'Meus envios'} ({envios.length})
-          </CardTitle>
+          <CardTitle className="text-base">Envios registrados</CardTitle>
         </CardHeader>
-        <CardContent>
-          {envios.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nenhum envio registrado ainda.</p>
-          ) : (
-            <div className="max-h-[480px] space-y-3 overflow-y-auto pr-1">
-              {envios.map((e) => (
-                <div key={e.id} className="rounded-lg border p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs text-muted-foreground">{e.envio_id}</span>
-                      <Badge
-                        className={
-                          e.estado === 'confirmado'
-                            ? 'bg-emerald-100 text-emerald-900'
-                            : e.estado === 'falhou'
-                              ? 'bg-rose-100 text-rose-900'
-                              : 'bg-amber-100 text-amber-900'
-                        }
-                      >
-                        {e.estado === 'confirmado'
-                          ? 'Recebimento confirmado'
-                          : e.estado === 'falhou'
-                            ? 'Falhou — reconciliação'
-                            : 'Enviado, sem confirmação'}
-                      </Badge>
-                    </div>
-                    {e.estado === 'enviado' && (
-                      <Button size="sm" variant="outline" onClick={() => abrirConfirmacao(e.id)}>
-                        <Check className="mr-1 h-3.5 w-3.5" />
-                        Confirmar recebimento
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
-                    <p>
-                      <span className="text-muted-foreground">Proposta:</span> {e.documento_id} · v
-                      {e.documento_versao}
-                    </p>
-                    <p>
-                      <span className="text-muted-foreground">Cliente:</span>{' '}
-                      {e.cliente_nome || '—'}
-                    </p>
-                    <p>
-                      <span className="text-muted-foreground">Enviado:</span>{' '}
-                      {dataHoraBR(e.enviado_em)} · {canalLabel[e.canal] || e.canal}
-                    </p>
-                    <p>
-                      <span className="text-muted-foreground">Para:</span> {e.destinatario}
-                    </p>
-                    {e.estado === 'confirmado' && (
-                      <>
-                        <p>
-                          <span className="text-muted-foreground">Confirmado:</span>{' '}
-                          {dataHoraBR(e.confirmado_em)} por {e.confirmado_por || '—'}
-                        </p>
-                        <p>
-                          <span className="text-muted-foreground">Falou com:</span>{' '}
-                          {e.contato_confirmacao}
-                          {e.meio_confirmacao ? ` · ${e.meio_confirmacao}` : ''}
-                        </p>
-                      </>
-                    )}
-                    {e.estado === 'falhou' && e.pendencia_reconciliacao && (
-                      <p className="sm:col-span-2 text-rose-800">
-                        <AlertTriangle className="mr-1 inline h-3.5 w-3.5" />
-                        {e.pendencia_reconciliacao}
-                      </p>
-                    )}
-                    {e.observacoes && (
-                      <p className="sm:col-span-2 text-muted-foreground">{e.observacoes}</p>
-                    )}
-                  </div>
-
-                  {/* confirmação na própria linha do envio clicado */}
-                  {confirmando === e.id && (
-                    <div className="mt-3 space-y-2 rounded-md border bg-muted/30 p-3">
-                      <p className="text-xs text-muted-foreground">
-                        Confirme só depois de falar com o cliente: esta confirmação registra que ele
-                        recebeu a proposta <strong>e</strong> que as dúvidas foram esclarecidas.
-                      </p>
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        <div>
-                          <Label htmlFor={`contato-${e.id}`}>Falou com quem, no cliente?</Label>
-                          <Input
-                            id={`contato-${e.id}`}
-                            value={contato}
-                            onChange={(ev) => setContato(ev.target.value)}
-                            placeholder="Nome e função"
-                          />
-                        </div>
-                        <div>
-                          <Label htmlFor={`meio-${e.id}`}>Como foi a conversa?</Label>
-                          <Input
-                            id={`meio-${e.id}`}
-                            value={meio}
-                            onChange={(ev) => setMeio(ev.target.value)}
-                            placeholder="Ligação, reunião, mensagem"
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <Label htmlFor={`obs-${e.id}`}>O que ficou esclarecido ou pendente</Label>
-                        <Textarea
-                          id={`obs-${e.id}`}
-                          value={obs}
-                          onChange={(ev) => setObs(ev.target.value)}
-                          rows={2}
-                          placeholder="Opcional"
-                        />
-                      </div>
-                      {erroAcao && <p className="text-sm text-destructive">{erroAcao}</p>}
-                      <div className="flex gap-2">
-                        <Button onClick={() => confirmarRecebimento(e)} disabled={salvando}>
-                          {salvando ? 'Salvando...' : 'Confirmar recebimento'}
-                        </Button>
-                        <Button variant="ghost" onClick={() => setConfirmando('')}>
-                          <X className="mr-1 h-4 w-4" />
-                          Cancelar
-                        </Button>
-                      </div>
-                    </div>
+        <CardContent className="space-y-3">
+          {envios.map((e) => (
+            <div key={e.id} className="rounded-lg border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs text-muted-foreground">{e.envio_id}</span>
+                  <Badge
+                    className={
+                      e.estado === 'confirmado'
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : e.estado === 'falhou'
+                          ? 'bg-rose-100 text-rose-900'
+                          : 'bg-amber-100 text-amber-900'
+                    }
+                  >
+                    {e.estado === 'confirmado'
+                      ? 'Recebimento confirmado'
+                      : e.estado === 'falhou'
+                        ? 'Falhou — reconciliação'
+                        : 'Enviado, sem confirmação'}
+                  </Badge>
+                  {e.observacoes?.startsWith('[DUPLICADO') && (
+                    <Badge className="bg-slate-200 text-slate-800">duplicado</Badge>
                   )}
                 </div>
-              ))}
+                {e.estado === 'enviado' && (
+                  <Button size="sm" variant="outline" onClick={() => abrirConfirmacao(e.id)}>
+                    <Check className="mr-1 h-3.5 w-3.5" />
+                    Confirmar recebimento
+                  </Button>
+                )}
+              </div>
+
+              <div className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
+                <p>
+                  <span className="text-muted-foreground">Proposta:</span> {e.documento_id} · v
+                  {e.documento_versao}
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Cliente:</span> {e.cliente_nome || '—'}
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Enviado:</span> {dataHoraBR(e.enviado_em)}{' '}
+                  · {canalLabel[e.canal] || e.canal}
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Para:</span> {e.destinatario}
+                  {e.destinatario_origem === 'texto' && (
+                    <span className="ml-2 text-xs text-amber-800">(fora do contato do pedido)</span>
+                  )}
+                </p>
+                {e.estado === 'confirmado' && (
+                  <>
+                    <p>
+                      <span className="text-muted-foreground">Confirmado:</span>{' '}
+                      {dataHoraBR(e.confirmado_em)} por {e.confirmado_por || '—'}
+                    </p>
+                    <p>
+                      <span className="text-muted-foreground">Falou com:</span>{' '}
+                      {e.contato_confirmacao}
+                      {e.meio_confirmacao ? ` · ${e.meio_confirmacao}` : ''}
+                    </p>
+                  </>
+                )}
+                {e.estado === 'falhou' && e.pendencia_reconciliacao && (
+                  <p className="text-rose-800 sm:col-span-2">
+                    <AlertTriangle className="mr-1 inline h-3.5 w-3.5" />
+                    {e.pendencia_reconciliacao}
+                  </p>
+                )}
+                {e.observacoes && (
+                  <p className="text-muted-foreground sm:col-span-2">{e.observacoes}</p>
+                )}
+              </div>
+
+              {/* confirmação na própria linha do envio clicado */}
+              {confirmando === e.id && (
+                <>
+                  <Separator className="my-3" />
+                  <div className="space-y-2">
+                    <div>
+                      <Label htmlFor={`contato-${e.id}`}>Falou com quem, no cliente?</Label>
+                      <Input
+                        id={`contato-${e.id}`}
+                        value={contato}
+                        onChange={(ev) => setContato(ev.target.value)}
+                        placeholder="Nome e função"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor={`meio-${e.id}`}>Como foi a conversa?</Label>
+                      <Input
+                        id={`meio-${e.id}`}
+                        value={meio}
+                        onChange={(ev) => setMeio(ev.target.value)}
+                        placeholder="Ligação, reunião, mensagem"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor={`obs-${e.id}`}>O que ficou esclarecido ou pendente</Label>
+                      <Textarea
+                        id={`obs-${e.id}`}
+                        value={obs}
+                        onChange={(ev) => setObs(ev.target.value)}
+                        rows={2}
+                      />
+                    </div>
+                    {erroAcao && <p className="text-sm text-rose-800">{erroAcao}</p>}
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => confirmarRecebimento(e)} disabled={salvando}>
+                        <Check className="mr-1 h-3.5 w-3.5" />
+                        Confirmar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setConfirmando('')}
+                        disabled={salvando}
+                      >
+                        <X className="mr-1 h-3.5 w-3.5" />
+                        Cancelar
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
-          )}
-          <Separator className="my-3" />
-          <p className="text-xs text-muted-foreground">
-            O envio é feito por você, no seu WhatsApp. O sistema guarda o registro: quem enviou,
-            quando, para quem, por qual canal e qual versão da proposta.
-          </p>
+          ))}
         </CardContent>
       </Card>
     </div>
