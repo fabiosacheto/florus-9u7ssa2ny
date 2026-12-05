@@ -418,27 +418,32 @@ routerAdd('POST', '/handoff/enviar', (e) => {
     try {
       const colD = $app.findCollectionByNameOrId('handoff_documentos')
       const veValor = area.getBool('ve_valor') === true
-      const d1 = new Record(colD)
-      d1.set('handoff_record', h.id)
-      d1.set('handoff_id', numero)
-      d1.set('pedido_id', pedidoId)
-      d1.set('proposta_id', propostaId)
-      d1.set('proposta_versao', propostaVersao)
-      d1.set('area', codigo)
-      d1.set('versao', veValor ? 'com_valor' : 'sem_valor')
-      d1.set('documento', veValor ? documentoCom || documentoSem : documentoSem)
-      $app.save(d1)
-      if (veValor && documentoSem) {
-        const d2 = new Record(colD)
-        d2.set('handoff_record', h.id)
-        d2.set('handoff_id', numero)
-        d2.set('pedido_id', pedidoId)
-        d2.set('proposta_id', propostaId)
-        d2.set('proposta_versao', propostaVersao)
-        d2.set('area', codigo)
-        d2.set('versao', 'sem_valor')
-        d2.set('documento', documentoSem)
-        $app.save(d2)
+      // Grava as DUAS linhas, sempre: a da área e a complementar. A RLS decide quem lê cada uma.
+      // O gestor precisa da versão com valores para conferir o que a área operacional recebeu.
+      const ve = veValor === true
+      const linhas = [
+        {
+          versao: ve ? 'com_valor' : 'sem_valor',
+          texto: ve ? documentoCom || documentoSem : documentoSem,
+        },
+        { versao: ve ? 'sem_valor' : 'com_valor', texto: ve ? documentoSem : documentoCom },
+      ]
+      for (const l of linhas) {
+        if (!l.texto) continue
+        const d = new Record(colD)
+        d.set('handoff_record', h.id)
+        d.set('handoff_id', numero)
+        d.set('pedido_id', pedidoId)
+        d.set('proposta_id', propostaId)
+        d.set('proposta_versao', propostaVersao)
+        d.set('area', codigo)
+        d.set('versao', l.versao)
+        d.set('documento', l.texto)
+        try {
+          $app.save(d)
+        } catch (err) {
+          console.error('handoff_areas: linha ' + l.versao + ' nao gravou: ' + String(err))
+        }
       }
     } catch (err) {
       console.error('handoff_areas: falha ao gravar o documento: ' + String(err))
