@@ -1,21 +1,17 @@
 // pocketbase/hooks/handoff_areas.js
-// T-F4-005 (SPEC-4-003, onda 5) — ENCAMINHAMENTO DO PEDIDO PARA AS ÁREAS.
+// T-F4-005 — ENCAMINHAMENTO DO PEDIDO PARA AS ÁREAS.
 //
-// REGRA DO CHAMPION (04/12/2026): "segue com o encaminhamento de todas as áreas descritas no
-// documento" — Vendas, Financeiro, Regulatório, P&D/Laboratório, Área Técnica, PCP, Produção,
-// Envase, Compras/Estoque, Logística. A lista é CONFIGURÁVEL (`areas_handoff`), não enum fixo.
+// REGRAS DO CHAMPION (04/12/2026):
+//   • "segue com o encaminhamento de todas as áreas" — 10 áreas, lista configurável.
+//   • "cada área deve receber a proposta... Para as áreas que não têm relação com o comercial ou o
+//     financeiro, não é necessário informar valores."
+//   • "regra no servidor: a área sem permissão recebe erro ao pedir os valores."
+//   • DEPOIS DO TESTE DELE: o bloco de CONDIÇÕES levava R$ 34.000,00 e R$ 8.500,00 para a área
+//     operacional (vazamento) e o marcador {{amostras_aprovadas}} saía cru no documento.
+//     Corrigido aqui: tiraDinheiro() nos blocos que não são investimento, e o marcador vira TABELA.
 //
-// CONSIDERAÇÃO DELE NO MESMO DIA, depois de testar: "cada área deve receber a proposta para saber
-// exatamente o que o cliente comprou e o que a Florus deve fazer. Para as áreas que não têm relação
-// com o comercial ou o financeiro, não é necessário informar valores."
-// E sobre a trava: "Sim — regra no servidor: a área sem permissão recebe erro ao pedir os valores."
-//
-// LIÇÕES APLICADAS (cada uma custou uma task):
-//   • UM HOOK POR ARQUIVO, tudo INLINE (o JSVM não carrega função no topo).
-//   • `findRecordsByFilter` com bind volta vazio no hook — o filtro é montado com o valor embutido.
-//   • `e.next()` não devolve os campos gravados.
-//   • `catch` vazio esconde falha de leitura — aqui a falha é DITA.
-//   • Coleção nova precisa de `created`/`updated`, senão todo sort por data quebra (migration 0058).
+// LIÇÕES APLICADAS: um hook por arquivo e tudo INLINE; filtro montado com o valor embutido;
+// e.next() não devolve campo gravado; catch vazio esconde falha (aqui a falha é DITA).
 
 // ================================================================ LEITURA DO PEDIDO
 routerAdd('GET', '/handoff-pedido', (e) => {
@@ -113,7 +109,7 @@ routerAdd('GET', '/handoff-pedido', (e) => {
       if (est === 'aprovada') amostras.aprovadas++
       else if (est === 'recusada') {
         amostras.recusadas++
-        amostras.ultima = a.getString('motivo_recusa') || a.getString('motivo') || ''
+        amostras.ultima = a.getString('motivo_recusa') || ''
       }
     }
   } catch (_) {}
@@ -302,12 +298,35 @@ routerAdd('POST', '/handoff/enviar', (e) => {
     }
     if (!numero) numero = 'HND-2026-' + String(Date.now()).slice(-6)
 
-    // ---- DOCUMENTO: a proposta vai no pacote. Duas versões; o valor só na linha que a área
-    // sem permissão não consegue ler (trava no servidor).
+    // ---- DOCUMENTO: a proposta vai no pacote, em duas versões ----
     let documentoCom = ''
     let documentoSem = ''
     let propostaId = ''
     let propostaVersao = 0
+
+    // TIRA O DINHEIRO DE UMA LINHA, preservando o texto que não é valor.
+    // Motivo: o bloco de CONDIÇÕES trazia o sinal de R$ 34.000,00 e o restante de R$ 8.500,00 —
+    // a área operacional recebia esses números (defeito achado pelo champion em 04/12/2026).
+    const tiraDinheiro = (texto) => {
+      const saida = []
+      for (const l of String(texto).split('\n')) {
+        const temDinheiro =
+          l.indexOf('R$') >= 0 ||
+          /\d{1,3}(\.\d{3})*,\d{2}/.test(l) ||
+          /\bsinal\b/i.test(l) ||
+          /\bpagamento\b/i.test(l) ||
+          /\bcredito\b/i.test(l) ||
+          /\bcrédito\b/i.test(l) ||
+          /\bvalor restante\b/i.test(l) ||
+          /\bparcela\b/i.test(l)
+        if (!temDinheiro) saida.push(l)
+      }
+      return saida
+        .join('\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+    }
+
     try {
       const pedSeg2 = String(pedidoId).replace(/'/g, "\\'")
       const props = $app.findRecordsByFilter(
@@ -328,11 +347,42 @@ routerAdd('POST', '/handoff/enviar', (e) => {
           blocos = []
         }
         if (!Array.isArray(blocos)) blocos = []
-        const linhaSep = '—'.repeat(48)
+
+        // ---- AMOSTRAS APROVADAS: o marcador vira TABELA.
+        // Ele saiu cru no teste do champion (04/12). Marcador no documento entregue é defeito.
+        let tabelaAmostras = 'Nenhuma amostra aprovada registrada até o envio desta proposta.'
+        try {
+          const aceites = $app.findRecordsByFilter(
+            'amostras_aceite',
+            "pedido_id = '" + pedSeg2 + "' && estado = 'aprovada'",
+            'pedido_id',
+            50,
+            0,
+          )
+          if (aceites.length > 0) {
+            const linhasA = []
+            for (const a of aceites) {
+              linhasA.push(
+                String(a.getString('aceite_id') || '') +
+                  ' | ' +
+                  String(a.getString('descricao') || '') +
+                  ' | lote ' +
+                  String(a.getString('lote') || 'a definir') +
+                  ' | validade ' +
+                  String(a.getString('validade') || 'a definir'),
+              )
+            }
+            tabelaAmostras =
+              'Amostras aprovadas pelo cliente (' + aceites.length + '):\n' + linhasA.join('\n')
+          }
+        } catch (_) {}
+
+        const linhaSep = '----------'
         let semValor =
           'PROPOSTA ' + propostaId + ' (versão ' + propostaVersao + ')\n' + linhaSep + '\n'
         let comValor =
           'PROPOSTA ' + propostaId + ' (versão ' + propostaVersao + ')\n' + linhaSep + '\n'
+
         for (const b of blocos) {
           const nome = String(b.bloco || '')
           const corpo = String(b.corpo || '')
@@ -342,14 +392,11 @@ routerAdd('POST', '/handoff/enviar', (e) => {
             comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
             continue
           }
-          if (nome === 'condicoes') {
-            comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
-            semValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
-            continue
-          }
-          semValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
+          // nos demais blocos, a versão SEM valor perde as linhas que carregam dinheiro
+          semValor += '\n== ' + titulo + ' ==\n' + tiraDinheiro(corpo) + '\n'
           comValor += '\n== ' + titulo + ' ==\n' + corpo + '\n'
         }
+
         try {
           const prods = JSON.parse(prop.getString('produtos') || '[]')
           if (Array.isArray(prods) && prods.length > 0) {
@@ -375,12 +422,18 @@ routerAdd('POST', '/handoff/enviar', (e) => {
             comValor += tabCom
           }
         } catch (_) {}
-        documentoCom = comValor
-        documentoSem = semValor
+
+        // o marcador vira a tabela nas DUAS versões (lote e validade não são preço)
+        comValor = comValor.split('{{amostras_aprovadas}}').join(tabelaAmostras)
+        semValor = semValor.split('{{amostras_aprovadas}}').join(tabelaAmostras)
+        // GUARDA FINAL: nenhum marcador pode sobrar no documento entregue
+        documentoCom = comValor.replace(/\{\{[^}]+\}\}/g, '(a preencher)')
+        documentoSem = semValor.replace(/\{\{[^}]+\}\}/g, '(a preencher)')
       }
     } catch (err) {
       console.error('handoff_areas: falha ao montar o documento: ' + String(err))
     }
+
     if (documentoSem) {
       documentoSem = pacote + '\n\n' + '='.repeat(48) + '\n\n' + documentoSem
     }
@@ -414,18 +467,13 @@ routerAdd('POST', '/handoff/enviar', (e) => {
       recusados.push({ area: codigo, motivo: 'Não foi possível gravar: ' + String(err) })
       continue
     }
-    // ---- grav(e) o documento entregue: a versão que ESTA área pode ver ----
+
+    // ---- grava o documento entregue: SEMPRE as duas versões; a RLS decide quem lê cada uma ----
     try {
       const colD = $app.findCollectionByNameOrId('handoff_documentos')
-      const veValor = area.getBool('ve_valor') === true
-      // Grava as DUAS linhas, sempre: a da área e a complementar. A RLS decide quem lê cada uma.
-      // O gestor precisa da versão com valores para conferir o que a área operacional recebeu.
-      const ve = veValor === true
+      const ve = area.getBool('ve_valor') === true
       const linhas = [
-        {
-          versao: ve ? 'com_valor' : 'sem_valor',
-          texto: ve ? documentoCom || documentoSem : documentoSem,
-        },
+        { versao: ve ? 'com_valor' : 'sem_valor', texto: ve ? documentoCom : documentoSem },
         { versao: ve ? 'sem_valor' : 'com_valor', texto: ve ? documentoSem : documentoCom },
       ]
       for (const l of linhas) {
