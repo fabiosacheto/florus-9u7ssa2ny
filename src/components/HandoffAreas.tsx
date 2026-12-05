@@ -129,7 +129,8 @@ export default function HandoffAreas({ pedidoId }: Props) {
   const [docCarregando, setDocCarregando] = useState('')
 
   async function abrirDocumento(handoffRecord: string, pedirComValor = false) {
-    if (docAberto === handoffRecord) {
+    // o botão "Ver com valores" troca a versão do MESMO documento; só o botão principal fecha
+    if (docAberto === handoffRecord && !pedirComValor) {
       setDocAberto('')
       return
     }
