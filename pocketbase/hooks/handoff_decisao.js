@@ -222,6 +222,8 @@ routerAdd('POST', '/handoff/regerar-documento', (e) => {
     return renumerada
       .join('\n')
       .replace(/\n{3,}/g, '\n\n')
+      .replace(/em \d+ etapas/g, 'em ' + n + ' etapas')
+      .replace(/\b\d+ etapas\b/g, n + ' etapas')
       .trim()
   }
 
