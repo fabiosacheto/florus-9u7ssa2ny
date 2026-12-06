@@ -148,8 +148,8 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
           contato_cargo?: string
         }>({ sort: '-created', filter: 'arquivado != true' }),
       ])
-      // LISTA LIMPA (pedido do champion, 04/12): só entra envio de pedido vivo. Envio de pedido
-      // arquivado é registro de ensaio — fica no banco (retenção) e fora da tela de trabalho.
+      // LISTA LIMPA (pedido do champion, 04/12): só entra o que é de pedido vivo. Registro de
+      // ensaio em pedido arquivado fica no banco (retenção) e FORA da tela de trabalho.
       const vivos = new Set(listaPedidos.map((p) => p.pedido_id))
       setEnvios(listaEnvios.filter((e) => vivos.has(e.pedido_id)))
       const mapa: Record<string, ContatoPedido> = {}
@@ -162,10 +162,14 @@ export default function EnvioPainel({ onVoltar }: EnvioPainelProps) {
         }
       }
       setPedidos(mapa)
-      // Só proposta revisada (ou já enviada) pode ser enviada; nunca rascunho/substituída.
+      // Só proposta revisada (ou já enviada), nunca rascunho/substituída — e só de pedido vivo.
       setPropostas(
         listaProp.filter(
-          (p) => (p.estado === 'revisada' || p.estado === 'enviada') && !p.substituido_por,
+          (p) =>
+            (p.estado === 'revisada' || p.estado === 'enviada') &&
+            !p.substituido_por &&
+            p.pedido_id &&
+            vivos.has(p.pedido_id),
         ),
       )
     } catch {
