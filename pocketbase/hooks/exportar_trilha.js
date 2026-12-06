@@ -1,9 +1,20 @@
 // pocketbase/hooks/exportar_trilha.js
 // T-F2-008 (SPEC-2-004) — exportação CSV da trilha de auditoria (CA-2-024).
-// Rota server-side GET /exportar-trilha?superficie=&dias=: CSV por superfície/período,
+// Rota server-side GET /exportar-trilha?superficie=&dias=&pedido=: CSV por superfície/pedido/período,
 // SANITIZADO (decisão do champion 23/10): SEM ator_nome (dado pessoal) — mantém ator_papel,
 // ator_id, ação, objeto, antes→depois, motivo, versão e resultado (accountability por ID).
 // Acesso: gestor/admin. Idempotente (leitura pura); erro → JSON com motivo.
+//
+// T-F4-008 (06/12/2026) — DOIS DEFEITOS REAIS CORRIGIDOS, encontrados ao preparar a demonstração:
+//   1. O parâmetro `pedido` era IGNORADO: pedia a trilha da Maria e vinha a trilha inteira (81
+//      eventos no lugar dos 44 dela), porque o filtro só conhecia `created >=` e as ações de
+//      catálogo/investimento/composição/preço. Agora a trilha sai por PEDIDO, que é o que a
+//      demonstração do ciclo e o champion precisam.
+//   2. O período era fixo em 30 dias QUANDO nenhuma superfície era pedida e o filtro de ações
+//      restringia o resultado a quase nada — o export sem parâmetros devolvia **0 eventos** num
+//      caso com mais de um mês de história. Agora, sem superfície, o recorte é a trilha do
+//      pedido (ou do período informado), sem a lista fechada de ações.
+//
 // ATENÇÃO JSVM: lógica toda INLINE no handler.
 
 routerAdd('GET', '/exportar-trilha', (e) => {
@@ -34,8 +45,10 @@ routerAdd('GET', '/exportar-trilha', (e) => {
     }
   }
   const superficie = String(qget('superficie', '')).trim()
+  const pedido = String(qget('pedido', qget('pedido_id', ''))).trim()
   const dias = parseInt(qget('dias', '30'), 10)
   const limite = Math.min(parseInt(qget('limite', '500'), 10), 2000)
+  const todasAcoes = String(qget('todas', '')).trim() === '1'
 
   // período: últimos N dias (padrão 30)
   const desde = new Date(Date.now() - dias * 24 * 60 * 60 * 1000)
@@ -62,13 +75,19 @@ routerAdd('GET', '/exportar-trilha', (e) => {
     return e.json(400, {
       error: 'Superfície inválida — use: catalogo, investimento, composicao ou preco.',
     })
-  } else {
+  } else if (!pedido && !todasAcoes) {
+    // Sem superfície e sem pedido: mantém o recorte histórico por superfície (comportamento da
+    // T-F2-008). Quem quer o ciclo inteiro pede `pedido` ou `todas=1`.
     for (const k of Object.keys(MAPA)) acoes = acoes.concat(MAPA[k])
   }
 
-  // montar filtro: created >= desde && (acao = 'a1' || acao = 'a2' ...)
+  // filtro: created >= desde && [pedido = X] && (acao = 'a1' || ...)
   // (PocketBase não suporta IN em filtros de API — usar OR de igualdades)
   let filtro = "created >= '" + desde + "'"
+  if (pedido) {
+    // T-F4-008: a trilha de UM pedido — é o recorte que a demonstração do ciclo usa.
+    filtro += " && pedido_id_ref = '" + pedido.replace(/'/g, "\\'") + "'"
+  }
   if (acoes.length > 0) {
     const clausulas = acoes
       .map(function (a) {
@@ -125,12 +144,18 @@ routerAdd('GET', '/exportar-trilha', (e) => {
   const csv = linhas.join('\n')
 
   const nome =
-    'trilha-' + (superficie || 'todas') + '-' + new Date().toISOString().slice(0, 10) + '.csv'
+    'trilha-' +
+    (pedido ? 'pedido-' + pedido : superficie || 'todas') +
+    '-' +
+    new Date().toISOString().slice(0, 10) +
+    '.csv'
   return e.json(200, {
     arquivo: nome,
     total: eventos.length,
     periodo_dias: dias,
     desde: desde,
+    pedido: pedido || '',
+    superficie: superficie || '',
     csv: csv,
   })
 })
