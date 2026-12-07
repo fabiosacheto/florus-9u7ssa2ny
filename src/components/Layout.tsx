@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import {
   BarChart3,
   Building2,
+  ClipboardCheck,
   FileSearch,
   FileText,
   ListChecks,
@@ -29,6 +30,7 @@ interface LayoutProps {
   onAbrirFila?: () => void
   onAbrirEncaminhamentos?: () => void
   onAbrirTrilha?: () => void
+  onAbrirProntidao?: () => void
 }
 
 export default function Layout({
@@ -42,6 +44,7 @@ export default function Layout({
   onAbrirFila,
   onAbrirEncaminhamentos,
   onAbrirTrilha,
+  onAbrirProntidao,
 }: LayoutProps) {
   const usuario = pb.authStore.model
 
@@ -198,6 +201,17 @@ export default function Layout({
                     {encaminhamentosPendentes}
                   </span>
                 )}
+              </Button>
+            )}
+            {onAbrirProntidao && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAbrirProntidao}
+                className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5 mr-1" />
+                Prontidão para fechar
               </Button>
             )}
             {podeVerTudo() && onAbrirTrilha && (

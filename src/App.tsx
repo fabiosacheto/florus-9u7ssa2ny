@@ -18,6 +18,7 @@ import EnvioPainel from './components/EnvioPainel'
 import FilaOportunidades from './components/FilaOportunidades'
 import EncaminhamentosPainel from './components/EncaminhamentosPainel'
 import TrilhaAuditoria from './components/TrilhaAuditoria'
+import ProntidaoFechamento from './components/ProntidaoFechamento'
 import pb from '@/lib/pocketbase/client'
 import { podeGerenciarUsuarios, podeVerTudo } from '@/lib/papeis'
 
@@ -33,6 +34,7 @@ const App = () => {
   const [verFila, setVerFila] = useState(false)
   const [verEncaminhamentos, setVerEncaminhamentos] = useState(false)
   const [verTrilha, setVerTrilha] = useState(false)
+  const [verProntidao, setVerProntidao] = useState(false)
 
   function fecharTelas() {
     setVerUsuarios(false)
@@ -45,6 +47,7 @@ const App = () => {
     setVerFila(false)
     setVerEncaminhamentos(false)
     setVerTrilha(false)
+    setVerProntidao(false)
   }
 
   useEffect(() => {
@@ -116,6 +119,10 @@ const App = () => {
                       fecharTelas()
                       setVerTrilha(true)
                     }}
+                    onAbrirProntidao={() => {
+                      fecharTelas()
+                      setVerProntidao(true)
+                    }}
                   />
                 }
               >
@@ -136,6 +143,8 @@ const App = () => {
                       <FilaOportunidades onVoltar={() => setVerFila(false)} />
                     ) : verEncaminhamentos ? (
                       <EncaminhamentosPainel onVoltar={() => setVerEncaminhamentos(false)} />
+                    ) : verProntidao ? (
+                      <ProntidaoFechamento onVoltar={() => setVerProntidao(false)} />
                     ) : verTrilha && podeVerTudo() ? (
                       <TrilhaAuditoria onVoltar={() => setVerTrilha(false)} />
                     ) : verCatalogo ? (
