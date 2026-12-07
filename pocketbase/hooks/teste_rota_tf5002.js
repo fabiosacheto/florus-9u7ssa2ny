@@ -1,4 +1,4 @@
-// Teste temporário de rota — será removido assim que eu descobrir por que a rota grande não sobe.
+// Teste temporário — removido junto com o diagnóstico da rota.
 routerAdd('GET', '/teste-rota-tf5002', (e) => {
   return e.json(200, { ok: true, hora: new Date().toISOString() })
 })

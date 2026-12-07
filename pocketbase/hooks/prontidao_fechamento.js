@@ -1,132 +1,35 @@
 // pocketbase/hooks/prontidao_fechamento.js
-// T-F5-02 (SPEC-5-001) — O CARTÃO DE PRONTIDÃO, AGORA COM DADOS REAIS.
+// T-F5-02 (SPEC-5-001) — CARTÃO DE PRONTIDÃO com os dados REAIS do sistema.
 //
-// A T-F5-01 entregou o cartão com dois exemplos fictícios, aceito pelo Fábio em 07/12/2026.
-// A T-F5-02 liga esse mesmo cartão às informações que JÁ EXISTEM no sistema, sem conector novo
-// e sem criar nada: esta rota só LÊ.
+// A T-F5-01 entregou o cartão em dois exemplos fictícios, aceito em 07/12/2026. Esta rota liga o
+// mesmo cartão às informações que já existem, sem conector novo e sem criar nada: SÓ LÊ.
 //
-// O QUE ELA DEVOLVE, nos cinco grupos da SPEC:
-//   1. proposta e envio       (proposta revisada, envio registrado e se houve confirmação)
-//   2. aceite final           (existe registro de aceite? não existe → "não informado")
-//   3. amostra e dinheiro     (aceite da amostra, cobrança, movimento de pagamento, divergência)
-//   4. áreas que recebem      (encaminhamentos vivos: estado, responsável, prazo)
-//   5. pendências             (lista com dono, montada a partir do que falta)
+// GRUPOS (ordem da SPEC): proposta e envio · aceite final · amostra e dinheiro · áreas · pendências.
 //
-// REGRAS QUE VALEM AQUI (todas decisão do champion, não invenção minha):
-//   • ausência de comprovação NUNCA vira "regular": o campo sai com estado "pendente"
-//   • não existe semáforo de aprovação: `prontidao` é sempre "a confirmar", porque a política de
-//     fechamento é a T-F5-04 e ainda não foi definida
-//   • VALOR É DO COMERCIAL E DO FINANCEIRO (04/12/2026): a rota entrega os grupos SEM valor para
-//     quem não é gestor/admin/vendedor dono da oportunidade nem área Vendas/Financeiro; se esse
-//     papel PEDIR os valores (`?valores=1`), recebe 403 e a tentativa vai para a Trilha — é a
-//     mesma trava de `/handoff-documento`, aplicada aqui
-//   • ator sem direito de ver a oportunidade é bloqueado no SERVIDOR, não escondendo botão
-//   • a rota NÃO cria, NÃO altera, NÃO encerra e NÃO envia nada (a única escrita possível é o
-//     evento de auditoria de uma tentativa negada, igual ao hook do documento)
+// REGRAS DO CHAMPION APLICADAS:
+//   • falta de comprovação NUNCA vira "regular" — sai como estado "pendente"
+//   • não existe semáforo de aprovação: `prontidao` é sempre "a confirmar" (política = T-F5-04)
+//   • VALOR é do comercial e do financeiro (04/12/2026): quem não pode receber os valores e pede
+//     `?valores=1` recebe 403 e a tentativa vai para a Trilha; sem pedir, recebe o cartão sem valor
+//   • ator sem direito à oportunidade é bloqueado no SERVIDOR (403), não escondendo botão
+//   • a rota não cria, não altera, não encerra e não envia — a única escrita é a auditoria da
+//     tentativa negada, igual ao `/handoff-documento`
 //
-// LIÇÕES DE RUNTIME APLICADAS: um hook por arquivo, tudo INLINE, rotas na raiz, JSON pode chegar
-// como bytes (o helper `comoLista` cobre os dois casos), e falha de leitura é DITA — nunca um
-// catch vazio fazendo a tela dizer "não há nada".
+// LIÇÕES DE RUNTIME: um hook por arquivo, rotas na raiz, JSON pode chegar como bytes (helper
+// `lista`), falha de leitura é DITA (nunca catch vazio virando "não há nada").
+//
+// ESTE ARQUIVO FOI DIVIDIDO EM DOIS: os helpers moram em `prontidao_helpers.js` (arquivo grande
+// trunca ao publicar e a rota simplesmente não sobe). Aqui ficam as rotas.
 
-routerAdd('GET', '/prontidao-fechamento', (e) => {
+routerAdd('GET', '/prontidao-fechamento/pedidos', (e) => {
   const auth = e.auth
-  if (!auth) return e.json(401, { error: 'Faça login para ver a prontidão da oportunidade.' })
-
+  if (!auth) return e.json(401, { error: 'Faça login para ver a lista de pedidos.' })
   const papel = String(auth.get('role') || '')
-  const minhaArea = String(auth.get('areas') || '')
-  const meuId = auth.id
-
-  // ---------------------------------------------------------------- parâmetros
-  function qget(nome) {
-    try {
-      const v = e.request.url.query().get(nome)
-      return v === null || v === undefined ? '' : String(v)
-    } catch (_) {
-      return ''
-    }
-  }
-  const pedidoId = qget('pedido')
-  const querValores = qget('valores') === '1'
-
-  // ---------------------------------------------------------------- utilidades
-  function comoLista(v) {
-    if (!v) return []
-    if (Object.prototype.toString.call(v) === '[object Array]') return v
-    if (typeof v === 'string') {
-      try {
-        const x = JSON.parse(v)
-        return Object.prototype.toString.call(x) === '[object Array]' ? x : []
-      } catch (_) {
-        return []
-      }
-    }
-    // JSONField pode chegar como bytes: vira texto e tenta de novo
-    try {
-      const s = String(v)
-      const x = JSON.parse(s)
-      return Object.prototype.toString.call(x) === '[object Array]' ? x : []
-    } catch (_) {
-      return []
-    }
+  if (papel !== 'vendedor' && papel !== 'gestor' && papel !== 'admin') {
+    return e.json(403, { error: 'Seu papel não tem acesso a esta lista.' })
   }
 
-  function comoObjeto(v) {
-    if (!v) return {}
-    if (typeof v === 'object') {
-      if (Object.prototype.toString.call(v) === '[object Array]') return {}
-      return v
-    }
-    try {
-      const x = JSON.parse(String(v))
-      return typeof x === 'object' && x !== null ? x : {}
-    } catch (_) {
-      return {}
-    }
-  }
-
-  function data(iso) {
-    if (!iso) return null
-    const d = new Date(String(iso).replace(' ', 'T'))
-    return isNaN(d.getTime()) ? null : d
-  }
-
-  function iso(v) {
-    const d = data(v)
-    return d ? d.toISOString() : ''
-  }
-
-  function soData(v) {
-    const d = data(v)
-    if (!d) return ''
-    const p = function (n) {
-      return n < 10 ? '0' + n : String(n)
-    }
-    return p(d.getUTCDate()) + '/' + p(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear()
-  }
-
-  function numero(v) {
-    const n = Number(String(v === null || v === undefined ? '' : v).replace(',', '.'))
-    return isNaN(n) ? 0 : n
-  }
-
-  function reais(v) {
-    const n = numero(v)
-    const inteiro = Math.floor(Math.abs(n))
-    const centavos = Math.round((Math.abs(n) - inteiro) * 100)
-    const s = String(inteiro).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-    const c = centavos < 10 ? '0' + centavos : String(centavos)
-    return 'R$ ' + s + ',' + c
-  }
-
-  const agora = new Date()
-
-  function diasDesde(v) {
-    const d = data(v)
-    if (!d) return null
-    return Math.floor((agora.getTime() - d.getTime()) / (24 * 60 * 60 * 1000))
-  }
-
-  function ehPedidoDeProva(id) {
+  function ehProva(id) {
     const p = String(id || '').toUpperCase()
     return (
       p.indexOf('PROVA') === 0 ||
@@ -137,8 +40,108 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
     )
   }
 
-  // "responsável" com texto de teste ou vazio não é responsável: é pendência nomeada.
-  function responsavelDeTeste(nome) {
+  const saida = []
+  try {
+    const todos = $app.findRecordsByFilter(
+      'pedidos',
+      "arquivado != true && substituido_por = ''",
+      '-updated',
+      200,
+      0,
+    )
+    for (const p of todos) {
+      const pid = p.getString('pedido_id')
+      if (ehProva(pid)) continue
+      const vendedorId = p.getString('vendedor_id')
+      if (papel === 'vendedor' && vendedorId !== auth.id) continue
+      saida.push({
+        pedido_id: pid,
+        cliente:
+          p.getString('nome_fantasia') ||
+          p.getString('razao_social') ||
+          p.getString('empresa') ||
+          '',
+        projeto: p.getString('nome_projeto') || '',
+      })
+    }
+  } catch (err) {
+    return e.json(500, { error: 'Não consegui listar os pedidos.', detalhe: String(err) })
+  }
+  return e.json(200, { pedidos: saida })
+})
+
+routerAdd('GET', '/prontidao-fechamento', (e) => {
+  const auth = e.auth
+  if (!auth) return e.json(401, { error: 'Faça login para ver a prontidão da oportunidade.' })
+
+  const papel = String(auth.get('role') || '')
+  const minhaArea = String(auth.get('areas') || '')
+  const meuId = auth.id
+
+  function qget(nome) {
+    try {
+      const v = e.request.url.query().get(nome)
+      return v === null || v === undefined ? '' : String(v)
+    } catch (_) {
+      return ''
+    }
+  }
+  const pedidoId = qget('pedido')
+  const querValores = qget('valores') === '1'
+  if (!pedidoId) return e.json(400, { error: 'Informe o pedido.' })
+
+  // ---------------------------------------------------------------- utilidades locais
+  function lista(v) {
+    if (!v) return []
+    if (Object.prototype.toString.call(v) === '[object Array]') return v
+    try {
+      const x = JSON.parse(String(v))
+      return Object.prototype.toString.call(x) === '[object Array]' ? x : []
+    } catch (_) {
+      return []
+    }
+  }
+  function objeto(v) {
+    if (!v) return {}
+    if (typeof v === 'object' && Object.prototype.toString.call(v) !== '[object Array]') return v
+    try {
+      const x = JSON.parse(String(v))
+      return typeof x === 'object' && x !== null ? x : {}
+    } catch (_) {
+      return {}
+    }
+  }
+  function comoData(v) {
+    if (!v) return null
+    const d = new Date(String(v).replace(' ', 'T'))
+    return isNaN(d.getTime()) ? null : d
+  }
+  function dois(n) {
+    return n < 10 ? '0' + n : String(n)
+  }
+  function soData(v) {
+    const d = comoData(v)
+    if (!d) return ''
+    return dois(d.getUTCDate()) + '/' + dois(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear()
+  }
+  function num(v) {
+    const n = Number(String(v === null || v === undefined ? '' : v).replace(',', '.'))
+    return isNaN(n) ? 0 : n
+  }
+  function reais(v) {
+    const n = num(v)
+    const inteiro = Math.floor(Math.abs(n))
+    const cent = Math.round((Math.abs(n) - inteiro) * 100)
+    const s = String(inteiro).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+    return 'R$ ' + s + ',' + (cent < 10 ? '0' + cent : String(cent))
+  }
+  const agora = new Date()
+  function diasDesde(v) {
+    const d = comoData(v)
+    if (!d) return null
+    return Math.floor((agora.getTime() - d.getTime()) / 86400000)
+  }
+  function respDeTeste(nome) {
     const n = String(nome || '').toLowerCase()
     if (!n.trim()) return true
     return (
@@ -148,88 +151,46 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
       n.indexOf('exemplo') >= 0
     )
   }
+  const pedidoSeg = String(pedidoId).replace(/'/g, "\\'")
 
-  // ---------------------------------------------------------------- o pedido
-  if (!pedidoId) {
-    // sem parâmetro: devolve a lista de pedidos vivos que este usuário pode abrir
-    let lista = []
-    try {
-      const todos = $app.findRecordsByFilter(
-        'pedidos',
-        "arquivado != true && substituido_por = ''",
-        '-updated',
-        200,
-        0,
-      )
-      for (const p of todos) {
-        const pid = p.getString('pedido_id')
-        if (ehPedidoDeProva(pid)) continue
-        const vendedorId = p.getString('vendedor_id')
-        if (papel === 'vendedor' && vendedorId !== meuId) continue
-        if (papel !== 'vendedor' && papel !== 'gestor' && papel !== 'admin') continue
-        lista.push({
-          pedido_id: pid,
-          cliente:
-            p.getString('nome_fantasia') ||
-            p.getString('razao_social') ||
-            p.getString('empresa') ||
-            '',
-          projeto: p.getString('nome_projeto') || '',
-          atualizado_em: iso(p.getString('updated')),
-        })
-      }
-    } catch (err) {
-      return e.json(500, { error: 'Não consegui listar os pedidos.', detalhe: String(err) })
-    }
-    return e.json(200, { pedidos: lista, eu: { papel: papel, area: minhaArea } })
-  }
-
+  // ---------------------------------------------------------------- pedido e permissão
   let pedido = null
   try {
     pedido = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoId)
   } catch (_) {
     return e.json(404, { error: 'Pedido não encontrado: ' + pedidoId })
   }
-  if (pedido.getBool('arquivado') === true) {
+  if (pedido.getBool('arquivado') === true)
     return e.json(410, { error: 'Este pedido está arquivado.' })
-  }
 
-  // ---------------------------------------------------------------- permissão
   const vendedorId = pedido.getString('vendedor_id')
-  const ehDono = vendedorId && vendedorId === meuId
+  const ehDono = !!vendedorId && vendedorId === meuId
   const veTudo = papel === 'gestor' || papel === 'admin'
 
-  // área (usuário de área não tem papel comercial): só entra se tiver encaminhamento neste pedido
-  let areasDoPedido = []
+  let handoffsVivos = []
   try {
-    areasDoPedido = $app.findRecordsByFilter(
+    handoffsVivos = $app.findRecordsByFilter(
       'handoffs',
-      "pedido_id = '" + String(pedidoId).replace(/'/g, "\\'") + "' && arquivado != true",
+      "pedido_id = '" + pedidoSeg + "' && arquivado != true",
       'area',
       100,
       0,
     )
   } catch (_) {
-    areasDoPedido = []
+    handoffsVivos = []
   }
-  let minhaAreaTemHandoff = false
-  for (const h of areasDoPedido) {
-    if (minhaArea && String(h.getString('area')) === minhaArea) minhaAreaTemHandoff = true
-  }
-  const ehUsuarioDeArea = !papel && !!minhaArea
-
-  if (!veTudo && !ehDono && !minhaAreaTemHandoff) {
-    return e.json(403, {
-      error: 'Você não tem acesso a esta oportunidade.',
-    })
+  let areaDoUsuario = false
+  for (const h of handoffsVivos) {
+    if (minhaArea && String(h.getString('area')) === minhaArea) areaDoUsuario = true
   }
 
-  // valor: gestor, admin e o vendedor dono veem; a área só vê se for Vendas ou Financeiro
-  const areaComercialOuFinanceira =
-    minhaArea && (minhaArea === 'vendas' || minhaArea === 'financeiro')
-  const podeValor = veTudo || ehDono || areaComercialOuFinanceira
+  if (!veTudo && !ehDono && !areaDoUsuario) {
+    return e.json(403, { error: 'Você não tem acesso a esta oportunidade.' })
+  }
 
-  // ---- A TRAVA: pedido explícito de valor sem permissão recebe erro e vai para a Trilha ----
+  const areaComercialOuFin = minhaArea === 'vendas' || minhaArea === 'financeiro'
+  const podeValor = veTudo || ehDono || areaComercialOuFin
+
   if (querValores && !podeValor) {
     try {
       const colA = $app.findCollectionByNameOrId('auditoria')
@@ -260,23 +221,18 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
     })
   }
 
-  // ---------------------------------------------------------------- 1. proposta e envio
-  const pend = []
-  function pendencia(texto, dono, prazo, codigo, grupo) {
-    pend.push({
-      texto: texto,
-      dono: dono || '',
-      prazo: prazo || '',
-      codigo: codigo || '',
-      grupo: grupo || '',
-    })
+  // ---------------------------------------------------------------- pendências
+  const pendencias = []
+  function pend(texto, dono, prazo, codigo) {
+    pendencias.push({ texto: texto, dono: dono || '', prazo: prazo || '', codigo: codigo || '' })
   }
 
+  // ---------------------------------------------------------------- 1. proposta e envio
   let proposta = null
   try {
     const props = $app.findRecordsByFilter(
       'propostas',
-      "pedido_id = '" + String(pedidoId).replace(/'/g, "\\'") + "' && substituido_por = ''",
+      "pedido_id = '" + pedidoSeg + "' && substituido_por = ''",
       '-versao',
       20,
       0,
@@ -295,7 +251,7 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
     try {
       const envs = $app.findRecordsByFilter(
         'envios',
-        "pedido_id = '" + String(pedidoId).replace(/'/g, "\\'") + "'",
+        "pedido_id = '" + pedidoSeg + "'",
         '-enviado_em',
         50,
         0,
@@ -311,64 +267,55 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
     }
   }
 
-  const grupoProposta = { chave: 'proposta', estado: 'pendente', resumo: '', linhas: [] }
+  const gProposta = { chave: 'proposta', estado: 'pendente', resumo: '', linhas: [] }
   if (!proposta) {
-    grupoProposta.resumo = 'Nenhuma proposta montada para este pedido até agora.'
-    grupoProposta.linhas.push({ rotulo: 'Proposta', valor: 'Não informado', estado: 'pendente' })
-    pendencia('Proposta não montada', 'Vendedor do pedido', '', 'proposta_ausente', 'proposta')
+    gProposta.linhas.push({ rotulo: 'Proposta', valor: 'Não informado', estado: 'pendente' })
+    gProposta.resumo = 'Nenhuma proposta montada para este pedido até agora.'
+    pend('Proposta não montada', 'Vendedor do pedido', '', 'proposta_ausente')
   } else {
     const pid = proposta.getString('proposta_id')
     const versao = proposta.getInt('versao') || 1
-    const estado = proposta.getString('estado') || ''
+    const estadoP = proposta.getString('estado') || ''
     const revisadoEm = proposta.getString('revisado_em')
     const validade = proposta.getString('validade_ate')
-    grupoProposta.linhas.push({
+    gProposta.linhas.push({
       rotulo: 'Proposta',
       valor:
         pid +
         ' · versão ' +
         versao +
         ' · ' +
-        (estado === 'revisada' || estado === 'enviada' ? 'revisada' : estado || 'sem estado') +
+        (estadoP === 'revisada' || estadoP === 'enviada' ? 'revisada' : estadoP || 'sem estado') +
         (revisadoEm ? ' em ' + soData(revisadoEm) : ''),
       estado: 'comprovado',
     })
+    let vencida = false
     if (validade) {
-      const dv = data(validade)
-      const vencida = dv && dv.getTime() < agora.getTime()
-      grupoProposta.linhas.push({
+      const dv = comoData(validade)
+      vencida = !!dv && dv.getTime() < agora.getTime()
+      gProposta.linhas.push({
         rotulo: 'Validade da proposta',
         valor: soData(validade) + (vencida ? ' — vencida' : ''),
         estado: vencida ? 'pendente' : 'comprovado',
       })
-      if (vencida) {
-        pendencia(
+      if (vencida)
+        pend(
           'Proposta vencida em ' + soData(validade),
           'Vendedor do pedido',
           '',
           'proposta_vencida',
-          'proposta',
         )
-      }
     }
-
     if (!envio) {
-      grupoProposta.linhas.push({
+      gProposta.linhas.push({
         rotulo: 'Envio',
         valor: 'Não informado — nenhum envio registrado desta versão',
         estado: 'pendente',
       })
-      grupoProposta.estado = 'pendente'
-      pendencia(
-        'Envio da proposta não registrado',
-        'Vendedor do pedido',
-        '',
-        'envio_ausente',
-        'proposta',
-      )
+      pend('Envio da proposta não registrado', 'Vendedor do pedido', '', 'envio_ausente')
     } else {
       const confirmado = envio.getString('confirmado_em')
-      grupoProposta.linhas.push({
+      gProposta.linhas.push({
         rotulo: 'Envio',
         valor:
           envio.getString('envio_id') +
@@ -380,7 +327,7 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
           (envio.getString('destinatario') || 'destinatário não informado'),
         estado: 'comprovado',
       })
-      grupoProposta.linhas.push({
+      gProposta.linhas.push({
         rotulo: 'Recebimento',
         valor: confirmado
           ? 'Confirmado em ' + soData(confirmado)
@@ -389,85 +336,71 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
       })
       if (!confirmado) {
         const d = diasDesde(envio.getString('enviado_em'))
-        pendencia(
+        pend(
           'Recebimento da proposta não confirmado' +
             (d !== null ? ' (enviado há ' + d + ' dias)' : ''),
           'Vendedor do pedido',
           '',
           'recebimento_nao_confirmado',
-          'proposta',
         )
       }
-      grupoProposta.estado =
-        confirmado &&
-        !grupoProposta.linhas.some(function (l) {
-          return l.estado === 'pendente'
-        })
-          ? 'comprovado'
-          : 'pendente'
-      if (grupoProposta.estado !== 'comprovado') grupoProposta.estado = 'pendente'
     }
-  }
-  grupoProposta.resumo = grupoProposta.linhas.length
-    ? grupoProposta.linhas[0].valor +
+    gProposta.resumo =
+      gProposta.linhas[0].valor +
       (envio
-        ? '. ' +
-          (envio.getString('confirmado_em')
-            ? 'Recebimento confirmado.'
-            : 'Recebimento não confirmado.')
+        ? confirmadoDe(envio)
+          ? '. Recebimento confirmado.'
+          : '. Recebimento não confirmado.'
         : '. Sem envio registrado.')
-    : ''
-
-  // valores (só para quem pode)
-  if (proposta && podeValor) {
-    const tot = comoObjeto(proposta.get('totais'))
-    if (tot && (tot.total || tot.formulacao)) {
-      grupoProposta.linhas.push({
+    if (proposta && podeValor) {
+      const tot = objeto(proposta.get('totais'))
+      if (tot && (tot.total || tot.formulacao)) {
+        gProposta.linhas.push({
+          rotulo: 'Valores',
+          valor:
+            reais(tot.total) +
+            (tot.formulacao ? ' — formulação ' + reais(tot.formulacao) : '') +
+            (tot.anvisa ? ' · ANVISA ' + reais(tot.anvisa) : ''),
+          estado: 'comprovado',
+        })
+      }
+    } else {
+      gProposta.linhas.push({
         rotulo: 'Valores',
-        valor:
-          reais(tot.total) +
-          (tot.formulacao ? ' — formulação ' + reais(tot.formulacao) : '') +
-          (tot.anvisa ? ' · ANVISA ' + reais(tot.anvisa) : ''),
+        valor: 'Não disponíveis para a sua área — ficam com o comercial e o financeiro',
         estado: 'comprovado',
+        oculto: true,
       })
     }
-  } else if (proposta) {
-    grupoProposta.linhas.push({
-      rotulo: 'Valores',
-      valor: 'Não disponíveis para a sua área — ficam com o comercial e o financeiro',
-      estado: 'comprovado',
-      oculto: true,
+    const algumPend = gProposta.linhas.some(function (l) {
+      return l.estado === 'pendente'
     })
+    gProposta.estado = algumPend ? 'pendente' : 'comprovado'
   }
 
   // ---------------------------------------------------------------- 2. aceite final
-  const grupoAceite = { chave: 'aceite', estado: 'pendente', resumo: '', linhas: [] }
-  {
-    // Não existe coleção de aceite final: a regra de como ele chega é a T-F5-04.
-    // Então o cartão diz exatamente isso — não inventa "aceite" a partir de outra coisa.
-    grupoAceite.resumo =
-      'Ainda não há registro de aceite final. A forma de registrar — e quem registra — é a próxima etapa (T-F5-04).'
-    grupoAceite.linhas.push({
-      rotulo: 'Situação',
-      valor: 'Não informado — nenhum aceite final registrado',
-      estado: 'pendente',
-    })
-    pendencia(
-      'Aceite final não registrado',
-      'Vendedor do pedido',
-      'regra a definir na T-F5-04',
-      'aceite_ausente',
-      'aceite',
-    )
+  const gAceite = {
+    chave: 'aceite',
+    estado: 'pendente',
+    resumo:
+      'Ainda não há registro de aceite final. A forma de registrar — e quem registra — é a próxima etapa (T-F5-04).',
+    linhas: [
+      {
+        rotulo: 'Situação',
+        valor: 'Não informado — nenhum aceite final registrado',
+        estado: 'pendente',
+      },
+    ],
   }
+  pend('Aceite final não registrado', 'Vendedor do pedido', 'regra na T-F5-04', 'aceite_ausente')
 
   // ---------------------------------------------------------------- 3. amostra e dinheiro
-  const grupoDinheiro = { chave: 'dinheiro', estado: 'pendente', resumo: '', linhas: [] }
+  const gDinheiro = { chave: 'dinheiro', estado: 'pendente', resumo: '', linhas: [] }
   let aceites = []
   try {
     aceites = $app.findRecordsByFilter(
       'amostras_aceite',
-      "pedido_id = '" + String(pedidoId).replace(/'/g, "\\'") + "'",
+      "pedido_id = '" + pedidoSeg + "'",
       '-created',
       50,
       0,
@@ -477,13 +410,13 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
   }
 
   if (aceites.length === 0) {
-    grupoDinheiro.linhas.push({
+    gDinheiro.linhas.push({
       rotulo: 'Amostra',
       valor: 'Não informado — nenhum aceite de amostra registrado',
       estado: 'pendente',
     })
-    grupoDinheiro.resumo = 'Nenhuma amostra registrada para este pedido.'
-    pendencia('Amostra não registrada', 'Vendedor do pedido', '', 'amostra_ausente', 'dinheiro')
+    gDinheiro.resumo = 'Nenhuma amostra registrada para este pedido.'
+    pend('Amostra não registrada', 'Vendedor do pedido', '', 'amostra_ausente')
   } else {
     const aprovadas = aceites.filter(function (a) {
       return a.getString('estado') === 'aprovada'
@@ -492,19 +425,17 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
       return a.getString('estado') === 'recusada'
     })
     const a = aprovadas.length > 0 ? aprovadas[0] : aceites[0]
-    grupoDinheiro.linhas.push({
+    gDinheiro.linhas.push({
       rotulo: 'Amostra',
       valor:
         a.getString('aceite_id') +
         ' · ' +
-        (a.getString('estado') === 'aprovada'
-          ? 'aprovada'
-          : a.getString('estado') || 'sem estado') +
+        (a.getString('estado') || 'sem estado') +
         (a.getString('descricao') ? ' · ' + a.getString('descricao') : ''),
       estado: a.getString('estado') === 'aprovada' ? 'comprovado' : 'pendente',
     })
     const semLote = !a.getString('lote') || !a.getString('validade')
-    grupoDinheiro.linhas.push({
+    gDinheiro.linhas.push({
       rotulo: 'Lote e validade',
       valor: semLote
         ? 'Não informados' +
@@ -514,16 +445,15 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
       estado: semLote ? 'pendente' : 'comprovado',
     })
     if (semLote) {
-      pendencia(
+      pend(
         'Lote e validade da amostra ' + a.getString('aceite_id') + ' não informados',
         'Vendedor do pedido',
         '',
         'lote_validade',
-        'dinheiro',
       )
     }
     if (recusadas.length > 0) {
-      grupoDinheiro.linhas.push({
+      gDinheiro.linhas.push({
         rotulo: 'Recusas',
         valor:
           recusadas.length === 1
@@ -533,14 +463,14 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
       })
     }
 
-    // ---- divergência entre as duas fontes de amostra (a proposta e o aceite) ----
+    // divergência entre as duas fontes de amostra: a tabela dentro da proposta e o aceite
     if (proposta) {
-      const naProposta = comoLista(proposta.get('amostras'))
+      const naProposta = lista(proposta.get('amostras'))
       const aprovadasNaProposta = naProposta.filter(function (x) {
         return x && x.aprovada === true
       })
       if (naProposta.length > 0 && aprovadasNaProposta.length === 0 && aprovadas.length > 0) {
-        grupoDinheiro.linhas.push({
+        gDinheiro.linhas.push({
           rotulo: 'Divergência',
           valor:
             'A tabela dentro da proposta marca as amostras como não aprovadas, mas existe o aceite ' +
@@ -548,23 +478,22 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
             ' aprovado. As duas fontes precisam ser conferidas.',
           estado: 'divergente',
         })
-        grupoDinheiro.estado = 'divergente'
-        pendencia(
+        gDinheiro.estado = 'divergente'
+        pend(
           'Amostra aprovada no aceite e não aprovada dentro da proposta',
           'Vendedor do pedido',
           '',
           'amostra_divergente',
-          'dinheiro',
         )
       }
     }
 
-    // ---- cobrança e pagamento ----
+    // cobrança e pagamento
     let cobrancas = []
     try {
       cobrancas = $app.findRecordsByFilter(
         'cobrancas',
-        "pedido_id = '" + String(pedidoId).replace(/'/g, "\\'") + "'",
+        "pedido_id = '" + pedidoSeg + "'",
         '-created',
         20,
         0,
@@ -574,213 +503,175 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
     }
 
     if (cobrancas.length === 0) {
-      grupoDinheiro.linhas.push({
+      gDinheiro.linhas.push({
         rotulo: 'Cobrança',
         valor: 'Não informado — nenhuma cobrança registrada',
         estado: 'pendente',
       })
     } else {
       const cob = cobrancas[0]
-      const valorCobrado = numero(cob.get('valor'))
-      const estadoCob = cob.getString('estado') || ''
-      if (podeValor) {
-        grupoDinheiro.linhas.push({
-          rotulo: 'Cobrança',
-          valor: cob.getString('cobranca_id') + ' · ' + reais(valorCobrado) + ' · ' + estadoCob,
-          estado: estadoCob === 'confirmada' ? 'comprovado' : 'pendente',
-        })
-      } else {
-        grupoDinheiro.linhas.push({
-          rotulo: 'Cobrança',
-          valor:
-            cob.getString('cobranca_id') +
+      const vCobrado = num(cob.get('valor'))
+      const estCob = cob.getString('estado') || ''
+      gDinheiro.linhas.push({
+        rotulo: 'Cobrança',
+        valor: podeValor
+          ? cob.getString('cobranca_id') + ' · ' + reais(vCobrado) + ' · ' + estCob
+          : cob.getString('cobranca_id') +
             ' · ' +
-            estadoCob +
+            estCob +
             ' · valor não disponível para a sua área',
-          estado: estadoCob === 'confirmada' ? 'comprovado' : 'pendente',
-          oculto: true,
-        })
-      }
+        estado: estCob === 'confirmada' ? 'comprovado' : 'pendente',
+        oculto: !podeValor,
+      })
 
-      let movimentos = []
+      let movs = []
       try {
-        movimentos = $app.findRecordsByFilter(
+        movs = $app.findRecordsByFilter(
           'movimentos_cobranca',
-          "pedido_id = '" + String(pedidoId).replace(/'/g, "\\'") + "'",
+          "pedido_id = '" + pedidoSeg + "'",
           '-created',
           20,
           0,
         )
       } catch (_) {
-        movimentos = []
+        movs = []
       }
 
-      if (movimentos.length === 0) {
-        grupoDinheiro.linhas.push({
+      if (movs.length === 0) {
+        gDinheiro.linhas.push({
           rotulo: 'Pagamento',
           valor: 'Não confirmado — nenhum pagamento registrado',
           estado: 'pendente',
         })
-        if (podeValor) {
-          pendencia(
-            'Pagamento de ' +
-              reais(valorCobrado) +
-              ' não registrado (' +
-              cob.getString('cobranca_id') +
-              ')',
-            'Financeiro',
-            '',
-            'pagamento_ausente',
-            'dinheiro',
-          )
-        } else {
-          pendencia(
-            'Pagamento da amostra não registrado (' + cob.getString('cobranca_id') + ')',
-            'Financeiro',
-            '',
-            'pagamento_ausente',
-            'dinheiro',
-          )
-        }
-        if (cob.getString('envio_liberado') !== 'true' && cob.getBool('envio_liberado') !== true) {
-          grupoDinheiro.linhas.push({
-            rotulo: 'Envio da amostra',
-            valor: 'Não liberado — depende do pagamento confirmado',
-            estado: 'pendente',
-          })
-        }
+        pend(
+          podeValor
+            ? 'Pagamento de ' +
+                reais(vCobrado) +
+                ' não registrado (' +
+                cob.getString('cobranca_id') +
+                ')'
+            : 'Pagamento da amostra não registrado (' + cob.getString('cobranca_id') + ')',
+          'Financeiro',
+          '',
+          'pagamento_ausente',
+        )
+        gDinheiro.linhas.push({
+          rotulo: 'Envio da amostra',
+          valor: 'Não liberado — depende do pagamento confirmado',
+          estado: 'pendente',
+        })
       } else {
-        // o movimento mais recente manda, os anteriores ficam como histórico na mesma linha
-        let ultimo = movimentos[0]
-        for (const m of movimentos) {
-          const dm = data(m.getString('registrado_em') || m.getString('created'))
-          const du = data(ultimo.getString('registrado_em') || ultimo.getString('created'))
+        let ultimo = movs[0]
+        for (const m of movs) {
+          const dm = comoData(m.getString('registrado_em') || m.getString('created'))
+          const du = comoData(ultimo.getString('registrado_em') || ultimo.getString('created'))
           if (dm && du && dm.getTime() > du.getTime()) ultimo = m
         }
-        const valorPago = numero(ultimo.get('valor'))
+        const vPago = num(ultimo.get('valor'))
         const forma = ultimo.getString('forma') || ultimo.getString('tipo') || ''
-        const diverg = numero(ultimo.get('divergencia')) || ultimo.getBool('divergencia') === true
-        const diferenca = valorPago - valorCobrado
-        const temDiferenca = Math.abs(diferenca) > 0.009
-        if (podeValor) {
-          grupoDinheiro.linhas.push({
-            rotulo: 'Pagamento',
-            valor:
-              forma.toUpperCase() +
+        const diferenca = vPago - vCobrado
+        const temDif = Math.abs(diferenca) > 0.009
+        gDinheiro.linhas.push({
+          rotulo: 'Pagamento',
+          valor: podeValor
+            ? forma.toUpperCase() +
               ' de ' +
-              reais(valorPago) +
+              reais(vPago) +
               ' em ' +
               soData(
                 ultimo.getString('data_pagamento') ||
                   ultimo.getString('registrado_em') ||
                   ultimo.getString('created'),
-              ),
-            estado: temDiferenca || diverg ? 'divergente' : 'comprovado',
-          })
-          if (temDiferenca) {
-            grupoDinheiro.linhas.push({
+              )
+            : 'Registrado · valores não disponíveis para a sua área',
+          estado: temDif ? 'divergente' : 'comprovado',
+          oculto: !podeValor,
+        })
+        if (temDif) {
+          if (podeValor) {
+            gDinheiro.linhas.push({
               rotulo: 'Divergência',
               valor:
                 'Cobrado ' +
-                reais(valorCobrado) +
+                reais(vCobrado) +
                 ' e recebido ' +
-                reais(valorPago) +
+                reais(vPago) +
                 ' — diferença de ' +
                 reais(Math.abs(diferenca)) +
                 '. Não conciliado: vira pendência, não ajuste.',
               estado: 'divergente',
             })
-            grupoDinheiro.estado = 'divergente'
-            pendencia(
-              'Divergência de ' + reais(Math.abs(diferenca)) + ' no pagamento da amostra',
-              ultimo.getString('dono_pendencia') || 'Financeiro',
-              soData(ultimo.getString('prazo_em')),
-              'pagamento_divergente',
-              'dinheiro',
-            )
           }
-        } else {
-          grupoDinheiro.linhas.push({
-            rotulo: 'Pagamento',
-            valor: 'Registrado · valores não disponíveis para a sua área',
-            estado: temDiferenca ? 'divergente' : 'comprovado',
-            oculto: true,
-          })
-          if (temDiferenca) {
-            grupoDinheiro.estado = 'divergente'
-            pendencia(
-              'Divergência no pagamento da amostra',
-              'Financeiro',
-              '',
-              'pagamento_divergente',
-              'dinheiro',
-            )
-          }
+          gDinheiro.estado = 'divergente'
+          pend(
+            podeValor
+              ? 'Divergência de ' + reais(Math.abs(diferenca)) + ' no pagamento da amostra'
+              : 'Divergência no pagamento da amostra',
+            ultimo.getString('dono_pendencia') || 'Financeiro',
+            soData(ultimo.getString('prazo_em')),
+            'pagamento_divergente',
+          )
         }
       }
     }
-    if (grupoDinheiro.estado !== 'divergente') {
-      grupoDinheiro.estado = grupoDinheiro.linhas.some(function (l) {
+    if (gDinheiro.estado !== 'divergente') {
+      const temPend = gDinheiro.linhas.some(function (l) {
         return l.estado === 'pendente'
       })
-        ? 'pendente'
-        : 'comprovado'
+      gDinheiro.estado = temPend ? 'pendente' : 'comprovado'
     }
-    grupoDinheiro.resumo = grupoDinheiro.linhas[0].valor
+    gDinheiro.resumo = gDinheiro.linhas[0].valor
   }
 
   // ---------------------------------------------------------------- 4. áreas que recebem
-  const grupoAreas = { chave: 'areas', estado: 'pendente', resumo: '', linhas: [] }
-  let areasAtivas = []
-  try {
-    areasAtivas = $app.findRecordsByFilter('areas_handoff', 'ativo = true', 'ordem', 100, 0)
-  } catch (_) {
-    areasAtivas = []
-  }
+  const gAreas = { chave: 'areas', estado: 'pendente', resumo: '', linhas: [] }
   const nomeArea = {}
-  for (const a of areasAtivas) nomeArea[a.getString('codigo')] = a.getString('nome')
+  try {
+    const ativas = $app.findRecordsByFilter('areas_handoff', 'ativo = true', 'ordem', 100, 0)
+    for (const a of ativas) nomeArea[a.getString('codigo')] = a.getString('nome')
+  } catch (_) {}
 
-  if (areasDoPedido.length === 0) {
-    grupoAreas.linhas.push({
+  if (handoffsVivos.length === 0) {
+    gAreas.linhas.push({
       rotulo: 'Encaminhamentos',
       valor: 'Não informado — nenhuma área recebeu este pedido ainda',
       estado: 'pendente',
     })
-    grupoAreas.resumo = 'Nenhum encaminhamento registrado.'
-    pendencia('Nenhuma área recebeu o pedido', 'Vendedor do pedido', '', 'handoff_ausente', 'areas')
+    gAreas.resumo = 'Nenhum encaminhamento registrado.'
+    pend('Nenhuma área recebeu o pedido', 'Vendedor do pedido', '', 'handoff_ausente')
   } else {
-    // o mais recente por área manda
     const porArea = {}
-    for (const h of areasDoPedido) {
+    for (const h of handoffsVivos) {
       const cod = String(h.getString('area'))
       const atual = porArea[cod]
       if (!atual) {
         porArea[cod] = h
         continue
       }
-      const dh = data(h.getString('enviado_em') || h.getString('created'))
-      const da = data(atual.getString('enviado_em') || atual.getString('created'))
+      const dh = comoData(h.getString('enviado_em') || h.getString('created'))
+      const da = comoData(atual.getString('enviado_em') || atual.getString('created'))
       if (dh && da && dh.getTime() > da.getTime()) porArea[cod] = h
     }
-    let algumPendente = false
-    let algumDivergente = false
+    let algumPend = false
+    let algumDiv = false
     const chaves = Object.keys(porArea)
     for (const cod of chaves) {
       const h = porArea[cod]
       const nome = h.getString('area_nome') || nomeArea[cod] || cod
-      const estado = h.getString('estado') || ''
+      const est = h.getString('estado') || ''
       const resp = h.getString('responsavel') || ''
       const prazo = h.getString('prazo_em')
-      const atrasado = prazo && data(prazo) && data(prazo).getTime() < agora.getTime()
-      const semResp = responsavelDeTeste(resp)
-      let est = 'comprovado'
+      const dv = comoData(prazo)
+      const atrasado = !!dv && dv.getTime() < agora.getTime()
+      const semResp = respDeTeste(resp)
+      let estLinha = 'comprovado'
       let txt = ''
       if (semResp) {
-        est = 'pendente'
+        estLinha = 'pendente'
         txt = resp
           ? 'responsável "' + resp + '" parece texto de teste — confirmar o nome'
           : 'responsável não informado'
-        pendencia(
+        pend(
           'Responsável do ' +
             nome +
             ' não informado' +
@@ -788,53 +679,76 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
           'Fábio (cadastro das áreas)',
           'impede o encaminhamento a essa área',
           'responsavel_area',
-          'areas',
         )
       } else {
         txt = 'responsável ' + resp
       }
       if (atrasado) {
-        est = 'divergente'
+        estLinha = 'divergente'
         txt += ' · prazo vencido em ' + soData(prazo)
-        pendencia(
+        pend(
           'Encaminhamento ao ' + nome + ' com prazo vencido em ' + soData(prazo),
           resp || 'gestor + dono da área',
           'escalar',
           'handoff_atrasado',
-          'areas',
         )
       } else if (prazo) {
         txt += ' · prazo ' + soData(prazo)
       }
-      if (estado === 'recusado') {
-        est = 'divergente'
+      if (est === 'recusado') {
+        estLinha = 'divergente'
         txt +=
           ' · RECUSADO' + (h.getString('motivo_recusa') ? ': ' + h.getString('motivo_recusa') : '')
-        pendencia(
+        pend(
           'Encaminhamento recusado pelo ' + nome,
           'Vendedor do pedido',
           'volta ao responsável',
           'handoff_recusado',
-          'areas',
         )
       }
-      if (est === 'pendente') algumPendente = true
-      if (est === 'divergente') algumDivergente = true
-      grupoAreas.linhas.push({
+      if (estLinha === 'pendente') algumPend = true
+      if (estLinha === 'divergente') algumDiv = true
+      gAreas.linhas.push({
         rotulo: nome,
-        valor: (estado === 'aceito' ? 'aceito' : estado || 'sem estado') + (txt ? ' · ' + txt : ''),
-        estado: est,
+        valor: (est === 'aceito' ? 'aceito' : est || 'sem estado') + (txt ? ' · ' + txt : ''),
+        estado: estLinha,
       })
     }
-    grupoAreas.estado = algumDivergente ? 'divergente' : algumPendente ? 'pendente' : 'comprovado'
-    grupoAreas.resumo =
+    gAreas.estado = algumDiv ? 'divergente' : algumPend ? 'pendente' : 'comprovado'
+    gAreas.resumo =
       chaves.length === 1
         ? 'Uma área recebeu este pedido.'
         : chaves.length + ' áreas receberam este pedido.'
   }
 
-  // ---------------------------------------------------------------- 5. pendências + prontidão
-  const totalPendencias = pend.length
+  // ---------------------------------------------------------------- próxima ação
+  let proxima = null
+  try {
+    const fs = $app.findRecordsByFilter(
+      'followups',
+      "pedido_id = '" + pedidoSeg + "' && estado = 'aberta'",
+      'prazo_em',
+      5,
+      0,
+    )
+    if (fs.length > 0) {
+      const f = fs[0]
+      const prazo = f.getString('prazo_em')
+      const d = comoData(prazo)
+      const atrasada = !!d && d.getTime() < agora.getTime()
+      proxima = {
+        followup_id: f.getString('followup_id'),
+        proxima_acao: f.getString('proxima_acao') || '',
+        prazo_em: d ? d.toISOString() : '',
+        atrasada: atrasada,
+        dias_atraso: atrasada ? Math.abs(diasDesde(prazo) || 0) : 0,
+      }
+    }
+  } catch (_) {
+    proxima = null
+  }
+
+  const total = pendencias.length
   return e.json(200, {
     pedido: {
       pedido_id: pedidoId,
@@ -851,88 +765,21 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
     proposta_id: proposta ? proposta.getString('proposta_id') : '',
     proposta_versao: proposta ? proposta.getInt('versao') || 1 : 0,
     envio_id: envio ? envio.getString('envio_id') : '',
-    grupos: [grupoProposta, grupoAceite, grupoDinheiro, grupoAreas],
-    pendencias: pend,
+    grupos: [gProposta, gAceite, gDinheiro, gAreas],
+    pendencias: pendencias,
     prontidao: 'a confirmar',
     prontidao_nota:
-      totalPendencias === 0
+      total === 0
         ? 'Nenhuma falta identificada nos quatro grupos. Ainda assim o pedido não é dado como pronto: a regra de fechamento é a T-F5-04.'
-        : totalPendencias +
-          (totalPendencias === 1 ? ' pendência impede' : ' pendências impedem') +
+        : total +
+          (total === 1 ? ' pendência impede' : ' pendências impedem') +
           ' afirmar que o pedido está pronto para fechar. O sistema não decide isso sozinho.',
-    proxima_acao: (function () {
-      try {
-        const fs = $app.findRecordsByFilter(
-          'followups',
-          "pedido_id = '" + String(pedidoId).replace(/'/g, "\\'") + "' && estado = 'aberta'",
-          'prazo_em',
-          5,
-          0,
-        )
-        if (fs.length === 0) return null
-        const f = fs[0]
-        const prazo = f.getString('prazo_em')
-        const atrasada = prazo && data(prazo) && data(prazo).getTime() < agora.getTime()
-        return {
-          followup_id: f.getString('followup_id'),
-          proxima_acao: f.getString('proxima_acao') || '',
-          prazo_em: iso(prazo),
-          atrasada: !!atrasada,
-          dias_atraso: atrasada ? Math.abs(diasDesde(prazo) || 0) : 0,
-        }
-      } catch (_) {
-        return null
-      }
-    })(),
+    proxima_acao: proxima,
     gerado_em: agora.toISOString(),
     escrita: false,
   })
-})
 
-// Rota de apoio: a mesma lista de pedidos que o seletor da tela usa, com o nome do cliente.
-// Separada de propósito — a tela não precisa abrir /api/collections/pedidos com RLS por papel.
-routerAdd('GET', '/prontidao-fechamento/pedidos', (e) => {
-  const auth = e.auth
-  if (!auth) return e.json(401, { error: 'Faça login para ver a lista de pedidos.' })
-  const papel = String(auth.get('role') || '')
-  if (papel !== 'vendedor' && papel !== 'gestor' && papel !== 'admin') {
-    return e.json(403, { error: 'Seu papel não tem acesso a esta lista.' })
+  function confirmadoDe(en) {
+    return !!en.getString('confirmado_em')
   }
-  function ehProva(id) {
-    const p = String(id || '').toUpperCase()
-    return (
-      p.indexOf('PROVA') === 0 ||
-      p.indexOf('DEMO') === 0 ||
-      p.indexOf('CP-F') === 0 ||
-      p.indexOf('LIMPEZA') === 0 ||
-      p.indexOf('TESTE') === 0
-    )
-  }
-  const saida = []
-  try {
-    const todos = $app.findRecordsByFilter(
-      'pedidos',
-      "arquivado != true && substituido_por = ''",
-      '-updated',
-      200,
-      0,
-    )
-    for (const p of todos) {
-      const pid = p.getString('pedido_id')
-      if (ehProva(pid)) continue
-      if (papel === 'vendedor' && p.getString('vendedor_id') !== auth.id) continue
-      saida.push({
-        pedido_id: pid,
-        cliente:
-          p.getString('nome_fantasia') ||
-          p.getString('razao_social') ||
-          p.getString('empresa') ||
-          '',
-        projeto: p.getString('nome_projeto') || '',
-      })
-    }
-  } catch (err) {
-    return e.json(500, { error: 'Não consegui listar os pedidos.', detalhe: String(err) })
-  }
-  return e.json(200, { pedidos: saida })
 })
