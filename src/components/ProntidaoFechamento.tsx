@@ -316,7 +316,7 @@ export default function ProntidaoFechamento({ onVoltar }: ProntidaoFechamentoPro
   const [chave, setChave] = useState<'A' | 'B'>('A')
   const cenario = CENARIOS.find((c) => c.chave === chave) || CENARIO_A
   const pendentes = cenario.grupos.filter((g) => g.estado !== 'comprovado').length
-
+  const TOTAL_GRUPOS = 5
   return (
     <div className="container mx-auto max-w-5xl space-y-5 p-6">
       {/* ---------- CABEÇALHO ---------- */}
@@ -457,12 +457,11 @@ export default function ProntidaoFechamento({ onVoltar }: ProntidaoFechamentoPro
             </div>
             <div className="text-right text-xs text-muted-foreground">
               <p>
-                <strong>{cenario.grupos.length - pendentes}</strong> de {cenario.grupos.length}{' '}
-                grupos comprovados
+                <strong>{TOTAL_GRUPOS}</strong> grupos conferidos: os 4 blocos acima e as pendências
               </p>
               <p>
                 <strong>{pendentes}</strong>{' '}
-                {pendentes === 1 ? 'grupo pendente' : 'grupos pendentes'}
+                {pendentes === 1 ? 'grupo com pendência' : 'grupos com pendência'}
               </p>
             </div>
           </div>
