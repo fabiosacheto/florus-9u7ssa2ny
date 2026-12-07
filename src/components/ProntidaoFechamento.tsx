@@ -65,7 +65,14 @@ interface PedidoLista {
 }
 
 interface Resposta {
-  pedido: { pedido_id: string; cliente: string; projeto: string; estado: string; contato: string }
+  pedido: {
+    pedido_id: string
+    cliente: string
+    razao_social?: string
+    projeto: string
+    estado: string
+    contato: string
+  }
   eu: { papel: string; area: string; pode_valor: boolean }
   proposta_id: string
   proposta_versao: number
@@ -583,6 +590,12 @@ export default function ProntidaoFechamento({ onVoltar }: Props) {
               <div>
                 <CardTitle className="text-base">
                   {cenario.pedido.cliente || 'Cliente não informado'}
+                  {cenario.pedido.razao_social &&
+                    cenario.pedido.razao_social !== cenario.pedido.cliente && (
+                      <span className="ml-2 text-sm font-normal text-muted-foreground">
+                        ({cenario.pedido.razao_social})
+                      </span>
+                    )}
                 </CardTitle>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {cenario.pedido.pedido_id}
