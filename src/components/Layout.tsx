@@ -102,7 +102,10 @@ export default function Layout({
     <div className="flex flex-col min-h-screen">
       {/* Header Trello / Florus */}
       <header className="border-b bg-[#005a8f] dark:bg-neutral-900 text-white select-none">
-        <div className="px-4 py-2 flex items-center justify-between">
+        {/* T-F5-01: o menu ganhou um item e passou a não caber numa linha em 1280px — os
+            últimos botões (Relatório de Baseline, Sair) ficavam fora da tela. O cabeçalho
+            agora quebra em duas linhas em vez de esconder item: marca em cima, botões embaixo. */}
+        <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <div className="flex items-center gap-3">
             <div className="bg-white/95 px-2 py-1 rounded-md shadow-sm">
               <LogoFlorus className="h-7 w-auto" />
@@ -112,7 +115,7 @@ export default function Layout({
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 justify-end">
             {onAbrirCatalogo && (
               <Button
                 variant="ghost"
