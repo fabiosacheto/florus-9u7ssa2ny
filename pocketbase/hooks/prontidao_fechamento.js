@@ -15,17 +15,22 @@
 //   • a rota não cria, não altera, não encerra e não envia — a única escrita é a auditoria da
 //     tentativa negada, igual ao `/handoff-documento`
 //
+// QUEM VÊ O QUÊ:
+//   gestor/admin        → todos os pedidos, com valores
+//   vendedor            → os pedidos dele, com valores
+//   usuário de ÁREA     → só os pedidos encaminhados para a área dele, SEM valores
+//                         (exceção: área vendas ou financeiro recebe com valores, como no handoff)
+//
 // LIÇÕES DE RUNTIME: um hook por arquivo, rotas na raiz, JSON pode chegar como bytes (helper
 // `lista`), falha de leitura é DITA (nunca catch vazio virando "não há nada").
-//
-// ESTE ARQUIVO FOI DIVIDIDO EM DOIS: os helpers moram em `prontidao_helpers.js` (arquivo grande
-// trunca ao publicar e a rota simplesmente não sobe). Aqui ficam as rotas.
 
 routerAdd('GET', '/prontidao-fechamento/pedidos', (e) => {
   const auth = e.auth
   if (!auth) return e.json(401, { error: 'Faça login para ver a lista de pedidos.' })
   const papel = String(auth.get('role') || '')
-  if (papel !== 'vendedor' && papel !== 'gestor' && papel !== 'admin') {
+  const minhaArea = String(auth.get('areas') || '')
+  const ehComercial = papel === 'vendedor' || papel === 'gestor' || papel === 'admin'
+  if (!ehComercial && !minhaArea) {
     return e.json(403, { error: 'Seu papel não tem acesso a esta lista.' })
   }
 
@@ -54,6 +59,25 @@ routerAdd('GET', '/prontidao-fechamento/pedidos', (e) => {
       if (ehProva(pid)) continue
       const vendedorId = p.getString('vendedor_id')
       if (papel === 'vendedor' && vendedorId !== auth.id) continue
+      if (!ehComercial) {
+        // usuário de ÁREA: só vê o pedido que foi encaminhado e está vivo para a área dele
+        let tem = false
+        try {
+          const seg = pid.replace(/'/g, "\\'")
+          const segArea = minhaArea.replace(/'/g, "\\'")
+          const hs = $app.findRecordsByFilter(
+            'handoffs',
+            "pedido_id = '" + seg + "' && area = '" + segArea + "' && arquivado != true",
+            'area',
+            1,
+            0,
+          )
+          tem = hs.length > 0
+        } catch (_) {
+          tem = false
+        }
+        if (!tem) continue
+      }
       saida.push({
         pedido_id: pid,
         cliente:
@@ -67,8 +91,8 @@ routerAdd('GET', '/prontidao-fechamento/pedidos', (e) => {
   } catch (err) {
     return e.json(500, { error: 'Não consegui listar os pedidos.', detalhe: String(err) })
   }
-  // o pedido de ENSAIO não pode ser o padrão da tela de trabalho: os reais vêm primeiro,
-  // em ordem de atualização, e o de demonstração fica no fim da lista, ainda escolhível.
+
+  // o pedido de ENSAIO não pode ser o padrão da tela de trabalho: os reais vêm primeiro.
   saida.sort(function (a, b) {
     const ea = String(a.pedido_id).toUpperCase().indexOf('CICLO') === 0 ? 1 : 0
     const eb = String(b.pedido_id).toUpperCase().indexOf('CICLO') === 0 ? 1 : 0
@@ -359,7 +383,7 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
           ? '. Recebimento confirmado.'
           : '. Recebimento não confirmado.'
         : '. Sem envio registrado.')
-    if (proposta && podeValor) {
+    if (podeValor) {
       const tot = objeto(proposta.get('totais'))
       if (tot && (tot.total || tot.formulacao)) {
         gProposta.linhas.push({
@@ -470,7 +494,7 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
       })
     }
 
-    // divergência entre as duas fontes de amostra: a tabela dentro da proposta e o aceite
+    // divergência entre as DUAS fontes de amostra: a tabela dentro da proposta e o aceite
     if (proposta) {
       const naProposta = lista(proposta.get('amostras'))
       const aprovadasNaProposta = naProposta.filter(function (x) {
