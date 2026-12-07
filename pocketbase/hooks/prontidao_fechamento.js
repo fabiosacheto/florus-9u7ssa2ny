@@ -69,6 +69,7 @@ routerAdd('GET', '/prontidao-fechamento/pedidos', (e) => {
   }
   // o pedido de ENSAIO não pode ser o padrão da tela de trabalho: os reais vêm primeiro,
   // em ordem de atualização, e o de demonstração fica no fim da lista, ainda escolhível.
+  // o pedido de ENSAIO não pode ser o padrão da tela de trabalho: os reais vêm primeiro,
   saida.sort(function (a, b) {
     const ea = String(a.pedido_id).toUpperCase().indexOf('CICLO') === 0 ? 1 : 0
     const eb = String(b.pedido_id).toUpperCase().indexOf('CICLO') === 0 ? 1 : 0
