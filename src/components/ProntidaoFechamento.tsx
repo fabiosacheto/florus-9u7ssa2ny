@@ -447,8 +447,16 @@ export default function ProntidaoFechamento({ onVoltar }: Props) {
       )
       setAvisoValor('O servidor entregou os valores para este usuário.')
     } catch (e) {
-      const msg = (e as { message?: string })?.message || 'O servidor negou os valores.'
-      setAvisoValor('O servidor negou: ' + msg)
+      // A mensagem crua do SDK vem como "Something went wrong" quando o servidor nega com 403.
+      // Negativa tem de ser DITA em português: mostro a razão de negócio e nunca o código técnico.
+      const bruta = String((e as { message?: string })?.message || '')
+      const tecnica = !bruta || /something went wrong|failed to|timeout|network/i.test(bruta)
+      setAvisoValor(
+        tecnica
+          ? 'O servidor negou: os valores desta oportunidade são do comercial e do financeiro. ' +
+              'Você continua vendo o cartão sem os valores, e a tentativa ficou registrada na Trilha.'
+          : 'O servidor negou: ' + bruta,
+      )
     }
   }
 
