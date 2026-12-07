@@ -60,7 +60,8 @@ routerAdd('GET', '/prontidao-fechamento/pedidos', (e) => {
       const vendedorId = p.getString('vendedor_id')
       if (papel === 'vendedor' && vendedorId !== auth.id) continue
       if (!ehComercial) {
-        // usuário de ÁREA: só vê o pedido que foi encaminhado e está vivo para a área dele
+        // usuário de ÁREA: só vê o pedido encaminhado a ele, vivo, e nunca o de demonstração
+        if (pid.toUpperCase().indexOf('CICLO') === 0) continue
         let tem = false
         try {
           const seg = pid.replace(/'/g, "\\'")
@@ -182,6 +183,9 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
       n.indexOf('exemplo') >= 0
     )
   }
+  function confirmadoDe(en) {
+    return !!en.getString('confirmado_em')
+  }
   const pedidoSeg = String(pedidoId).replace(/'/g, "\\'")
 
   // ---------------------------------------------------------------- pedido e permissão
@@ -191,8 +195,9 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
   } catch (_) {
     return e.json(404, { error: 'Pedido não encontrado: ' + pedidoId })
   }
-  if (pedido.getBool('arquivado') === true)
+  if (pedido.getBool('arquivado') === true) {
     return e.json(410, { error: 'Este pedido está arquivado.' })
+  }
 
   const vendedorId = pedido.getString('vendedor_id')
   const ehDono = !!vendedorId && vendedorId === meuId
@@ -222,6 +227,7 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
   const areaComercialOuFin = minhaArea === 'vendas' || minhaArea === 'financeiro'
   const podeValor = veTudo || ehDono || areaComercialOuFin
 
+  // ---- a trava: pedido explícito de valor sem permissão recebe erro e vai para a Trilha ----
   if (querValores && !podeValor) {
     try {
       const colA = $app.findCollectionByNameOrId('auditoria')
@@ -320,22 +326,22 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
         (revisadoEm ? ' em ' + soData(revisadoEm) : ''),
       estado: 'comprovado',
     })
-    let vencida = false
     if (validade) {
       const dv = comoData(validade)
-      vencida = !!dv && dv.getTime() < agora.getTime()
+      const vencida = !!dv && dv.getTime() < agora.getTime()
       gProposta.linhas.push({
         rotulo: 'Validade da proposta',
         valor: soData(validade) + (vencida ? ' — vencida' : ''),
         estado: vencida ? 'pendente' : 'comprovado',
       })
-      if (vencida)
+      if (vencida) {
         pend(
           'Proposta vencida em ' + soData(validade),
           'Vendedor do pedido',
           '',
           'proposta_vencida',
         )
+      }
     }
     if (!envio) {
       gProposta.linhas.push({
@@ -810,8 +816,4 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
     gerado_em: agora.toISOString(),
     escrita: false,
   })
-
-  function confirmadoDe(en) {
-    return !!en.getString('confirmado_em')
-  }
 })
