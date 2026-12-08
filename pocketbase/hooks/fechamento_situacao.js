@@ -215,7 +215,7 @@ routerAdd('GET', '/fechamento', (e) => {
     historico.push({
       fechamento_id: f.getString('fechamento_id'),
       estado: f.getString('estado'),
-      aceite_de_string: f.getString('aceite_de'),
+      aceite_de: f.getString('aceite_de'),
       aceite_em: f.getString('aceite_em'),
       encerrado_em: f.getString('encerrado_em'),
       encerrado_por: f.getString('encerrado_por'),
