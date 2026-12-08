@@ -410,20 +410,91 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
   }
 
   // ---------------------------------------------------------------- 2. aceite final
-  const gAceite = {
-    chave: 'aceite',
-    estado: 'pendente',
-    resumo:
-      'Ainda não há registro de aceite final. A forma de registrar — e quem registra — é a próxima etapa (T-F5-04).',
-    linhas: [
-      {
-        rotulo: 'Situação',
-        valor: 'Não informado — nenhum aceite final registrado',
-        estado: 'pendente',
-      },
-    ],
+  // T-F5-04 (08/12): o aceite agora EXISTE. Este grupo lê o registro de `fechamentos` em vez de
+  // dizer que a regra é futura. Falta continua sendo falta — nunca vira "regular".
+  const gAceite = { chave: 'aceite', estado: 'pendente', resumo: '', linhas: [] }
+  let fechVivo = null
+  let fechEncerrado = null
+  try {
+    const fs = $app.findRecordsByFilter(
+      'fechamentos',
+      "pedido_id = '" + pedidoSeg + "'",
+      '-created',
+      50,
+      0,
+    )
+    for (const f of fs) {
+      const est = f.getString('estado')
+      if (est === 'encerrado' && !fechEncerrado) fechEncerrado = f
+      if (est === 'aceite_registrado' && !fechVivo) fechVivo = f
+    }
+  } catch (_) {}
+
+  if (fechVivo && fechVivo.getString('aceite_em')) {
+    gAceite.estado = 'comprovado'
+    gAceite.linhas.push({
+      rotulo: 'Aceite final',
+      valor:
+        fechVivo.getString('fechamento_id') +
+        ' · confirmado por ' +
+        fechVivo.getString('aceite_de') +
+        (fechVivo.getString('aceite_email_de')
+          ? ' (' + fechVivo.getString('aceite_email_de') + ')'
+          : '') +
+        ' em ' +
+        soData(fechVivo.getString('aceite_em')) +
+        ', por e-mail',
+      estado: 'comprovado',
+    })
+    const tr = fechVivo.getString('aceite_trecho')
+    if (tr)
+      gAceite.linhas.push({
+        rotulo: 'Trecho da mensagem',
+        valor: '“' + tr + '”',
+        estado: 'comprovado',
+      })
+    gAceite.linhas.push({
+      rotulo: 'Registrado por',
+      valor:
+        (fechVivo.getString('aceite_registrado_por') || 'não informado') +
+        ' em ' +
+        soData(fechVivo.getString('aceite_registrado_em')),
+      estado: 'comprovado',
+    })
+    gAceite.resumo = 'Aceite final registrado — o pedido ainda não está encerrado.'
+  } else if (fechEncerrado) {
+    gAceite.estado = 'comprovado'
+    gAceite.linhas.push({
+      rotulo: 'Aceite final',
+      valor:
+        fechEncerrado.getString('fechamento_id') +
+        ' · aceite de ' +
+        fechEncerrado.getString('aceite_de') +
+        ' em ' +
+        soData(fechEncerrado.getString('aceite_em')),
+      estado: 'comprovado',
+    })
+    gAceite.resumo =
+      'Pedido encerrado em ' +
+      soData(fechEncerrado.getString('encerrado_em')) +
+      ' por ' +
+      fechEncerrado.getString('encerrado_por') +
+      '.'
+  } else {
+    gAceite.linhas.push({
+      rotulo: 'Situação',
+      valor: 'Não informado — nenhum aceite final registrado',
+      estado: 'pendente',
+    })
+    gAceite.resumo =
+      'Ainda não há registro de aceite final. Quem registra é o vendedor dono do pedido ou o gestor, na confirmação por e-mail.'
+    pend(
+      'Aceite final não registrado',
+      'Vendedor do pedido',
+      'bloqueia o encerramento',
+      'aceite_ausente',
+    )
   }
-  pend('Aceite final não registrado', 'Vendedor do pedido', 'regra na T-F5-04', 'aceite_ausente')
 
   // ---------------------------------------------------------------- 3. amostra
   const gDinheiro = { chave: 'dinheiro', estado: 'pendente', resumo: '', linhas: [] }
@@ -854,9 +925,14 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
     grupos: [gProposta, gAceite, gDinheiro, gAreas],
     pendencias: pendencias,
     prontidao: 'a confirmar',
-    prontidao_nota:
-      total === 0
-        ? 'Nenhuma falta identificada nos quatro grupos. Ainda assim o pedido não é dado como pronto: a regra de fechamento é a T-F5-04.'
+    prontidao_nota: fechEncerrado
+      ? 'Pedido encerrado em ' +
+        soData(fechEncerrado.getString('encerrado_em')) +
+        ' por ' +
+        (fechEncerrado.getString('encerrado_por') || 'quem tinha alçada') +
+        '. Reabrir exige motivo e fica registrado.'
+      : total === 0
+        ? 'Nenhuma falta identificada nos quatro grupos. Encerrar é decisão de quem tem alçada — o botão fica no bloco Fechamento.'
         : total +
           (total === 1 ? ' pendência impede' : ' pendências impedem') +
           ' afirmar que o pedido está pronto para fechar. O sistema não decide isso sozinho.',
