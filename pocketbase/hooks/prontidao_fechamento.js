@@ -924,7 +924,7 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
     envio_id: envio ? envio.getString('envio_id') : '',
     grupos: [gProposta, gAceite, gDinheiro, gAreas],
     pendencias: pendencias,
-    prontidao: 'a confirmar',
+    prontidao: fechEncerrado ? 'encerrado' : 'a confirmar',
     prontidao_nota: fechEncerrado
       ? 'Pedido encerrado em ' +
         soData(fechEncerrado.getString('encerrado_em')) +

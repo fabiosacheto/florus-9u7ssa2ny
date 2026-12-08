@@ -322,7 +322,14 @@ export default function FechamentoPedido({ pedidoId, onMudou }: Props) {
               Por {situacao?.encerrado_por || '—'} em {dataHoraBR(situacao?.encerrado_em || '')}.
             </p>
             <p className="mt-1">
-              Valor conferido: <strong>{reais(situacao?.valor_conferido || 0)}</strong>
+              Valor conferido:{' '}
+              {situacao && situacao.valor_conferido > 0 ? (
+                <strong>{reais(situacao.valor_conferido)}</strong>
+              ) : (
+                <em className="text-emerald-900">
+                  não informado — nenhuma proposta com valor foi encontrada para este pedido
+                </em>
+              )}
               {situacao && situacao.desconto_abatido > 0 ? (
                 <>
                   {' '}
