@@ -364,11 +364,19 @@ function dataHoraBR(iso: string) {
   })
 }
 
+// DATA-CALENDÁRIO x DATA-HORA (defeito encontrado na T-F5-04): o campo `date` chega como
+// 'AAAA-MM-DD 00:00:00.000Z'; converter no fuso do Brasil RECUA um dia (aceite de 08/12 aparecia
+// como 07/12). Data-calendário se lê em UTC; data-hora se lê no fuso local.
 function dataBR(iso: string) {
   if (!iso) return '—'
-  const d = new Date(iso.length <= 10 ? iso + 'T00:00:00' : iso.replace(' ', 'T'))
+  const d = new Date(iso.length <= 10 ? iso + 'T00:00:00Z' : iso.replace(' ', 'T'))
   if (isNaN(d.getTime())) return '—'
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  return d.toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
 }
 
 type Modo = 'real' | 'A' | 'B'

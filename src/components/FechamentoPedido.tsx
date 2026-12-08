@@ -73,11 +73,32 @@ interface Props {
   onMudou?: () => void
 }
 
+// DATA: o campo `date` do banco chega como 'AAAA-MM-DD 00:00:00.000Z'. Converter com toLocaleDateString
+// no fuso do Brasil RECUA UM DIA (o caso real: aceite de 08/12 aparecia como 07/12).
+// Data-calendário é lida em UTC; data-hora (registro, encerramento) é lida no fuso local.
 function dataBR(iso: string) {
   if (!iso) return '—'
-  const d = new Date(iso.length <= 10 ? iso + 'T00:00:00' : iso.replace(' ', 'T'))
+  const d = new Date(iso.length <= 10 ? iso + 'T00:00:00Z' : iso.replace(' ', 'T'))
   if (isNaN(d.getTime())) return '—'
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  return d.toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
+function dataHoraBR(iso: string) {
+  if (!iso) return '—'
+  const d = new Date(iso.replace(' ', 'T'))
+  if (isNaN(d.getTime())) return '—'
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 function reais(v: number) {
@@ -221,7 +242,7 @@ export default function FechamentoPedido({ pedidoId, onMudou }: Props) {
           Fechamento do pedido
           {encerrado ? (
             <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-900">
-              encerrado em {dataBR(situacao?.encerrado_em || '')}
+              encerrado em {dataHoraBR(situacao?.encerrado_em || '')}
             </span>
           ) : temAceite ? (
             <span className="rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
@@ -298,7 +319,7 @@ export default function FechamentoPedido({ pedidoId, onMudou }: Props) {
           <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-950">
             <p className="font-semibold">Pedido encerrado em {situacao?.fechamento_id}</p>
             <p className="mt-1">
-              Por {situacao?.encerrado_por || '—'} em {dataBR(situacao?.encerrado_em || '')}.
+              Por {situacao?.encerrado_por || '—'} em {dataHoraBR(situacao?.encerrado_em || '')}.
             </p>
             <p className="mt-1">
               Valor conferido: <strong>{reais(situacao?.valor_conferido || 0)}</strong>
@@ -472,7 +493,7 @@ export default function FechamentoPedido({ pedidoId, onMudou }: Props) {
                   <span className="font-medium">{h.fechamento_id}</span> · {h.estado}
                   {h.aceite_de ? ' · aceite de ' + h.aceite_de : ''}
                   {h.aceite_em ? ' em ' + dataBR(h.aceite_em) : ''}
-                  {h.encerrado_em ? ' · encerrado em ' + dataBR(h.encerrado_em) : ''}
+                  {h.encerrado_em ? ' · encerrado em ' + dataHoraBR(h.encerrado_em) : ''}
                   {h.motivo_reabertura ? ' · reaberto: ' + h.motivo_reabertura : ''}
                 </li>
               ))}
