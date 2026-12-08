@@ -1,284 +1,18 @@
 // pocketbase/hooks/fechamento.js
-// T-F5-04 (SPEC-5-001) — ACEITE FINAL E FECHAMENTO HUMANO.
+// T-F5-04 (SPEC-5-001) — ACEITE FINAL E FECHAMENTO HUMANO (escrita).
 //
 // Decisões do champion (08/12/2026):
 //   1. O cliente confirma o aceite POR E-MAIL. O sistema NÃO lê caixa de e-mail: o aceite é
 //      REGISTRADO por quem recebeu a mensagem (de quem veio, quando, o trecho, e quem digitou).
 //   2. Registram o aceite: vendedor dono do pedido e gestor/admin.
 //   3. Encerram o pedido: vendedor dono e gestor/admin.
+//   4. Reabrem: vendedor dono e gestor/admin, com motivo.
 //
-// REGRAS QUE ESTE ARQUIVO FAZ VALER (todas recusadas NO SERVIDOR, com o que falta em português):
-//   - Sem aceite registrado não encerra.
-//   - Com cobrança de amostra sem pagamento confirmado não encerra.
-//   - Com pagamento divergente do cobrado não encerra (pendência, nunca ajuste silencioso).
-//   - Com área encaminhada atrasada, ou sem responsável real, não encerra.
-//   - Repetir não duplica: a ação idempotente devolve o que já existe.
-//   - Reabrir exige motivo (>= 10) e NÃO apaga o fechamento anterior.
-//
-// Um hook por arquivo. Rotas na raiz (não sob /backend/v1).
-// A trilha é gravada com pedido_id_ref — o exportador filtra por ele.
-
-// ================================================================ utilidades
-
-function fechamentoErro(mensagem, faltas) {
-  return { error: mensagem, faltas: faltas || [] }
-}
-
-// Lê a prontidão do servidor: é a MESMA régua que a tela mostra. Uma fonte só.
-// Devolve a lista de impedimentos em linguagem de negócio.
-function impedimentos(pedidoId, pedido) {
-  const faltas = []
-  const seg = String(pedidoId).replace(/'/g, "\\'")
-
-  // ---- 1. aceite final registrado? (o próprio fechamento carrega o aceite)
-  let fechAtual = null
-  try {
-    const fs = $app.findRecordsByFilter(
-      'fechamentos',
-      "pedido_id = '" + seg + "'",
-      '-created',
-      20,
-      0,
-    )
-    for (const f of fs) {
-      const est = f.getString('estado')
-      if (est === 'encerrado') continue // já fechado antes: o novo ciclo começa do zero
-      if (f.getString('aceite_em')) {
-        fechAtual = f
-        break
-      }
-    }
-  } catch (_) {
-    fechAtual = null
-  }
-  if (!fechAtual) {
-    faltas.push({
-      codigo: 'aceite_ausente',
-      texto: 'o aceite final ainda não foi registrado',
-      dono: 'Vendedor do pedido',
-    })
-  }
-
-  // ---- 2. dinheiro: cobrança sem pagamento, ou pagamento divergente
-  let cobranca = null
-  try {
-    const cobs = $app.findRecordsByFilter(
-      'cobrancas',
-      "pedido_id = '" + seg + "'",
-      '-created',
-      20,
-      0,
-    )
-    for (const c of cobs) {
-      if (c.getString('estado') !== 'isenta') {
-        cobranca = c
-        break
-      }
-    }
-  } catch (_) {
-    cobranca = null
-  }
-  if (cobranca) {
-    const est = cobranca.getString('estado')
-    const cobrado = Number(cobranca.get('valor')) || 0
-    if (est !== 'confirmada' && est !== 'paga') {
-      faltas.push({
-        codigo: 'pagamento_pendente',
-        texto:
-          'a amostra ' +
-          (cobranca.getString('cobranca_id') || '') +
-          ' está ' +
-          (est || 'sem estado') +
-          ' — o pagamento não está confirmado',
-        dono: 'Financeiro',
-      })
-    }
-    // divergência: soma dos movimentos de pagamento x valor cobrado
-    let pago = 0
-    let temMov = false
-    try {
-      const movs = $app.findRecordsByFilter(
-        'movimentos_cobranca',
-        "cobranca_id = '" + String(cobranca.getString('cobranca_id')).replace(/'/g, "\\'") + "'",
-        'created',
-        50,
-        0,
-      )
-      for (const m of movs) {
-        const t = m.getString('tipo')
-        if (t === 'pagamento') {
-          pago += Number(m.get('valor')) || 0
-          temMov = true
-        }
-      }
-    } catch (_) {}
-    if (!temMov) {
-      const vp = Number(cobranca.get('valor_pago')) || 0
-      if (vp > 0) {
-        pago = vp
-        temMov = true
-      }
-    }
-    if (temMov && Math.abs(pago - cobrado) > 0.009) {
-      faltas.push({
-        codigo: 'pagamento_divergente',
-        texto:
-          'o pagamento da amostra divergiu: cobrado R$ ' +
-          cobrado.toFixed(2).replace('.', ',') +
-          ' e recebido R$ ' +
-          pago.toFixed(2).replace('.', ',') +
-          ' — a diferença precisa de dono antes de encerrar',
-        dono: 'Financeiro',
-      })
-    }
-  }
-
-  // ---- 3. áreas: atraso ou responsável que não é pessoa
-  let handoffs = []
-  try {
-    handoffs = $app.findRecordsByFilter(
-      'handoffs',
-      "pedido_id = '" + seg + "' && arquivado != true",
-      'area',
-      100,
-      0,
-    )
-  } catch (_) {
-    handoffs = []
-  }
-  const agoraMs = new Date().getTime()
-  const porArea = {}
-  for (const h of handoffs) {
-    const cod = h.getString('area')
-    const atual = porArea[cod]
-    if (!atual) {
-      porArea[cod] = h
-      continue
-    }
-    const dh =
-      new Date(
-        String(h.getString('enviado_em') || h.getString('created')).replace(' ', 'T'),
-      ).getTime() || 0
-    const da =
-      new Date(
-        String(atual.getString('enviado_em') || atual.getString('created')).replace(' ', 'T'),
-      ).getTime() || 0
-    if (dh > da) porArea[cod] = h
-  }
-  function nomeDeTeste(nome) {
-    const n = String(nome || '')
-      .toLowerCase()
-      .trim()
-    if (!n) return true
-    return (
-      n.indexOf('teste') >= 0 ||
-      n.indexOf('a definir') >= 0 ||
-      n.indexOf('sem nome') >= 0 ||
-      n.indexOf('exemplo') >= 0
-    )
-  }
-  for (const cod of Object.keys(porArea)) {
-    const h = porArea[cod]
-    const nome = h.getString('area_nome') || cod
-    const resp = h.getString('responsavel') || ''
-    if (nomeDeTeste(resp)) {
-      faltas.push({
-        codigo: 'area_sem_responsavel',
-        texto:
-          'o encaminhamento ao ' +
-          nome +
-          ' está sem responsável real' +
-          (resp ? ' (cadastro com texto de teste)' : ''),
-        dono: 'Fábio (cadastro das áreas)',
-      })
-    }
-    const prazo = h.getString('prazo_em')
-    if (prazo) {
-      const d = new Date(String(prazo).replace(' ', 'T')).getTime()
-      if (!isNaN(d) && d < agoraMs) {
-        faltas.push({
-          codigo: 'area_atrasada',
-          texto: 'o encaminhamento ao ' + nome + ' está com o prazo vencido',
-          dono: resp || 'gestor + dono da área',
-        })
-      }
-    }
-  }
-  return faltas
-}
-
-// Grava o evento na Trilha. Falha de trilha NÃO conclui a ação (RN-2.017).
-function registrarTrilha(
-  auth,
-  acao,
-  campo,
-  antes,
-  depois,
-  motivo,
-  pedidoId,
-  resultado,
-  fechamentoId,
-) {
-  const col = $app.findCollectionByNameOrId('auditoria')
-  const ev = new Record(col)
-  ev.set('event_id', 'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8))
-  ev.set('ator_id', auth ? auth.id : '')
-  ev.set('ator_nome', auth ? auth.getString('name') || auth.getString('email') || '' : '')
-  ev.set('ator_papel', auth ? String(auth.get('role') || 'sem papel') : 'sistema')
-  ev.set('acao', acao)
-  ev.set('campo', campo || '')
-  ev.set('antes', antes === undefined || antes === null ? '' : String(antes))
-  ev.set('depois', depois === undefined || depois === null ? '' : String(depois))
-  ev.set('motivo', motivo || '')
-  ev.set('versao', 0)
-  ev.set('resultado', resultado || 'permitido')
-  ev.set('pedido_id_ref', pedidoId || '')
-  if (fechamentoId) ev.set('handoff_id_ref', fechamentoId)
-  $app.save(ev)
-}
-
-// Acha o pedido e confere se o ator tem relação com ele. Devolve {pedido} ou {erro}.
-function abrirPedido(auth, pedidoId) {
-  let pedido = null
-  try {
-    pedido = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoId)
-  } catch (_) {
-    return { erro: 'Pedido não encontrado: ' + pedidoId, status: 404 }
-  }
-  if (pedido.getBool('arquivado') === true) {
-    return { erro: 'Este pedido está arquivado e não pode ser fechado.', status: 410 }
-  }
-  const papel = String(auth.get('role') || '')
-  const vendedorId = pedido.getString('vendedor_id')
-  const ehDono = !!vendedorId && vendedorId === auth.id
-  const veTudo = papel === 'gestor' || papel === 'admin'
-  if (!veTudo && !ehDono) {
-    return {
-      erro: 'Este pedido é de outro vendedor. Só o vendedor dono, o gestor ou o administrador podem fazer isso.',
-      status: 403,
-    }
-  }
-  return { pedido: pedido, ehDono: ehDono, veTudo: veTudo }
-}
-
-// Próximo número FECH-<ano>-<seq>, único.
-function proximoFechamentoId() {
-  const ano = new Date().getFullYear()
-  let maior = 0
-  try {
-    const todos = $app.findRecordsByFilter('fechamentos', '', '-created', 500, 0)
-    for (const r of todos) {
-      const id = String(r.getString('fechamento_id') || '')
-      const m = id.match(/FECH-(\d{4})-(\d+)/)
-      if (m && Number(m[1]) === ano) {
-        const n = Number(m[2])
-        if (n > maior) maior = n
-      }
-    }
-  } catch (_) {}
-  const seq = String(maior + 1)
-  return 'FECH-' + ano + '-' + (seq.length < 4 ? ('0000' + seq).slice(-4) : seq)
-}
+// A leitura da situação fica em fechamento_situacao.js (hook separado, para cada arquivo ficar
+// pequeno). Toda a lógica é INLINE nos callbacks: o JSVM do PocketBase executa cada callback
+// em pool separado e não enxerga funções de topo (lição da v0.0.146, pegada pelo validador de
+// integração do Skip nesta task).
+// As rotas ficam na raiz, não sob /backend/v1.
 
 // ================================================================ 1. REGISTRAR O ACEITE FINAL
 
@@ -319,12 +53,30 @@ routerAdd('POST', '/fechamento/aceite', (e) => {
     })
   }
 
-  const ab = abrirPedido(auth, pedidoId)
-  if (ab.erro) return e.json(ab.status, { error: ab.erro })
-  const pedido = ab.pedido
+  // ---- pedido e permissão (só o dono, gestor ou admin)
+  let pedido = null
+  try {
+    pedido = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoId)
+  } catch (_) {
+    return e.json(404, { error: 'Pedido não encontrado: ' + pedidoId })
+  }
+  if (pedido.getBool('arquivado') === true) {
+    return e.json(410, { error: 'Este pedido está arquivado e não pode ser fechado.' })
+  }
+  const papel = String(auth.get('role') || '')
+  const vendedorId = pedido.getString('vendedor_id')
+  const ehDono = !!vendedorId && vendedorId === auth.id
+  const veTudo = papel === 'gestor' || papel === 'admin'
+  if (!veTudo && !ehDono) {
+    return e.json(403, {
+      error:
+        'Este pedido é de outro vendedor. Só o vendedor dono, o gestor ou o administrador podem registrar o aceite.',
+    })
+  }
 
-  // IDEMPOTENTE: já existe aceite vivo para este pedido? Devolve o existente, não cria outro.
   const seg = String(pedidoId).replace(/'/g, "\\'")
+
+  // ---- IDEMPOTENTE: já existe aceite vivo? devolve o existente, não cria outro
   let existente = null
   try {
     const fs = $app.findRecordsByFilter(
@@ -335,7 +87,8 @@ routerAdd('POST', '/fechamento/aceite', (e) => {
       0,
     )
     for (const f of fs) {
-      if (f.getString('estado') === 'encerrado' || f.getString('estado') === 'reaberto') continue
+      const est = f.getString('estado')
+      if (est === 'encerrado' || est === 'reaberto') continue
       if (f.getString('aceite_em')) {
         existente = f
         break
@@ -358,7 +111,6 @@ routerAdd('POST', '/fechamento/aceite', (e) => {
     })
   }
 
-  // Data do aceite não pode estar no futuro.
   const dAceite = new Date(aceiteEm.replace(' ', 'T'))
   if (isNaN(dAceite.getTime())) {
     return e.json(400, { error: 'Data do aceite inválida. Use o formato AAAA-MM-DD.' })
@@ -367,7 +119,7 @@ routerAdd('POST', '/fechamento/aceite', (e) => {
     return e.json(400, { error: 'A data do aceite não pode estar no futuro.' })
   }
 
-  // proposta viva do pedido (se houver) — o fechamento guarda qual versão foi aceita
+  // ---- proposta viva do pedido (o fechamento guarda qual versão foi aceita)
   let proposta = null
   try {
     const props = $app.findRecordsByFilter(
@@ -384,8 +136,23 @@ routerAdd('POST', '/fechamento/aceite', (e) => {
     }
   } catch (_) {}
 
-  const fechId = proximoFechamentoId()
-  const vendedorId = pedido.getString('vendedor_id')
+  // ---- número FECH-<ano>-<sequência>, calculado do que já existe
+  const ano = new Date().getFullYear()
+  let maior = 0
+  try {
+    const todos = $app.findRecordsByFilter('fechamentos', '', '-created', 500, 0)
+    for (const r of todos) {
+      const id = String(r.getString('fechamento_id') || '')
+      const m = id.match(/FECH-(\d{4})-(\d+)/)
+      if (m && Number(m[1]) === ano) {
+        const n = Number(m[2])
+        if (n > maior) maior = n
+      }
+    }
+  } catch (_) {}
+  const seq = String(maior + 1)
+  const fechId = 'FECH-' + ano + '-' + (seq.length < 4 ? ('0000' + seq).slice(-4) : seq)
+
   let vendedorNome = ''
   if (vendedorId) {
     try {
@@ -420,29 +187,35 @@ routerAdd('POST', '/fechamento/aceite', (e) => {
   if (vendedorId) f.set('vendedor_id', vendedorId)
   f.set('vendedor_nome', vendedorNome)
 
-  let salvou = true
   try {
     $app.save(f)
   } catch (err) {
-    salvou = false
-    return e.json(500, {
-      error: 'Não consegui gravar o aceite: ' + String(err),
-    })
+    return e.json(500, { error: 'Não consegui gravar o aceite: ' + String(err) })
   }
 
-  // A trilha é obrigatória: se falhar, o registro se declara incompleto.
+  // ---- trilha obrigatória: falha de log NÃO conclui (RN-2.017)
   try {
-    registrarTrilha(
-      auth,
-      'registrar_aceite_final',
-      'aceite_em',
-      '',
-      aceiteEm,
-      'Aceite por e-mail, de ' + aceiteDe + (aceiteEmail ? ' (' + aceiteEmail + ')' : ''),
-      pedidoId,
-      'permitido',
-      fechId,
+    const colA = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(colA)
+    ev.set(
+      'event_id',
+      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
     )
+    ev.set('ator_id', auth.id)
+    ev.set('ator_nome', auth.getString('name') || auth.getString('email') || '')
+    ev.set('ator_papel', papel || 'sem papel')
+    ev.set('acao', 'registrar_aceite_final')
+    ev.set('campo', 'aceite_em')
+    ev.set('antes', '')
+    ev.set('depois', aceiteEm)
+    ev.set(
+      'motivo',
+      'Aceite por e-mail, de ' + aceiteDe + (aceiteEmail ? ' (' + aceiteEmail + ')' : ''),
+    )
+    ev.set('versao', 0)
+    ev.set('resultado', 'permitido')
+    ev.set('pedido_id_ref', pedidoId)
+    $app.save(ev)
   } catch (errT) {
     return e.json(500, {
       error:
@@ -478,12 +251,29 @@ routerAdd('POST', '/fechamento/encerrar', (e) => {
   const pedidoId = String(body.pedido || '').trim()
   if (!pedidoId) return e.json(400, { error: 'Informe o pedido.' })
 
-  const ab = abrirPedido(auth, pedidoId)
-  if (ab.erro) return e.json(ab.status, { error: ab.erro })
-  const pedido = ab.pedido
+  let pedido = null
+  try {
+    pedido = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoId)
+  } catch (_) {
+    return e.json(404, { error: 'Pedido não encontrado: ' + pedidoId })
+  }
+  if (pedido.getBool('arquivado') === true) {
+    return e.json(410, { error: 'Este pedido está arquivado e não pode ser fechado.' })
+  }
+  const papel = String(auth.get('role') || '')
+  const vendedorId = pedido.getString('vendedor_id')
+  const ehDono = !!vendedorId && vendedorId === auth.id
+  const veTudo = papel === 'gestor' || papel === 'admin'
+  if (!veTudo && !ehDono) {
+    return e.json(403, {
+      error:
+        'Este pedido é de outro vendedor. Só o vendedor dono, o gestor ou o administrador podem encerrar.',
+    })
+  }
+
   const seg = String(pedidoId).replace(/'/g, "\\'")
 
-  // IDEMPOTENTE: já encerrado? devolve o mesmo, sem criar outro.
+  // ---- IDEMPOTENTE: já encerrado? devolve o mesmo
   let encerrado = null
   let vivo = null
   try {
@@ -516,33 +306,190 @@ routerAdd('POST', '/fechamento/encerrar', (e) => {
     })
   }
 
-  // A TRAVA: calcula o que falta. Uma fonte só — a mesma régua que a tela mostra.
-  const faltas = impedimentos(pedidoId, pedido)
+  // ---- A TRAVA: o que falta para fechar, na mesma régua que a tela mostra
+  const faltas = []
+  if (!vivo) {
+    faltas.push({
+      codigo: 'aceite_ausente',
+      texto: 'o aceite final ainda não foi registrado',
+      dono: 'Vendedor do pedido',
+    })
+  }
+
+  // dinheiro: cobrança sem pagamento confirmado, ou pagamento divergente
+  let cobranca = null
+  try {
+    const cobs = $app.findRecordsByFilter(
+      'cobrancas',
+      "pedido_id = '" + seg + "'",
+      '-created',
+      20,
+      0,
+    )
+    for (const c of cobs) {
+      if (c.getString('estado') !== 'isenta') {
+        cobranca = c
+        break
+      }
+    }
+  } catch (_) {
+    cobranca = null
+  }
+  if (cobranca) {
+    const est = cobranca.getString('estado')
+    const cobrado = Number(cobranca.get('valor')) || 0
+    if (est !== 'confirmada' && est !== 'paga') {
+      faltas.push({
+        codigo: 'pagamento_pendente',
+        texto:
+          'a amostra ' +
+          (cobranca.getString('cobranca_id') || '') +
+          ' está ' +
+          (est || 'sem estado') +
+          ' — o pagamento não está confirmado',
+        dono: 'Financeiro',
+      })
+    }
+    let pago = 0
+    let temMov = false
+    try {
+      const movs = $app.findRecordsByFilter(
+        'movimentos_cobranca',
+        "cobranca_id = '" + String(cobranca.getString('cobranca_id')).replace(/'/g, "\\'") + "'",
+        'created',
+        50,
+        0,
+      )
+      for (const m of movs) {
+        if (m.getString('tipo') === 'pagamento') {
+          pago += Number(m.get('valor')) || 0
+          temMov = true
+        }
+      }
+    } catch (_) {}
+    if (!temMov) {
+      const vp = Number(cobranca.get('valor_pago')) || 0
+      if (vp > 0) {
+        pago = vp
+        temMov = true
+      }
+    }
+    if (temMov && Math.abs(pago - cobrado) > 0.009) {
+      faltas.push({
+        codigo: 'pagamento_divergente',
+        texto:
+          'o pagamento da amostra divergiu: cobrado R$ ' +
+          cobrado.toFixed(2).replace('.', ',') +
+          ' e recebido R$ ' +
+          pago.toFixed(2).replace('.', ',') +
+          ' — a diferença precisa de dono antes de encerrar',
+        dono: 'Financeiro',
+      })
+    }
+  }
+
+  // áreas: atraso ou responsável que não é pessoa
+  let handoffs = []
+  try {
+    handoffs = $app.findRecordsByFilter(
+      'handoffs',
+      "pedido_id = '" + seg + "' && arquivado != true",
+      'area',
+      100,
+      0,
+    )
+  } catch (_) {
+    handoffs = []
+  }
+  const agoraMs = new Date().getTime()
+  const porArea = {}
+  for (const h of handoffs) {
+    const cod = h.getString('area')
+    const atual = porArea[cod]
+    if (!atual) {
+      porArea[cod] = h
+      continue
+    }
+    const dh =
+      new Date(
+        String(h.getString('enviado_em') || h.getString('created')).replace(' ', 'T'),
+      ).getTime() || 0
+    const da =
+      new Date(
+        String(atual.getString('enviado_em') || atual.getString('created')).replace(' ', 'T'),
+      ).getTime() || 0
+    if (dh > da) porArea[cod] = h
+  }
+  for (const cod of Object.keys(porArea)) {
+    const h = porArea[cod]
+    const nome = h.getString('area_nome') || cod
+    const resp = String(h.getString('responsavel') || '')
+    const n = resp.toLowerCase().trim()
+    const semResp =
+      !n ||
+      n.indexOf('teste') >= 0 ||
+      n.indexOf('a definir') >= 0 ||
+      n.indexOf('sem nome') >= 0 ||
+      n.indexOf('exemplo') >= 0
+    if (semResp) {
+      faltas.push({
+        codigo: 'area_sem_responsavel',
+        texto:
+          'o encaminhamento ao ' +
+          nome +
+          ' está sem responsável real' +
+          (resp ? ' (cadastro com texto de teste)' : ''),
+        dono: 'Fábio (cadastro das áreas)',
+      })
+    }
+    const prazo = h.getString('prazo_em')
+    if (prazo) {
+      const d = new Date(String(prazo).replace(' ', 'T')).getTime()
+      if (!isNaN(d) && d < agoraMs) {
+        faltas.push({
+          codigo: 'area_atrasada',
+          texto: 'o encaminhamento ao ' + nome + ' está com o prazo vencido',
+          dono: resp || 'gestor + dono da área',
+        })
+      }
+    }
+  }
+
   if (faltas.length > 0) {
     try {
-      registrarTrilha(
-        auth,
-        'encerrar_pedido',
-        'estado',
-        'em_andamento',
-        'negado',
+      const colA = $app.findCollectionByNameOrId('auditoria')
+      const ev = new Record(colA)
+      ev.set(
+        'event_id',
+        'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+      )
+      ev.set('ator_id', auth.id)
+      ev.set('ator_nome', auth.getString('name') || auth.getString('email') || '')
+      ev.set('ator_papel', papel || 'sem papel')
+      ev.set('acao', 'encerrar_pedido')
+      ev.set('campo', 'estado')
+      ev.set('antes', vivo ? 'aceite_registrado' : 'em_andamento')
+      ev.set('depois', 'negado')
+      ev.set(
+        'motivo',
         'Faltas: ' +
           faltas
-            .map(function (f) {
-              return f.texto
+            .map(function (x) {
+              return x.texto
             })
             .join(' | '),
-        pedidoId,
-        'negado',
-        '',
       )
+      ev.set('versao', 0)
+      ev.set('resultado', 'negado')
+      ev.set('pedido_id_ref', pedidoId)
+      $app.save(ev)
     } catch (_) {}
     return e.json(409, {
       error:
         'Ainda não é possível encerrar este pedido: ' +
         faltas
-          .map(function (f) {
-            return f.texto
+          .map(function (x) {
+            return x.texto
           })
           .join('; ') +
         '.',
@@ -550,14 +497,7 @@ routerAdd('POST', '/fechamento/encerrar', (e) => {
     })
   }
 
-  if (!vivo) {
-    return e.json(400, {
-      error: 'Registre o aceite final antes de encerrar o pedido.',
-      faltas: [{ codigo: 'aceite_ausente', texto: 'o aceite final ainda não foi registrado' }],
-    })
-  }
-
-  // valor conferido e desconto abatido (fotografia do momento)
+  // ---- fotografia do momento: valor conferido, desconto abatido e áreas
   let valorConf = 0
   try {
     const props = $app.findRecordsByFilter(
@@ -568,11 +508,10 @@ routerAdd('POST', '/fechamento/encerrar', (e) => {
       0,
     )
     for (const p of props) {
-      const t = p.get('totais')
-      let o = t
-      if (typeof t === 'string') {
+      let o = p.get('totais')
+      if (typeof o === 'string') {
         try {
-          o = JSON.parse(t)
+          o = JSON.parse(o)
         } catch (_) {
           o = null
         }
@@ -602,18 +541,10 @@ routerAdd('POST', '/fechamento/encerrar', (e) => {
       }
     }
   } catch (_) {}
-
   const areasConf = []
   try {
-    const hs = $app.findRecordsByFilter(
-      'handoffs',
-      "pedido_id = '" + seg + "' && arquivado != true",
-      'area',
-      100,
-      0,
-    )
     const vistos = {}
-    for (const h of hs) {
+    for (const h of handoffs) {
       const cod = h.getString('area')
       if (vistos[cod]) continue
       vistos[cod] = true
@@ -644,17 +575,24 @@ routerAdd('POST', '/fechamento/encerrar', (e) => {
   }
 
   try {
-    registrarTrilha(
-      auth,
-      'encerrar_pedido',
-      'estado',
-      'aceite_registrado',
-      'encerrado',
-      'Fechamento com aceite de ' + vivo.getString('aceite_de'),
-      pedidoId,
-      'permitido',
-      vivo.getString('fechamento_id'),
+    const colA = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(colA)
+    ev.set(
+      'event_id',
+      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
     )
+    ev.set('ator_id', auth.id)
+    ev.set('ator_nome', auth.getString('name') || auth.getString('email') || '')
+    ev.set('ator_papel', papel || 'sem papel')
+    ev.set('acao', 'encerrar_pedido')
+    ev.set('campo', 'estado')
+    ev.set('antes', 'aceite_registrado')
+    ev.set('depois', 'encerrado')
+    ev.set('motivo', 'Fechamento com aceite de ' + vivo.getString('aceite_de'))
+    ev.set('versao', 0)
+    ev.set('resultado', 'permitido')
+    ev.set('pedido_id_ref', pedidoId)
+    $app.save(ev)
   } catch (errT) {
     return e.json(500, {
       error:
@@ -698,10 +636,24 @@ routerAdd('POST', '/fechamento/reabrir', (e) => {
     })
   }
 
-  const ab = abrirPedido(auth, pedidoId)
-  if (ab.erro) return e.json(ab.status, { error: ab.erro })
-  const seg = String(pedidoId).replace(/'/g, "\\'")
+  let pedido = null
+  try {
+    pedido = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoId)
+  } catch (_) {
+    return e.json(404, { error: 'Pedido não encontrado: ' + pedidoId })
+  }
+  const papel = String(auth.get('role') || '')
+  const vendedorId = pedido.getString('vendedor_id')
+  const ehDono = !!vendedorId && vendedorId === auth.id
+  const veTudo = papel === 'gestor' || papel === 'admin'
+  if (!veTudo && !ehDono) {
+    return e.json(403, {
+      error:
+        'Este pedido é de outro vendedor. Só o vendedor dono, o gestor ou o administrador podem reabrir.',
+    })
+  }
 
+  const seg = String(pedidoId).replace(/'/g, "\\'")
   let encerrado = null
   try {
     const fs = $app.findRecordsByFilter(
@@ -735,21 +687,26 @@ routerAdd('POST', '/fechamento/reabrir', (e) => {
   }
 
   try {
-    registrarTrilha(
-      auth,
-      'reabrir_fechamento',
-      'estado',
-      'encerrado',
-      'reaberto',
-      motivo,
-      pedidoId,
-      'permitido',
-      encerrado.getString('fechamento_id'),
+    const colA = $app.findCollectionByNameOrId('auditoria')
+    const ev = new Record(colA)
+    ev.set(
+      'event_id',
+      'ev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
     )
+    ev.set('ator_id', auth.id)
+    ev.set('ator_nome', auth.getString('name') || auth.getString('email') || '')
+    ev.set('ator_papel', papel || 'sem papel')
+    ev.set('acao', 'reabrir_fechamento')
+    ev.set('campo', 'estado')
+    ev.set('antes', 'encerrado')
+    ev.set('depois', 'reaberto')
+    ev.set('motivo', motivo)
+    ev.set('versao', 0)
+    ev.set('resultado', 'permitido')
+    ev.set('pedido_id_ref', pedidoId)
+    $app.save(ev)
   } catch (errT) {
-    return e.json(500, {
-      error: 'O pedido foi reaberto, mas a trilha falhou. Confira a Trilha.',
-    })
+    return e.json(500, { error: 'O pedido foi reaberto, mas a trilha falhou. Confira a Trilha.' })
   }
 
   return e.json(200, {
@@ -760,96 +717,5 @@ routerAdd('POST', '/fechamento/reabrir', (e) => {
       'Pedido reaberto. O fechamento ' +
       encerrado.getString('fechamento_id') +
       ' fica no histórico com o seu motivo; um novo fechamento começa do aceite.',
-  })
-})
-
-// ================================================================ 4. LER A SITUAÇÃO DO FECHAMENTO
-// Alimenta o bloco "Fechamento" do cartão de prontidão. Só lê.
-
-routerAdd('GET', '/fechamento', (e) => {
-  const auth = e.auth
-  if (!auth) return e.json(401, { error: 'Faça login.' })
-
-  function qget(nome) {
-    try {
-      const v = e.request.url.query().get(nome)
-      return v === null || v === undefined ? '' : String(v)
-    } catch (_) {
-      return ''
-    }
-  }
-  const pedidoId = qget('pedido')
-  if (!pedidoId) return e.json(400, { error: 'Informe o pedido.' })
-
-  const ab = abrirPedido(auth, pedidoId)
-  if (ab.erro) return e.json(ab.status, { error: ab.erro })
-
-  const seg = String(pedidoId).replace(/'/g, "\\'")
-  let hist = []
-  try {
-    hist = $app.findRecordsByFilter('fechamentos', "pedido_id = '" + seg + "'", '-created', 50, 0)
-  } catch (_) {
-    hist = []
-  }
-
-  const papel = String(auth.get('role') || '')
-  const veTudo = papel === 'gestor' || papel === 'admin'
-  const ehDono = ab.pedido.getString('vendedor_id') === auth.id
-  const podeAgir = veTudo || ehDono
-
-  let atual = null
-  for (const f of hist) {
-    if (f.getString('estado') === 'encerrado') {
-      atual = f
-      break
-    }
-  }
-  if (!atual) {
-    for (const f of hist) {
-      if (f.getString('estado') === 'aceite_registrado') {
-        atual = f
-        break
-      }
-    }
-  }
-
-  const faltas = impedimentos(pedidoId, ab.pedido)
-
-  return e.json(200, {
-    pedido: pedidoId,
-    pode_agir: podeAgir,
-    estado: atual ? atual.getString('estado') : 'nao_iniciado',
-    fechamento_id: atual ? atual.getString('fechamento_id') : '',
-    aceite:
-      atual && atual.getString('aceite_em')
-        ? {
-            de: atual.getString('aceite_de'),
-            email: atual.getString('aceite_email_de'),
-            em: atual.getString('aceite_em'),
-            forma: atual.getString('aceite_forma'),
-            trecho: atual.getString('aceite_trecho'),
-            registrado_por: atual.getString('aceite_registrado_por'),
-          }
-        : null,
-    encerrado_em: atual ? atual.getString('encerrado_em') : '',
-    encerrado_por: atual ? atual.getString('encerrado_por') : '',
-    valor_conferido: atual ? Number(atual.get('valor_conferido')) || 0 : 0,
-    desconto_abatido: atual ? Number(atual.get('desconto_abatido')) || 0 : 0,
-    motivo_reabertura: atual ? atual.getString('motivo_reabertura') : '',
-    faltas: faltas,
-    pode_encerrar:
-      faltas.length === 0 && !!atual && atual.getString('estado') === 'aceite_registrado',
-    historico: hist.map(function (f) {
-      return {
-        fechamento_id: f.getString('fechamento_id'),
-        estado: f.getString('estado'),
-        aceite_de: f.getString('aceite_de'),
-        aceite_em: f.getString('aceite_em'),
-        encerrado_em: f.getString('encerrado_em'),
-        encerrado_por: f.getString('encerrado_por'),
-        motivo_reabertura: f.getString('motivo_reabertura'),
-      }
-    }),
-    escrita: false,
   })
 })
