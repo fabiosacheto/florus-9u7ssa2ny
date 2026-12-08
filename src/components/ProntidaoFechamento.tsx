@@ -481,7 +481,11 @@ export default function ProntidaoFechamento({ onVoltar }: Props) {
             <RefreshCw className="mr-1 h-3.5 w-3.5" />
             Atualizar
           </Button>
-          <Button variant="outline" onClick={onVoltar}>
+          <Button
+            variant="outline"
+            onClick={onVoltar}
+            className="border-slate-400 font-semibold text-foreground hover:bg-slate-100"
+          >
             <ArrowLeft className="mr-1 h-4 w-4" />
             Voltar
           </Button>
@@ -753,7 +757,11 @@ export default function ProntidaoFechamento({ onVoltar }: Props) {
               pede os valores como o seu usuário: se você puder, eles vêm; se não puder, o servidor
               nega e a tela mostra a negativa. Nada é alterado nos dois casos.
             </p>
-            <Button variant="outline" size="sm" onClick={tentarValores}>
+            <Button
+              onClick={tentarValores}
+              className="w-full border-2 border-primary bg-primary font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 sm:w-auto"
+            >
+              <FlaskConical className="h-4 w-4" />
               Pedir os valores ao servidor
             </Button>
             {avisoValor && (
