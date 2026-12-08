@@ -33,6 +33,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import pb from '@/lib/pocketbase/client'
+import FechamentoPedido from '@/components/FechamentoPedido'
 
 type Estado = 'comprovado' | 'pendente' | 'divergente'
 
@@ -687,6 +688,15 @@ export default function ProntidaoFechamento({ onVoltar }: Props) {
               </div>
             ))}
 
+            {/* T-F5-04: o fechamento vive em BLOCO PRÓPRIO, com borda e título, separado do resto —
+                a ação principal acima, nunca escondida dentro de outro bloco. */}
+            {modo === 'real' && pedidoEscolhido && (
+              <FechamentoPedido
+                pedidoId={pedidoEscolhido}
+                onMudou={() => carregarProntidao(pedidoEscolhido)}
+              />
+            )}
+
             <Separator />
 
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -796,14 +806,20 @@ export default function ProntidaoFechamento({ onVoltar }: Props) {
               <li>• Diz de onde veio cada informação, para conferência</li>
               <li>• Mostra a falta como "não confirmado" e nomeia o dono</li>
               <li>• Mostra a negativa do servidor quando o valor não é da sua área</li>
+              <li>• Registra o aceite final e encerra o pedido, nas mãos de quem tem alçada</li>
             </ul>
           </div>
           <div>
             <p className="font-medium">Não faz</p>
             <ul className="mt-1 space-y-1 text-muted-foreground">
-              <li>• Não fecha, não altera e não apaga nenhum registro</li>
+              <li>
+                • A tela do cartão não grava: quem grava é o bloco de fechamento, e só com alçada
+              </li>
               <li>• Não envia mensagem nem dispara cobrança</li>
-              <li>• Não decide se o pedido está aprovado — isso é da T-F5-04</li>
+              <li>
+                • Não decide sozinho se o pedido está aprovado: encerrar é ato do vendedor dono ou
+                do gestor
+              </li>
               <li>• Não corrige divergência nem completa lote/validade por conta própria</li>
             </ul>
           </div>
