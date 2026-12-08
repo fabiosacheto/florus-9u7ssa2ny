@@ -23,7 +23,8 @@ routerAdd('GET', '/prontidao-fechamento/pedidos', (e) => {
       p.indexOf('DEMO') === 0 ||
       p.indexOf('CP-F') === 0 ||
       p.indexOf('LIMPEZA') === 0 ||
-      p.indexOf('TESTE') === 0
+      p.indexOf('TESTE') === 0 ||
+      p.indexOf('T5') === 0
     )
   }
 
@@ -424,7 +425,7 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
   }
   pend('Aceite final não registrado', 'Vendedor do pedido', 'regra na T-F5-04', 'aceite_ausente')
 
-  // ---------------------------------------------------------------- 3. amostra e dinheiro
+  // ---------------------------------------------------------------- 3. amostra
   const gDinheiro = { chave: 'dinheiro', estado: 'pendente', resumo: '', linhas: [] }
   let aceites = []
   try {
@@ -517,194 +518,195 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
         )
       }
     }
+  }
 
-    // cobrança e pagamento
-    let cobrancas = []
+  // ------------------------------------------------ DINHEIRO (independente de haver amostra)
+  // ACHADO DO TDD (08/12/2026): este bloco vivia DENTRO do `else` da amostra, então um pedido com
+  // cobrança e pagamento mas SEM amostra registrada não mostrava dinheiro nenhum — o cartão ficava
+  // mudo justamente onde havia valor a conferir. Agora ele roda sempre.
+  let cobrancas = []
+  try {
+    cobrancas = $app.findRecordsByFilter(
+      'cobrancas',
+      "pedido_id = '" + pedidoSeg + "'",
+      '-created',
+      20,
+      0,
+    )
+  } catch (_) {
+    cobrancas = []
+  }
+
+  if (cobrancas.length === 0) {
+    gDinheiro.linhas.push({
+      rotulo: 'Cobrança',
+      valor: 'Não informado — nenhuma cobrança registrada',
+      estado: 'pendente',
+    })
+  } else {
+    const cob = cobrancas[0]
+    const vCobrado = num(cob.get('valor'))
+    const estCob = cob.getString('estado') || ''
+    gDinheiro.linhas.push({
+      rotulo: 'Cobrança',
+      valor: podeValor
+        ? cob.getString('cobranca_id') + ' · ' + reais(vCobrado) + ' · ' + estCob
+        : cob.getString('cobranca_id') + ' · ' + estCob + ' · valor não disponível para a sua área',
+      estado: estCob === 'confirmada' ? 'comprovado' : 'pendente',
+      oculto: !podeValor,
+    })
+
+    let movs = []
     try {
-      cobrancas = $app.findRecordsByFilter(
-        'cobrancas',
+      movs = $app.findRecordsByFilter(
+        'movimentos_cobranca',
         "pedido_id = '" + pedidoSeg + "'",
         '-created',
         20,
         0,
       )
     } catch (_) {
-      cobrancas = []
+      movs = []
     }
 
-    if (cobrancas.length === 0) {
+    if (movs.length === 0) {
       gDinheiro.linhas.push({
-        rotulo: 'Cobrança',
-        valor: 'Não informado — nenhuma cobrança registrada',
+        rotulo: 'Pagamento',
+        valor: 'Não confirmado — nenhum pagamento registrado',
+        estado: 'pendente',
+      })
+      pend(
+        podeValor
+          ? 'Pagamento de ' +
+              reais(vCobrado) +
+              ' não registrado (' +
+              cob.getString('cobranca_id') +
+              ')'
+          : 'Pagamento da amostra não registrado (' + cob.getString('cobranca_id') + ')',
+        contatoFin,
+        '',
+        'pagamento_ausente',
+      )
+      gDinheiro.linhas.push({
+        rotulo: 'Envio da amostra',
+        valor: 'Não liberado — depende do pagamento confirmado',
         estado: 'pendente',
       })
     } else {
-      const cob = cobrancas[0]
-      const vCobrado = num(cob.get('valor'))
-      const estCob = cob.getString('estado') || ''
+      let ultimo = movs[0]
+      for (const m of movs) {
+        const dm = comoData(m.getString('registrado_em') || m.getString('created'))
+        const du = comoData(ultimo.getString('registrado_em') || ultimo.getString('created'))
+        if (dm && du && dm.getTime() > du.getTime()) ultimo = m
+      }
+      const vPago = num(ultimo.get('valor'))
+      const forma = ultimo.getString('forma') || ultimo.getString('tipo') || ''
+      const diferenca = vPago - vCobrado
+      const temDif = Math.abs(diferenca) > 0.009
       gDinheiro.linhas.push({
-        rotulo: 'Cobrança',
+        rotulo: 'Pagamento',
         valor: podeValor
-          ? cob.getString('cobranca_id') + ' · ' + reais(vCobrado) + ' · ' + estCob
-          : cob.getString('cobranca_id') +
-            ' · ' +
-            estCob +
-            ' · valor não disponível para a sua área',
-        estado: estCob === 'confirmada' ? 'comprovado' : 'pendente',
+          ? forma.toUpperCase() +
+            ' de ' +
+            reais(vPago) +
+            ' em ' +
+            soData(
+              ultimo.getString('data_pagamento') ||
+                ultimo.getString('registrado_em') ||
+                ultimo.getString('created'),
+            )
+          : 'Registrado · valores não disponíveis para a sua área',
+        estado: temDif ? 'divergente' : 'comprovado',
         oculto: !podeValor,
       })
-
-      let movs = []
-      try {
-        movs = $app.findRecordsByFilter(
-          'movimentos_cobranca',
-          "pedido_id = '" + pedidoSeg + "'",
-          '-created',
-          20,
-          0,
+      if (temDif) {
+        if (podeValor) {
+          gDinheiro.linhas.push({
+            rotulo: 'Divergência',
+            valor:
+              'Cobrado ' +
+              reais(vCobrado) +
+              ' e recebido ' +
+              reais(vPago) +
+              ' — diferença de ' +
+              reais(Math.abs(diferenca)) +
+              '. Não conciliado: vira pendência, não ajuste.',
+            estado: 'divergente',
+          })
+        }
+        gDinheiro.estado = 'divergente'
+        pend(
+          podeValor
+            ? 'Divergência de ' + reais(Math.abs(diferenca)) + ' no pagamento da amostra'
+            : 'Divergência no pagamento da amostra',
+          contatoFin,
+          soData(ultimo.getString('prazo_em')),
+          'pagamento_divergente',
         )
-      } catch (_) {
-        movs = []
       }
+    }
 
-      if (movs.length === 0) {
+    // DESCONTO A ABATER (champion 30/11, confirmado 08/12): o valor pago na amostra volta como
+    // desconto no ACERTO FINAL, antes da saída das mercadorias. Registrar o direito NÃO é abater:
+    // o cartão mostra quanto há para abater; quem abate é o fechamento (T-F5-04).
+    try {
+      const descontoPrevisto = cob.getBool('reembolso_previsto') === true
+      let desconto = num(cob.get('valor_pago'))
+      if (desconto <= 0) {
+        for (const m of movs) {
+          if (m.getString('tipo') === 'pagamento') desconto = num(m.get('valor'))
+        }
+      }
+      if (descontoPrevisto && desconto > 0) {
         gDinheiro.linhas.push({
-          rotulo: 'Pagamento',
-          valor: 'Não confirmado — nenhum pagamento registrado',
+          rotulo: 'Desconto a abater',
+          valor: podeValor
+            ? reais(desconto) + ' · abatido no acerto final, antes da saída das mercadorias'
+            : 'Desconto registrado · valor não disponível para a sua área',
+          estado: 'comprovado',
+          oculto: !podeValor,
+        })
+      } else if (descontoPrevisto) {
+        gDinheiro.linhas.push({
+          rotulo: 'Desconto a abater',
+          valor: 'Desconto registrado sem pagamento — não há valor a abater',
           estado: 'pendente',
         })
         pend(
-          podeValor
-            ? 'Pagamento de ' +
-                reais(vCobrado) +
-                ' não registrado (' +
-                cob.getString('cobranca_id') +
-                ')'
-            : 'Pagamento da amostra não registrado (' + cob.getString('cobranca_id') + ')',
+          'Desconto da amostra sem pagamento (' + cob.getString('cobranca_id') + ')',
           contatoFin,
           '',
-          'pagamento_ausente',
+          'desconto_sem_pagamento',
         )
-        gDinheiro.linhas.push({
-          rotulo: 'Envio da amostra',
-          valor: 'Não liberado — depende do pagamento confirmado',
-          estado: 'pendente',
-        })
-      } else {
-        let ultimo = movs[0]
-        for (const m of movs) {
-          const dm = comoData(m.getString('registrado_em') || m.getString('created'))
-          const du = comoData(ultimo.getString('registrado_em') || ultimo.getString('created'))
-          if (dm && du && dm.getTime() > du.getTime()) ultimo = m
-        }
-        const vPago = num(ultimo.get('valor'))
-        const forma = ultimo.getString('forma') || ultimo.getString('tipo') || ''
-        const diferenca = vPago - vCobrado
-        const temDif = Math.abs(diferenca) > 0.009
-        gDinheiro.linhas.push({
-          rotulo: 'Pagamento',
-          valor: podeValor
-            ? forma.toUpperCase() +
-              ' de ' +
-              reais(vPago) +
-              ' em ' +
-              soData(
-                ultimo.getString('data_pagamento') ||
-                  ultimo.getString('registrado_em') ||
-                  ultimo.getString('created'),
-              )
-            : 'Registrado · valores não disponíveis para a sua área',
-          estado: temDif ? 'divergente' : 'comprovado',
-          oculto: !podeValor,
-        })
-        if (temDif) {
-          if (podeValor) {
-            gDinheiro.linhas.push({
-              rotulo: 'Divergência',
-              valor:
-                'Cobrado ' +
-                reais(vCobrado) +
-                ' e recebido ' +
-                reais(vPago) +
-                ' — diferença de ' +
-                reais(Math.abs(diferenca)) +
-                '. Não conciliado: vira pendência, não ajuste.',
-              estado: 'divergente',
-            })
-          }
-          gDinheiro.estado = 'divergente'
-          pend(
-            podeValor
-              ? 'Divergência de ' + reais(Math.abs(diferenca)) + ' no pagamento da amostra'
-              : 'Divergência no pagamento da amostra',
-            contatoFin,
-            soData(ultimo.getString('prazo_em')),
-            'pagamento_divergente',
-          )
-        }
-      }
-      // DESCONTO A ABATER (champion 30/11, confirmado 08/12): o valor pago na amostra volta como
-      // desconto no ACERTO FINAL, antes da saída das mercadorias. Registrar o direito NÃO é abater:
-      // o cartão mostra quanto há para abater; quem abate é o fechamento (T-F5-04).
-      try {
-        const descontoPrevisto = cob.getBool('reembolso_previsto') === true
-        let desconto = num(cob.get('valor_pago'))
-        if (desconto <= 0) {
-          for (const m of movs) {
-            if (m.getString('tipo') === 'pagamento') desconto = num(m.get('valor'))
-          }
-        }
-        if (descontoPrevisto && desconto > 0) {
-          gDinheiro.linhas.push({
-            rotulo: 'Desconto a abater',
-            valor: podeValor
-              ? reais(desconto) + ' · abatido no acerto final, antes da saída das mercadorias'
-              : 'Desconto registrado · valor não disponível para a sua área',
-            estado: 'comprovado',
-            oculto: !podeValor,
-          })
-        } else if (descontoPrevisto) {
-          gDinheiro.linhas.push({
-            rotulo: 'Desconto a abater',
-            valor: 'Desconto registrado sem pagamento — não há valor a abater',
-            estado: 'pendente',
-          })
-          pend(
-            'Desconto da amostra sem pagamento (' + cob.getString('cobranca_id') + ')',
-            contatoFin,
-            '',
-            'desconto_sem_pagamento',
-          )
-        } else if (estCob === 'confirmada' && desconto > 0) {
-          gDinheiro.linhas.push({
-            rotulo: 'Desconto a abater',
-            valor: 'Nenhum desconto registrado — decidir com o Financeiro se será abatido',
-            estado: 'pendente',
-          })
-          pend(
-            'Pagamento (' + cob.getString('cobranca_id') + ') sem desconto registrado',
-            contatoFin,
-            '',
-            'desconto_nao_registrado',
-          )
-        }
-      } catch (err) {
+      } else if (estCob === 'confirmada' && desconto > 0) {
         gDinheiro.linhas.push({
           rotulo: 'Desconto a abater',
-          valor: 'Não foi possível ler o desconto: ' + String(err),
+          valor: 'Nenhum desconto registrado — decidir com o Financeiro se será abatido',
           estado: 'pendente',
         })
+        pend(
+          'Pagamento (' + cob.getString('cobranca_id') + ') sem desconto registrado',
+          contatoFin,
+          '',
+          'desconto_nao_registrado',
+        )
       }
-    }
-
-    if (gDinheiro.estado !== 'divergente') {
-      const temPend = gDinheiro.linhas.some(function (l) {
-        return l.estado === 'pendente'
+    } catch (err) {
+      gDinheiro.linhas.push({
+        rotulo: 'Desconto a abater',
+        valor: 'Não foi possível ler o desconto: ' + String(err),
+        estado: 'pendente',
       })
-      gDinheiro.estado = temPend ? 'pendente' : 'comprovado'
     }
-    gDinheiro.resumo = gDinheiro.linhas[0].valor
   }
+
+  if (gDinheiro.estado !== 'divergente') {
+    const temPend = gDinheiro.linhas.some(function (l) {
+      return l.estado === 'pendente'
+    })
+    gDinheiro.estado = temPend ? 'pendente' : 'comprovado'
+  }
+  gDinheiro.resumo = gDinheiro.linhas[0].valor
 
   // ---------------------------------------------------------------- 4. áreas que recebem
   const gAreas = { chave: 'areas', estado: 'pendente', resumo: '', linhas: [] }
