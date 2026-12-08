@@ -1,28 +1,10 @@
 // pocketbase/hooks/prontidao_fechamento.js
-// T-F5-02 (SPEC-5-001) — CARTÃO DE PRONTIDÃO com os dados REAIS do sistema.
-//
-// A T-F5-01 entregou o cartão em dois exemplos fictícios, aceito em 07/12/2026. Esta rota liga o
-// mesmo cartão às informações que já existem, sem conector novo e sem criar nada: SÓ LÊ.
-//
-// GRUPOS (ordem da SPEC): proposta e envio · aceite final · amostra e dinheiro · áreas · pendências.
-//
-// REGRAS DO CHAMPION APLICADAS:
-//   • falta de comprovação NUNCA vira "regular" — sai como estado "pendente"
-//   • não existe semáforo de aprovação: `prontidao` é sempre "a confirmar" (política = T-F5-04)
-//   • VALOR é do comercial e do financeiro (04/12/2026): quem não pode receber os valores e pede
-//     `?valores=1` recebe 403 e a tentativa vai para a Trilha; sem pedir, recebe o cartão sem valor
-//   • ator sem direito à oportunidade é bloqueado no SERVIDOR (403), não escondendo botão
-//   • a rota não cria, não altera, não encerra e não envia — a única escrita é a auditoria da
-//     tentativa negada, igual ao `/handoff-documento`
-//
-// QUEM VÊ O QUÊ:
-//   gestor/admin        → todos os pedidos, com valores
-//   vendedor            → os pedidos dele, com valores
-//   usuário de ÁREA     → só os pedidos encaminhados para a área dele, SEM valores
-//                         (exceção: área vendas ou financeiro recebe com valores, como no handoff)
-//
-// LIÇÕES DE RUNTIME: um hook por arquivo, rotas na raiz, JSON pode chegar como bytes (helper
-// `lista`), falha de leitura é DITA (nunca catch vazio virando "não há nada").
+// T-F5-02 + T-F5-03 (SPEC-5-001) — CARTÃO DE PRONTIDÃO com dados reais. SÓ LÊ.
+// Regras: falta nunca vira "regular"; prontidão sempre "a confirmar" (política = T-F5-04);
+// valor é do comercial/financeiro (pedido explícito sem permissão = 403 + Trilha);
+// ator sem relação com o pedido é bloqueado no servidor. Um hook por arquivo, rotas na raiz.
+// T-F5-03 (08/12): pendência de dinheiro aponta para cargo + e-mail do setor Financeiro;
+// "Desconto a abater" mostra o valor pago na amostra, abatido no acerto final (não aqui).
 
 routerAdd('GET', '/prontidao-fechamento/pedidos', (e) => {
   const auth = e.auth
@@ -263,6 +245,17 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
   function pend(texto, dono, prazo, codigo) {
     pendencias.push({ texto: texto, dono: dono || '', prazo: prazo || '', codigo: codigo || '' })
   }
+
+  // T-F5-03 (08/12): sem nome de pessoa no Financeiro — a pendência de dinheiro aponta para o CARGO
+  // e o E-MAIL do setor, lidos do cadastro da área, para o sistema não parar quando o responsável
+  // mudar. Sem e-mail cadastrado, o dono diz que falta cadastro em vez de inventar destino.
+  let contatoFin = 'Financeiro (cadastro da área não lido)'
+  try {
+    const fin = $app.findFirstRecordByData('areas_handoff', 'codigo', 'financeiro')
+    const c = fin.getString('responsavel_cargo') || 'Financeiro'
+    const em = fin.getString('responsavel_email')
+    contatoFin = em ? c + ' (' + em + ')' : c + ' (e-mail do setor não cadastrado)'
+  } catch (_) {}
 
   // ---------------------------------------------------------------- 1. proposta e envio
   let proposta = null
@@ -588,7 +581,7 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
                 cob.getString('cobranca_id') +
                 ')'
             : 'Pagamento da amostra não registrado (' + cob.getString('cobranca_id') + ')',
-          'Financeiro',
+          contatoFin,
           '',
           'pagamento_ausente',
         )
@@ -644,13 +637,66 @@ routerAdd('GET', '/prontidao-fechamento', (e) => {
             podeValor
               ? 'Divergência de ' + reais(Math.abs(diferenca)) + ' no pagamento da amostra'
               : 'Divergência no pagamento da amostra',
-            ultimo.getString('dono_pendencia') || 'Financeiro',
+            contatoFin,
             soData(ultimo.getString('prazo_em')),
             'pagamento_divergente',
           )
         }
       }
+      // DESCONTO A ABATER (champion 30/11, confirmado 08/12): o valor pago na amostra volta como
+      // desconto no ACERTO FINAL, antes da saída das mercadorias. Registrar o direito NÃO é abater:
+      // o cartão mostra quanto há para abater; quem abate é o fechamento (T-F5-04).
+      try {
+        const descontoPrevisto = cob.getBool('reembolso_previsto') === true
+        let desconto = num(cob.get('valor_pago'))
+        if (desconto <= 0) {
+          for (const m of movs) {
+            if (m.getString('tipo') === 'pagamento') desconto = num(m.get('valor'))
+          }
+        }
+        if (descontoPrevisto && desconto > 0) {
+          gDinheiro.linhas.push({
+            rotulo: 'Desconto a abater',
+            valor: podeValor
+              ? reais(desconto) + ' · abatido no acerto final, antes da saída das mercadorias'
+              : 'Desconto registrado · valor não disponível para a sua área',
+            estado: 'comprovado',
+            oculto: !podeValor,
+          })
+        } else if (descontoPrevisto) {
+          gDinheiro.linhas.push({
+            rotulo: 'Desconto a abater',
+            valor: 'Desconto registrado sem pagamento — não há valor a abater',
+            estado: 'pendente',
+          })
+          pend(
+            'Desconto da amostra sem pagamento (' + cob.getString('cobranca_id') + ')',
+            contatoFin,
+            '',
+            'desconto_sem_pagamento',
+          )
+        } else if (estCob === 'confirmada' && desconto > 0) {
+          gDinheiro.linhas.push({
+            rotulo: 'Desconto a abater',
+            valor: 'Nenhum desconto registrado — decidir com o Financeiro se será abatido',
+            estado: 'pendente',
+          })
+          pend(
+            'Pagamento (' + cob.getString('cobranca_id') + ') sem desconto registrado',
+            contatoFin,
+            '',
+            'desconto_nao_registrado',
+          )
+        }
+      } catch (err) {
+        gDinheiro.linhas.push({
+          rotulo: 'Desconto a abater',
+          valor: 'Não foi possível ler o desconto: ' + String(err),
+          estado: 'pendente',
+        })
+      }
     }
+
     if (gDinheiro.estado !== 'divergente') {
       const temPend = gDinheiro.linhas.some(function (l) {
         return l.estado === 'pendente'
