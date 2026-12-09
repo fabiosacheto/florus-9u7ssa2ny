@@ -95,8 +95,13 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
         const p = String(id || '').toUpperCase()
         return PREFIXOS_ENSAIO.some((pre) => p.indexOf(pre) === 0)
       }
+      // São TRÊS condições, não duas: eu havia esquecido `substituido_por` e a base saiu com 16
+      // em vez de 2 — a mesma lição da T-F5-03 (filtro declarado e não aplicado).
       const reais = ps.filter(
-        (p) => !(p as PedidoBaseline & { arquivado?: boolean }).arquivado && !ehEnsaio(p.pedido_id),
+        (p) =>
+          !(p as PedidoBaseline & { arquivado?: boolean }).arquivado &&
+          !p.substituido_por &&
+          !ehEnsaio(p.pedido_id),
       )
       setBaseInfo({ lidos: ps.length, reais: reais.length, fora: ps.length - reais.length })
       setPedidos(reais)
