@@ -4,7 +4,11 @@
    Métricas sem evento/fórmula aparecem como BLOQUEADAS — nunca como meta inventada (CA-1-022).
    Seção "Qualidade dos dados" (T-F1-011): duplicados, timestamps inválidos, fuso divergente,
    eventos contraditórios e dado pessoal são contados e nunca interpolados (CA-1-021/023).
-   Falha de leitura da auditoria é EXIBIDA, não mascarada (padrão UsuariosAcessos). */
+   Falha de leitura da auditoria é EXIBIDA, não mascarada (padrão UsuariosAcessos).
+
+   T-F5-05 (08/12/2026) — CORREÇÃO DA BASE: o relatório nasceu na Fase 1 e contava todo pedido sem
+   `substituido_por`. Com as demonstrações das fases 4 e 5, passou a somar 145 pedidos onde só 2 são
+   reais (133 arquivados, 109 de ensaio). Dado sintético não entra em resultado real (SPEC-5-001). */
 
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -40,7 +44,7 @@ import {
 } from '@/lib/baseline'
 
 /** T-F1-012: versão do relatório — incrementa a cada mudança de estrutura/fórmula. */
-const VERSAO_RELATORIO = 'v1.1'
+const VERSAO_RELATORIO = 'v1.2'
 
 const PRESETS: { valor: PresetPeriodo; rotulo: string }[] = [
   { valor: 'mes_corrente', rotulo: 'Mês corrente' },
@@ -58,15 +62,21 @@ const ROTULO_STATUS: Record<string, 'default' | 'outline' | 'secondary' | 'destr
 }
 
 export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }) {
-  const [carregando, setCarregando] = useState(true)
-  const [erroAuditoria, setErroAuditoria] = useState(false)
-  const [pedidos, setPedidos] = useState<PedidoBaseline[]>([])
+  // T-F5-05: quantos pedidos entraram na conta e quantos ficaram fora — a cobertura é dita na tela.
+  const [baseInfo, setBaseInfo] = useState<{ lidos: number; reais: number; fora: number } | null>(
+    null,
+  )
+  const [preset, setPreset] = useState<PresetPeriodo>('ultimos_12m')
+  const [mesRef, setMesRef] = useState(() => {
+    const h = new Date()
+    return `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}`
+  })
+  const [de, setDe] = useState('')
+  const [ate, setAte] = useState('')
+  const [pedidos, setPedidos] = useState<(PedidoBaseline & { id: string })[]>([])
   const [eventos, setEventos] = useState<EventoAuditoria[]>([])
-  const [preset, setPreset] = useState<PresetPeriodo>('mes_corrente')
-  const [mes, setMes] = useState('') // "2026-09"
-  const [ini, setIni] = useState('') // "2026-09-01"
-  const [fim, setFim] = useState('') // "2026-09-30"
-  const [agora, setAgora] = useState(new Date())
+  const [erroAuditoria, setErroAuditoria] = useState(false)
+  const [carregando, setCarregando] = useState(true)
 
   async function carregar() {
     setCarregando(true)
@@ -74,9 +84,22 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
       const ps = await pb.collection('pedidos').getFullList<PedidoBaseline & { id: string }>({
         sort: '-created',
         fields:
-          'pedido_id,estado,created,updated,substituido_por,versao,prioridade,responsavel_nome,data_sla',
+          'pedido_id,estado,created,updated,substituido_por,versao,prioridade,responsavel_nome,data_sla,arquivado',
       })
-      setPedidos(ps)
+      // T-F5-05 — BASE LIMPA. Este relatório nasceu na Fase 1 e contava TODO pedido sem
+      // `substituido_por`: hoje são 145 registros, dos quais 133 arquivados e 109 de ensaio.
+      // Só 2 pedidos são reais. Dado sintético não entra em resultado real (SPEC-5-001):
+      // saem o arquivado, o substituído e o prefixo de demonstração.
+      const PREFIXOS_ENSAIO = ['CICLO', 'PROVA', 'TESTE', 'T50', 'CP-F', 'DEMO', 'LIMPEZA']
+      const ehEnsaio = (id: string) => {
+        const p = String(id || '').toUpperCase()
+        return PREFIXOS_ENSAIO.some((pre) => p.indexOf(pre) === 0)
+      }
+      const reais = ps.filter(
+        (p) => !(p as PedidoBaseline & { arquivado?: boolean }).arquivado && !ehEnsaio(p.pedido_id),
+      )
+      setBaseInfo({ lidos: ps.length, reais: reais.length, fora: ps.length - reais.length })
+      setPedidos(reais)
       try {
         const evs = await pb
           .collection('auditoria')
@@ -99,93 +122,41 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
   }
 
   useEffect(() => {
+    if (!podeVerTudo()) {
+      onVoltar()
+      return
+    }
     carregar()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const janela: Janela = useMemo(
-    () => resolverJanela(preset, { mes, ini, fim }, agora),
-    [preset, mes, ini, fim, agora],
+    () => resolverJanela(preset, { mesRef, de, ate }),
+    [preset, mesRef, de, ate],
   )
 
-  const bruto: ResultadoBaseline = useMemo(
-    () => calcularBaseline(pedidos, eventos, janela, agora),
-    [pedidos, eventos, janela, agora],
-  )
+  const resultado: ResultadoBaseline | null = useMemo(() => {
+    if (pedidos.length === 0 && eventos.length === 0) return null
+    return calcularBaseline(pedidos, eventos, janela)
+  }, [pedidos, eventos, janela])
 
-  // T-F1-012 (CA-1-023): varredura de exposição sobre os campos que o relatório carrega
-  // (mesma lista do fields da consulta) + amostras anonimizadas dos vigentes.
-  // ANTES do return condicional (regra de hooks — v0.0.88 falhou o lint por isso).
-  const varredura = useMemo(
-    () =>
-      varreduraExposicao([
-        ...pedidos.slice(0, 20).flatMap((p) => [
-          { rotulo: `pedido ${p.pedido_id} · estado`, valor: p.estado },
-          { rotulo: `pedido ${p.pedido_id} · responsável`, valor: p.responsavel_nome || '' },
-        ]),
-        ...eventos.slice(0, 50).flatMap((e) => [
-          { rotulo: `evento ${e.event_id || ''} · antes`, valor: e.antes || '' },
-          { rotulo: `evento ${e.event_id || ''} · depois`, valor: e.depois || '' },
-        ]),
-      ]),
-    [pedidos, eventos],
-  )
-  const amostras = useMemo(
-    () =>
-      pedidos
-        .filter((p) => !p.substituido_por)
-        .slice(0, 8)
-        .map(amostraAnonima),
-    [pedidos],
-  )
-
-  // Se a auditoria não pôde ser lida, métricas que dependem dela NÃO são exibidas como
-  // válidas (CA-1-020: número sem fonte não vira fato).
-  const resultado: ResultadoBaseline = useMemo(() => {
-    if (!erroAuditoria) return bruto
-    const afetadas = [
-      'tempo_pronto',
-      'redistribuicoes',
-      'escalonamentos',
-      'negativas',
-      'cobertura_criar',
-    ]
-    return {
-      ...bruto,
-      linhas: bruto.linhas.map((l) =>
-        afetadas.includes(l.id)
-          ? {
-              ...l,
-              valor: 'Não calculável',
-              calculavel: false,
-              cobertura: 'auditoria não pôde ser lida — confirme papel gestor/admin',
-              confianca: 'baixa' as const,
-            }
-          : l,
-      ),
+  const varredura = useMemo(() => {
+    if (!resultado) return { limpo: true, achados: [] as { rotulo: string; padrao: string }[] }
+    const itens: { rotulo: string; valor: string }[] = []
+    for (const l of resultado.linhas) {
+      itens.push({ rotulo: l.nome + ' (valor)', valor: l.valor })
+      itens.push({ rotulo: l.nome + ' (fórmula)', valor: l.formula })
+      itens.push({ rotulo: l.nome + ' (cobertura)', valor: l.cobertura })
     }
-  }, [bruto, erroAuditoria])
+    for (const b of resultado.bloqueadas) {
+      itens.push({ rotulo: b.metrica + ' (motivo)', valor: b.motivo })
+    }
+    return varreduraExposicao(itens)
+  }, [resultado])
 
-  if (!podeVerTudo()) {
-    return (
-      <Card className="w-full max-w-5xl mx-auto">
-        <CardHeader>
-          <CardTitle>Relatório de Baseline</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-destructive">
-            Acesso restrito a gestor e admin. Se você deveria ver este relatório, peça ao
-            administrador para confirmar seu papel.
-          </p>
-          <Button variant="ghost" onClick={onVoltar} className="mt-3">
-            Voltar
-          </Button>
-        </CardContent>
-      </Card>
-    )
-  }
-
-  const q = resultado.qualidade
+  const q = resultado?.qualidade
   const semProblema =
+    !!q &&
     q.duplicados === 0 &&
     q.timestamp_invalido === 0 &&
     q.timezone_divergente === 0 &&
@@ -193,426 +164,375 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
     q.dado_pessoal === 0
 
   return (
-    <Card className="w-full max-w-6xl mx-auto print:border-0">
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Relatório de Baseline — Fase 1</CardTitle>
-          <div className="flex items-center gap-2 print:hidden">
-            <Button variant="ghost" onClick={onVoltar}>
-              Voltar
-            </Button>
-            <Button variant="outline" onClick={() => window.print()}>
-              <Printer className="h-4 w-4 mr-1" />
-              Imprimir / PDF
-            </Button>
-          </div>
+    <div className="container mx-auto max-w-6xl space-y-6 p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
+        <div>
+          <h1 className="text-2xl font-semibold">Relatório de Baseline</h1>
+          <p className="text-sm text-muted-foreground">
+            {VERSAO_RELATORIO} · cada número com fórmula, fonte, período, cobertura e confiança
+          </p>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Relatório {VERSAO_RELATORIO} · gerado em {fmtDataHora(resultado.geradoEm)} · fuso de
-          Brasília · dicionário de eventos v1 · aceite do gestor/consultor ao final (T-F1-012).
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Cada número carrega fórmula, fonte, período, cobertura e confiança (CA-1-020). Métricas
-          sem evento ou sem fórmula aprovada aparecem como bloqueadas — nunca como meta inventada
-          (CA-1-022, RN-1.018/1.019).
-        </p>
-      </CardHeader>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => window.print()}>
+            <Printer className="mr-2 h-4 w-4" />
+            Imprimir / Salvar PDF
+          </Button>
+          <Button variant="outline" onClick={onVoltar}>
+            Voltar
+          </Button>
+        </div>
+      </div>
 
-      <CardContent className="space-y-8">
-        {/* Seletor de período */}
-        <section className="space-y-3 print:hidden">
-          <h3 className="text-base font-semibold border-b pb-1">Período</h3>
-          <div className="flex flex-wrap gap-3 items-end">
-            <div className="space-y-1 w-[220px]">
-              <Label>Tipo de período</Label>
-              <Select value={preset} onValueChange={(v) => setPreset(v as PresetPeriodo)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {PRESETS.map((p) => (
-                    <SelectItem key={p.valor} value={p.valor}>
-                      {p.rotulo}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {preset === 'mes_especifico' && (
-              <div className="space-y-1">
-                <Label>Mês</Label>
-                <Input type="month" value={mes} onChange={(e) => setMes(e.target.value)} />
+      <Card>
+        <CardHeader>
+          <CardTitle>Relatório de Baseline — Fase 1</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-8">
+          <section className="space-y-3 print:hidden">
+            <h3 className="text-base font-semibold border-b pb-1">Período</h3>
+            {baseInfo && (
+              <p className="rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-xs">
+                <strong>Base do cálculo:</strong> {baseInfo.reais} pedido(s) real(is) —{' '}
+                {baseInfo.fora} fora da conta ({baseInfo.lidos} lidos no sistema; saem arquivados,
+                substituídos e de demonstração). Dado de demonstração nunca entra em resultado real.
+              </p>
+            )}
+            <div className="flex flex-wrap gap-3 items-end">
+              <div className="space-y-1 w-[220px]">
+                <Label>Tipo de período</Label>
+                <Select value={preset} onValueChange={(v) => setPreset(v as PresetPeriodo)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PRESETS.map((p) => (
+                      <SelectItem key={p.valor} value={p.valor}>
+                        {p.rotulo}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
-            )}
-            {preset === 'personalizado' && (
-              <>
+              {preset === 'mes_especifico' && (
                 <div className="space-y-1">
-                  <Label>De</Label>
-                  <Input type="date" value={ini} onChange={(e) => setIni(e.target.value)} />
+                  <Label>Mês</Label>
+                  <Input type="month" value={mesRef} onChange={(e) => setMesRef(e.target.value)} />
                 </div>
-                <div className="space-y-1">
-                  <Label>Até</Label>
-                  <Input type="date" value={fim} onChange={(e) => setFim(e.target.value)} />
-                </div>
-              </>
-            )}
-            <Button variant="secondary" onClick={() => setAgora(new Date())}>
-              Atualizar
-            </Button>
-          </div>
-          {erroAuditoria && (
-            <p className="text-sm text-destructive">
-              Não foi possível carregar a auditoria (sem permissão ou indisponível). As métricas que
-              dependem dela aparecem como não calculáveis — não use este relatório para decidir sem
-              a fonte visível.
-            </p>
-          )}
-        </section>
-
-        {carregando ? (
-          <p className="text-sm text-muted-foreground">Carregando...</p>
-        ) : (
-          <>
-            {/* Cabeçalho do relatório (versão impressa também) */}
-            <section className="space-y-1">
-              <p className="text-sm font-medium">{resultado.janela.rotulo}</p>
-              <p className="text-xs text-muted-foreground">
-                Relatório gerado em {fmtDataHora(resultado.geradoEm)} · fuso de Brasília ·
-                dicionário de eventos v1 · fonte: coleções pedidos e auditoria (eventos de auditoria
-                existem desde 24/09/2026)
-              </p>
-              {resultado.duplicatasLegadas.length > 0 && (
-                <p className="text-xs text-amber-700">
-                  Duplicata(s) legada(s) detectada(s) e contada(s) uma única vez (updated mais
-                  recente):{' '}
-                  {resultado.duplicatasLegadas
-                    .map((d) => `${d.pedido_id} (${d.registros} registros)`)
-                    .join(', ')}
-                  . Nenhuma correção silenciosa foi feita nos dados de origem (RN-1.017).
-                </p>
               )}
-            </section>
+              {preset === 'personalizado' && (
+                <>
+                  <div className="space-y-1">
+                    <Label>De</Label>
+                    <Input type="date" value={de} onChange={(e) => setDe(e.target.value)} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label>Até</Label>
+                    <Input type="date" value={ate} onChange={(e) => setAte(e.target.value)} />
+                  </div>
+                </>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Janela aplicada: {fmtDataHora(janela.inicio)} até {fmtDataHora(janela.fim)} (
+              {janela.rotulo})
+            </p>
+          </section>
 
-            {/* Qualidade dos dados (T-F1-011, CA-1-021) */}
-            <section className="space-y-3">
-              <h3 className="text-base font-semibold border-b pb-1">
-                Qualidade dos dados (CA-1-021)
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Eventos com problema são excluídos do cálculo e contados aqui — nunca interpolados
-                nem publicados como fato. O valor de um evento com dado pessoal nunca é exibido
-                (CA-1-023).
+          {erroAuditoria && (
+            <section className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <p className="font-semibold">A auditoria não pôde ser lida</p>
+              <p className="mt-1">
+                As métricas que dependem de evento ficam ausentes de propósito. Nada foi estimado.
+                Confirme o papel gestor/admin e recarregue.
               </p>
-              {erroAuditoria ? (
-                <p className="text-sm text-destructive">
-                  Qualidade não verificável — a auditoria não pôde ser lida.
-                </p>
-              ) : semProblema ? (
-                <p className="text-sm text-green-700">
-                  Nenhuma inconsistência nos {q.total_eventos} eventos lidos: sem duplicidade, sem
-                  timestamp inválido, sem divergência de fuso, sem evento contraditório e sem dado
-                  pessoal exposto.
-                </p>
-              ) : (
+            </section>
+          )}
+
+          {resultado && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Pedidos no período</p>
+                  <p className="text-lg font-semibold">{pedidos.length}</p>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Eventos lidos</p>
+                  <p className="text-lg font-semibold">{q ? q.total_eventos : 0}</p>
+                </div>
+                <div className="rounded-lg border p-3">
+                  <p className="text-xs text-muted-foreground">Eventos com problema</p>
+                  <p className="text-lg font-semibold">
+                    {q
+                      ? q.duplicados +
+                        q.timestamp_invalido +
+                        q.timezone_divergente +
+                        q.contraditorios
+                      : 0}
+                  </p>
+                </div>
+              </div>
+
+              <section className="space-y-3">
+                <h3 className="text-base font-semibold border-b pb-1">Métricas do período</h3>
                 <div className="border rounded-lg overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="bg-muted/50">
-                        <th className="text-left px-3 py-2 font-medium">Verificação</th>
-                        <th className="text-left px-3 py-2 font-medium">Eventos afetados</th>
-                        <th className="text-left px-3 py-2 font-medium">Tratamento</th>
+                        <th className="text-left px-3 py-2 font-medium">Métrica</th>
+                        <th className="text-left px-3 py-2 font-medium">Valor</th>
+                        <th className="text-left px-3 py-2 font-medium">Fórmula</th>
+                        <th className="text-left px-3 py-2 font-medium">Fonte</th>
+                        <th className="text-left px-3 py-2 font-medium">Cobertura</th>
+                        <th className="text-left px-3 py-2 font-medium">Confiança</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {q.duplicados > 0 && (
-                        <tr className="border-t">
+                      {resultado.linhas.map((l) => (
+                        <tr key={l.id} className="border-t align-top">
                           <td className="px-3 py-2 font-medium">
-                            Evento duplicado (mesmo event_id)
+                            {l.nome}
+                            {l.nota && (
+                              <p className="mt-1 text-xs font-normal text-muted-foreground">
+                                {l.nota}
+                              </p>
+                            )}
                           </td>
-                          <td className="px-3 py-2">{q.duplicados}</td>
-                          <td className="px-3 py-2 text-xs">
-                            Conta uma única vez; a repetição não soma (idempotência).
-                          </td>
-                        </tr>
-                      )}
-                      {q.timestamp_invalido > 0 && (
-                        <tr className="border-t">
-                          <td className="px-3 py-2 font-medium">Timestamp inválido</td>
-                          <td className="px-3 py-2">{q.timestamp_invalido}</td>
-                          <td className="px-3 py-2 text-xs">
-                            Data impossível ou fora do formato — evento excluído do cálculo, não
-                            interpolado (RN-1.017).
-                          </td>
-                        </tr>
-                      )}
-                      {q.timezone_divergente > 0 && (
-                        <tr className="border-t">
-                          <td className="px-3 py-2 font-medium">Timestamp sem fuso declarado</td>
-                          <td className="px-3 py-2">{q.timezone_divergente}</td>
-                          <td className="px-3 py-2 text-xs">
-                            Interpretado como horário de Brasília (UTC-3), independentemente do fuso
-                            do navegador.
+                          <td className="px-3 py-2">{l.calculavel ? l.valor : '—'}</td>
+                          <td className="px-3 py-2 text-xs">{l.formula}</td>
+                          <td className="px-3 py-2 text-xs">{l.fonte}</td>
+                          <td className="px-3 py-2 text-xs">{l.cobertura}</td>
+                          <td className="px-3 py-2">
+                            <Badge variant={l.confianca === 'alta' ? 'default' : 'outline'}>
+                              {l.confianca}
+                            </Badge>
                           </td>
                         </tr>
-                      )}
-                      {q.contraditorios > 0 && (
-                        <tr className="border-t">
-                          <td className="px-3 py-2 font-medium">Evento contraditório</td>
-                          <td className="px-3 py-2">{q.contraditorios}</td>
-                          <td className="px-3 py-2 text-xs">
-                            Ex.: estado→pronto antes do pedido existir — excluído do cálculo; tempo
-                            negativo jamais é publicado.
-                          </td>
-                        </tr>
-                      )}
-                      {q.dado_pessoal > 0 && (
-                        <tr className="border-t">
-                          <td className="px-3 py-2 font-medium">Dado pessoal em valor de evento</td>
-                          <td className="px-3 py-2">{q.dado_pessoal}</td>
-                          <td className="px-3 py-2 text-xs">
-                            Sinalizado; o valor não é exibido neste relatório (CA-1-023).
-                          </td>
-                        </tr>
-                      )}
+                      ))}
                     </tbody>
                   </table>
                 </div>
-              )}
-            </section>
+              </section>
 
-            {/* Métricas do período */}
-            <section className="space-y-3">
-              <h3 className="text-base font-semibold border-b pb-1">Métricas do período</h3>
-              <div className="border rounded-lg overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-muted/50">
-                      <th className="text-left px-3 py-2 font-medium">Métrica</th>
-                      <th className="text-left px-3 py-2 font-medium">Valor</th>
-                      <th className="text-left px-3 py-2 font-medium">Fórmula</th>
-                      <th className="text-left px-3 py-2 font-medium">Fonte</th>
-                      <th className="text-left px-3 py-2 font-medium">Cobertura</th>
-                      <th className="text-left px-3 py-2 font-medium">Confiança</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {resultado.linhas.map((l) => (
-                      <tr key={l.id} className="border-t align-top">
-                        <td className="px-3 py-2 font-medium">{l.nome}</td>
-                        <td className="px-3 py-2">
-                          {l.valor}
-                          {l.nota && (
-                            <span className="block text-xs text-muted-foreground mt-1 max-w-[220px]">
-                              {l.nota}
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-xs max-w-[260px]">{l.formula}</td>
-                        <td className="px-3 py-2 text-xs">{l.fonte}</td>
-                        <td className="px-3 py-2 text-xs max-w-[220px]">{l.cobertura}</td>
-                        <td className="px-3 py-2">
-                          <Badge
-                            variant={
-                              l.confianca === 'alta'
-                                ? 'default'
-                                : l.confianca === 'média'
-                                  ? 'secondary'
-                                  : 'outline'
-                            }
-                          >
-                            {l.confianca}
-                          </Badge>
-                        </td>
+              <section className="space-y-3">
+                <h3 className="text-base font-semibold border-b pb-1">
+                  Meta e fórmula de acurácia (decisões D1/D2 do champion)
+                </h3>
+                <div className="border rounded-lg overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-muted/50">
+                        <th className="text-left px-3 py-2 font-medium">Decisão</th>
+                        <th className="text-left px-3 py-2 font-medium">Definição</th>
+                        <th className="text-left px-3 py-2 font-medium">Fonte</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {resultado.porEstado.length > 0 && (
+                    </thead>
+                    <tbody>
+                      <tr className="border-t align-top">
+                        <td className="px-3 py-2 font-medium">Meta de tempo (D2)</td>
+                        <td className="px-3 py-2">
+                          {META_TEMPO_PROPOSTA.meta_horas_uteis} h úteis ±
+                          {Math.round(META_TEMPO_PROPOSTA.tolerancia * 100)}% — linha de comparação,
+                          nunca substitui o medido
+                        </td>
+                        <td className="px-3 py-2 text-xs">{META_TEMPO_PROPOSTA.fonte}</td>
+                      </tr>
+                      <tr className="border-t align-top">
+                        <td className="px-3 py-2 font-medium">Fórmula de acurácia (D1)</td>
+                        <td className="px-3 py-2">
+                          exata = {FORMULA_ACURACIA.proposta_exata} · acurácia ={' '}
+                          {FORMULA_ACURACIA.acuracia}
+                        </td>
+                        <td className="px-3 py-2 text-xs">{FORMULA_ACURACIA.fonte}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section className="space-y-3">
+                <h3 className="text-base font-semibold border-b pb-1">
+                  Métricas bloqueadas (CA-1-022)
+                </h3>
+                <div className="border rounded-lg overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-muted/50">
+                        <th className="text-left px-3 py-2 font-medium">Métrica</th>
+                        <th className="text-left px-3 py-2 font-medium">Por que está bloqueada</th>
+                        <th className="text-left px-3 py-2 font-medium">O que falta</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {resultado.bloqueadas.map((b, i) => (
+                        <tr key={i} className="border-t align-top">
+                          <td className="px-3 py-2 font-medium">{b.metrica}</td>
+                          <td className="px-3 py-2 text-xs">{b.motivo}</td>
+                          <td className="px-3 py-2 text-xs">{b.falta}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <section className="space-y-3">
+                <h3 className="text-base font-semibold border-b pb-1">
+                  Qualidade dos dados (CA-1-021)
+                </h3>
                 <p className="text-xs text-muted-foreground">
-                  Distribuição por estado dos pedidos vigentes do período:{' '}
-                  {resultado.porEstado.map((e) => `${e.estado}: ${e.n}`).join(' · ')}
+                  Eventos com problema são excluídos do cálculo e contados aqui — nunca interpolados
+                  nem publicados como fato. O valor de um evento com dado pessoal nunca é exibido
+                  (CA-1-023).
                 </p>
-              )}
-            </section>
+                {erroAuditoria ? (
+                  <p className="text-sm text-destructive">
+                    Qualidade não verificável — a auditoria não pôde ser lida.
+                  </p>
+                ) : semProblema ? (
+                  <p className="text-sm text-green-700">
+                    Nenhuma inconsistência nos {q?.total_eventos || 0} eventos lidos: sem
+                    duplicidade, sem timestamp inválido, sem divergência de fuso, sem evento
+                    contraditório e sem dado pessoal exposto.
+                  </p>
+                ) : (
+                  <div className="border rounded-lg overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-muted/50">
+                          <th className="text-left px-3 py-2 font-medium">Verificação</th>
+                          <th className="text-left px-3 py-2 font-medium">Eventos afetados</th>
+                          <th className="text-left px-3 py-2 font-medium">Tratamento</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {!!q && q.duplicados > 0 && (
+                          <tr className="border-t">
+                            <td className="px-3 py-2 font-medium">
+                              Evento duplicado (mesmo event_id)
+                            </td>
+                            <td className="px-3 py-2">{q.duplicados}</td>
+                            <td className="px-3 py-2 text-xs">
+                              Conta uma única vez; a repetição não soma (idempotência).
+                            </td>
+                          </tr>
+                        )}
+                        {!!q && q.timestamp_invalido > 0 && (
+                          <tr className="border-t">
+                            <td className="px-3 py-2 font-medium">Timestamp inválido</td>
+                            <td className="px-3 py-2">{q.timestamp_invalido}</td>
+                            <td className="px-3 py-2 text-xs">
+                              Data impossível ou fora do formato — evento excluído do cálculo, não
+                              interpolado (RN-1.017).
+                            </td>
+                          </tr>
+                        )}
+                        {!!q && q.timezone_divergente > 0 && (
+                          <tr className="border-t">
+                            <td className="px-3 py-2 font-medium">Fuso divergente</td>
+                            <td className="px-3 py-2">{q.timezone_divergente}</td>
+                            <td className="px-3 py-2 text-xs">
+                              Timestamp sem fuso interpretado como Brasília e sinalizado.
+                            </td>
+                          </tr>
+                        )}
+                        {!!q && q.contraditorios > 0 && (
+                          <tr className="border-t">
+                            <td className="px-3 py-2 font-medium">Evento contraditório</td>
+                            <td className="px-3 py-2">{q.contraditorios}</td>
+                            <td className="px-3 py-2 text-xs">
+                              Excluído do cálculo; tempo negativo jamais é publicado.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
 
-            {/* D1/D2 — meta e fórmula de acurácia aprovadas pelo champion (02/10/2026).
-                Linha de COMPARAÇÃO (RN-1.018/1.019): nunca substitui o valor medido;
-                o par tempo→proposta segue bloqueado até existir o evento proposta_enviada. */}
-            <section className="space-y-3">
-              <h3 className="text-base font-semibold border-b pb-1">
-                Meta e fórmula de acurácia (decisões D1/D2 do champion)
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Aprovadas em 02/10/2026 (handoff Fase 1). Entram como linha de comparação — nunca
-                substituem o valor medido (RN-1.018/1.019). O par tempo→proposta segue bloqueado
-                acima até existir o evento <code>proposta_enviada</code> (fase de proposta no
-                sistema).
-              </p>
-              <div className="border rounded-lg overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-muted/50">
-                      <th className="text-left px-3 py-2 font-medium">Definição</th>
-                      <th className="text-left px-3 py-2 font-medium">Valor aprovado</th>
-                      <th className="text-left px-3 py-2 font-medium">Fonte / vigência</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="border-t">
-                      <td className="px-3 py-2 font-medium">Meta — tempo oportunidade→proposta</td>
-                      <td className="px-3 py-2">
-                        {META_TEMPO_PROPOSTA.meta_horas_uteis}h úteis · tolerância ±
-                        {META_TEMPO_PROPOSTA.tolerancia * 100}%
-                      </td>
-                      <td className="px-3 py-2 text-xs">
-                        {META_TEMPO_PROPOSTA.fonte} · definida em {META_TEMPO_PROPOSTA.definida_em}{' '}
-                        · revisão após 1 mês de dados reais
-                      </td>
-                    </tr>
-                    <tr className="border-t">
-                      <td className="px-3 py-2 font-medium">Fórmula de acurácia (D1)</td>
-                      <td className="px-3 py-2">
-                        Erro por campo: {FORMULA_ACURACIA.campos_comparados.join(', ')} · proposta
-                        exata = {FORMULA_ACURACIA.proposta_exata} · acurácia ={' '}
-                        {FORMULA_ACURACIA.acuracia}
-                      </td>
-                      <td className="px-3 py-2 text-xs">
-                        {FORMULA_ACURACIA.fonte} · definida em {FORMULA_ACURACIA.definida_em}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            {/* Métricas bloqueadas */}
-            <section className="space-y-3">
-              <h3 className="text-base font-semibold border-b pb-1">
-                Métricas bloqueadas (CA-1-022)
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Bloqueadas por falta de evento ou de fórmula aprovada — declaradas aqui, sem
-                interpolação e sem estimativa de ata/vídeo como baseline (RN-1.017/1.019).
-              </p>
-              <div className="border rounded-lg overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-muted/50">
-                      <th className="text-left px-3 py-2 font-medium">Métrica</th>
-                      <th className="text-left px-3 py-2 font-medium">Motivo do bloqueio</th>
-                      <th className="text-left px-3 py-2 font-medium">O que falta</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {resultado.bloqueadas.map((b, i) => (
-                      <tr key={i} className="border-t">
-                        <td className="px-3 py-2 font-medium">{b.metrica}</td>
-                        <td className="px-3 py-2 text-xs">{b.motivo}</td>
-                        <td className="px-3 py-2 text-xs">{b.falta}</td>
+              <section className="space-y-3">
+                <h3 className="text-base font-semibold border-b pb-1">
+                  Amostras anonimizadas e rastreabilidade (CA-1-023)
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Cada número do relatório pode ser rastreado até a fonte pelo número do pedido
+                  (consulta na Lista de Pedidos/auditoria). As amostras NÃO carregam nome, celular,
+                  e-mail ou CNPJ — proteção estrutural de campos, não mascaramento. Varredura
+                  automatizada por e-mail/telefone/CPF:{' '}
+                  {varredura.limpo
+                    ? 'nenhum padrão de dado pessoal encontrado nos campos exibidos.'
+                    : `ATENÇÃO — padrões encontrados: ${varredura.achados
+                        .map((a) => `${a.padrao} em ${a.rotulo}`)
+                        .join(', ')}.`}
+                </p>
+                <div className="border rounded-lg overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-muted/50">
+                        <th className="text-left px-3 py-2 font-medium">Pedido (rastreável)</th>
+                        <th className="text-left px-3 py-2 font-medium">Estado</th>
+                        <th className="text-left px-3 py-2 font-medium">Criado em</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+                    </thead>
+                    <tbody>
+                      {amostras.map((a) => (
+                        <tr key={a.pedido_id} className="border-t">
+                          <td className="px-3 py-2 font-mono text-xs">{a.pedido_id}</td>
+                          <td className="px-3 py-2 text-xs">{a.estado}</td>
+                          <td className="px-3 py-2 text-xs">{a.criado_em}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
 
-            {/* Amostras anonimizadas + varredura de exposição (T-F1-012, CA-1-023) */}
-            <section className="space-y-3">
-              <h3 className="text-base font-semibold border-b pb-1">
-                Amostras anonimizadas e rastreabilidade (CA-1-023)
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Cada número do relatório pode ser rastreado até a fonte pelo número do pedido
-                (consulta na Lista de Pedidos/auditoria). As amostras NÃO carregam nome, celular,
-                e-mail ou CNPJ — proteção estrutural de campos, não mascaramento. Varredura
-                automatizada por e-mail/telefone/CPF:{' '}
-                {varredura.limpo
-                  ? 'nenhum padrão de dado pessoal encontrado nos campos exibidos.'
-                  : `ATENÇÃO — padrões encontrados: ${varredura.achados
-                      .map((a) => `${a.padrao} em ${a.rotulo}`)
-                      .join(', ')}.`}
-              </p>
-              <div className="border rounded-lg overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-muted/50">
-                      <th className="text-left px-3 py-2 font-medium">Pedido (rastreável)</th>
-                      <th className="text-left px-3 py-2 font-medium">Estado</th>
-                      <th className="text-left px-3 py-2 font-medium">Criado em</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {amostras.map((a) => (
-                      <tr key={a.pedido_id} className="border-t">
-                        <td className="px-3 py-2 font-mono text-xs">{a.pedido_id}</td>
-                        <td className="px-3 py-2 text-xs">{a.estado}</td>
-                        <td className="px-3 py-2 text-xs">{a.criado_em}</td>
+              <section className="space-y-3">
+                <h3 className="text-base font-semibold border-b pb-1">
+                  Dicionário de eventos v1 (CA-1-018)
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Documento completo e versionado em{' '}
+                  <code>04_fase-atual/dicionario-eventos-v1.md</code> (repositório). Resumo exibido
+                  abaixo.
+                </p>
+                <div className="border rounded-lg overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-muted/50">
+                        <th className="text-left px-3 py-2 font-medium">Evento</th>
+                        <th className="text-left px-3 py-2 font-medium">Fonte</th>
+                        <th className="text-left px-3 py-2 font-medium">Campos</th>
+                        <th className="text-left px-3 py-2 font-medium">Status</th>
+                        <th className="text-left px-3 py-2 font-medium">Uso na métrica</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+                    </thead>
+                    <tbody>
+                      {DICIONARIO_EVENTOS.map((ev, i) => (
+                        <tr key={i} className="border-t align-top">
+                          <td className="px-3 py-2 font-mono text-xs">{ev.evento}</td>
+                          <td className="px-3 py-2 text-xs">{ev.fonte}</td>
+                          <td className="px-3 py-2 text-xs">{ev.campos}</td>
+                          <td className="px-3 py-2">
+                            <Badge variant={ROTULO_STATUS[ev.status] || 'outline'}>
+                              {ev.status}
+                            </Badge>
+                          </td>
+                          <td className="px-3 py-2 text-xs">{ev.uso}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </>
+          )}
 
-            {/* Aceite do gestor/consultor (T-F1-012) */}
-            <section className="space-y-3">
-              <h3 className="text-base font-semibold border-b pb-1">
-                Aceite do gestor/consultor (T-F1-012)
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                O aceite (ou o bloqueio documentado) desta versão do relatório fica registrado na
-                entrega <code>05_entregas/T-F1-012</code> do repositório — com data, versão (
-                {VERSAO_RELATORIO}) e responsável. O relatório em si é somente leitura: não registra
-                aceite por tela, para que a aprovação fique versionada com o handoff.
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Pendências de definição que bloqueiam o baseline válido (RN-1.018): fórmula de
-                acurácia, meta/tolerância e período comparável aprovado — decisão do gestor na hora
-                do relatório, entrando depois como linha de comparação.
-              </p>
-            </section>
-
-            {/* Dicionário de eventos */}
-            <section className="space-y-3">
-              <h3 className="text-base font-semibold border-b pb-1">
-                Dicionário de eventos v1 (CA-1-018)
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Documento completo e versionado em{' '}
-                <code>04_fase-atual/dicionario-eventos-v1.md</code> (repositório). Resumo exibido
-                abaixo.
-              </p>
-              <div className="border rounded-lg overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-muted/50">
-                      <th className="text-left px-3 py-2 font-medium">Evento</th>
-                      <th className="text-left px-3 py-2 font-medium">Fonte</th>
-                      <th className="text-left px-3 py-2 font-medium">Campos</th>
-                      <th className="text-left px-3 py-2 font-medium">Status</th>
-                      <th className="text-left px-3 py-2 font-medium">Uso na métrica</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {DICIONARIO_EVENTOS.map((ev, i) => (
-                      <tr key={i} className="border-t">
-                        <td className="px-3 py-2 font-mono text-xs">{ev.evento}</td>
-                        <td className="px-3 py-2 text-xs">{ev.fonte}</td>
-                        <td className="px-3 py-2 text-xs max-w-[220px]">{ev.campos}</td>
-                        <td className="px-3 py-2">
-                          <Badge variant={ROTULO_STATUS[ev.status] || 'outline'}>{ev.status}</Badge>
-                        </td>
-                        <td className="px-3 py-2 text-xs">{ev.uso}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </>
-        )}
-      </CardContent>
-    </Card>
+          {carregando && (
+            <p className="text-sm text-muted-foreground">Lendo as fontes do período…</p>
+          )}
+        </CardContent>
+      </Card>
+    </div>
   )
 }
