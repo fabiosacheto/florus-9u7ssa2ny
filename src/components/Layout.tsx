@@ -87,11 +87,13 @@ export default function Layout({
     let ativo = true
     async function buscar() {
       try {
-        const r = await pb.send<{ escalar?: number; atrasados?: number }>(
-          '/handoff-atrasos?resumo=1',
-          { method: 'GET' },
-        )
-        if (ativo) setEncaminhamentosPendentes(Number(r?.escalar || 0) + Number(r?.atrasados || 0))
+        const r = await pb.send<{ para_atencao?: number }>('/handoff-atrasos?resumo=1', {
+          method: 'GET',
+        })
+        // T-F5-08 (09/12/2026) — o menu mostra a UNIÃO (para_atencao), não a soma de
+        // `escalar` + `atrasados`: todo encaminhamento devido para escalar TAMBÉM está
+        // atrasado, e a soma contava o mesmo caso duas vezes (menu "2", tela "1").
+        if (ativo) setEncaminhamentosPendentes(Number(r?.para_atencao || 0))
       } catch {
         if (ativo) setEncaminhamentosPendentes(0)
       }

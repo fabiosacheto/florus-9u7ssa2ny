@@ -89,6 +89,9 @@ routerAdd('GET', '/handoff-atrasos', (e) => {
   let atrasadosTotal = 0
   let escalarTotal = 0
   let pendentesTotal = 0
+  // T-F5-08: a UNIÃO de atrasado + para escalar. É o que o menu mostra — não a soma,
+  // que contava duas vezes o mesmo encaminhamento.
+  let paraAtencaoTotal = 0
 
   for (const h of lista) {
     const area = h.getString('area')
@@ -199,6 +202,12 @@ routerAdd('GET', '/handoff-atrasos', (e) => {
       pendentesTotal++
       if (atrasado) atrasadosTotal++
       if (escalonamentoDevido) escalarTotal++
+      // T-F5-08 (09/12/2026) — A CONTA DO MENU NÃO PODE SOMAR DOIS VEZES O MESMO CASO.
+      // `atrasados` e `escalar` são recortes que se sobrepõem: todo encaminhamento devido
+      // para escalar também está atrasado. O menu somava os dois e mostrava 2 onde havia 1
+      // (medido hoje: menu "Encaminhamentos 2", tela "1"). `para_atencao` é a UNIÃO, e é
+      // ela que o menu lê. `atrasados` e `escalar` continuam existindo como recortes.
+      if (atrasado || escalonamentoDevido) paraAtencaoTotal++
     }
     if (soAtrasados && !atrasado && !escalonamentoDevido && estado !== 'expirado') continue
 
@@ -245,6 +254,7 @@ routerAdd('GET', '/handoff-atrasos', (e) => {
       atrasados: atrasadosTotal,
       escalar: escalarTotal,
       expirados: expiradosAgora,
+      para_atencao: paraAtencaoTotal,
       prazo_padrao_dias: cfg.prazo_padrao_dias,
     })
   }
