@@ -19,6 +19,7 @@ import FilaOportunidades from './components/FilaOportunidades'
 import EncaminhamentosPainel from './components/EncaminhamentosPainel'
 import TrilhaAuditoria from './components/TrilhaAuditoria'
 import ProntidaoFechamento from './components/ProntidaoFechamento'
+import IndicadoresTempo from './components/IndicadoresTempo'
 import pb from '@/lib/pocketbase/client'
 import { podeGerenciarUsuarios, podeVerTudo } from '@/lib/papeis'
 
@@ -35,6 +36,7 @@ const App = () => {
   const [verEncaminhamentos, setVerEncaminhamentos] = useState(false)
   const [verTrilha, setVerTrilha] = useState(false)
   const [verProntidao, setVerProntidao] = useState(false)
+  const [verIndicadores, setVerIndicadores] = useState(false)
 
   function fecharTelas() {
     setVerUsuarios(false)
@@ -48,6 +50,7 @@ const App = () => {
     setVerEncaminhamentos(false)
     setVerTrilha(false)
     setVerProntidao(false)
+    setVerIndicadores(false)
   }
 
   useEffect(() => {
@@ -123,6 +126,10 @@ const App = () => {
                       fecharTelas()
                       setVerProntidao(true)
                     }}
+                    onAbrirIndicadores={() => {
+                      fecharTelas()
+                      setVerIndicadores(true)
+                    }}
                   />
                 }
               >
@@ -145,6 +152,8 @@ const App = () => {
                       <EncaminhamentosPainel onVoltar={() => setVerEncaminhamentos(false)} />
                     ) : verProntidao ? (
                       <ProntidaoFechamento onVoltar={() => setVerProntidao(false)} />
+                    ) : verIndicadores && podeVerTudo() ? (
+                      <IndicadoresTempo onVoltar={() => setVerIndicadores(false)} />
                     ) : verTrilha && podeVerTudo() ? (
                       <TrilhaAuditoria onVoltar={() => setVerTrilha(false)} />
                     ) : verCatalogo ? (

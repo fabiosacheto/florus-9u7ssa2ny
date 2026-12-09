@@ -6,6 +6,7 @@ import {
   BarChart3,
   Building2,
   ClipboardCheck,
+  Timer,
   FileSearch,
   FileText,
   ListChecks,
@@ -31,6 +32,7 @@ interface LayoutProps {
   onAbrirEncaminhamentos?: () => void
   onAbrirTrilha?: () => void
   onAbrirProntidao?: () => void
+  onAbrirIndicadores?: () => void
 }
 
 export default function Layout({
@@ -45,6 +47,7 @@ export default function Layout({
   onAbrirEncaminhamentos,
   onAbrirTrilha,
   onAbrirProntidao,
+  onAbrirIndicadores,
 }: LayoutProps) {
   const usuario = pb.authStore.model
 
@@ -215,6 +218,18 @@ export default function Layout({
               >
                 <ClipboardCheck className="h-3.5 w-3.5 mr-1" />
                 Prontidão para fechar
+              </Button>
+            )}
+
+            {podeVerTudo() && onAbrirIndicadores && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAbrirIndicadores}
+                className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+              >
+                <Timer className="h-3.5 w-3.5 mr-1" />
+                Indicadores
               </Button>
             )}
             {podeVerTudo() && onAbrirTrilha && (

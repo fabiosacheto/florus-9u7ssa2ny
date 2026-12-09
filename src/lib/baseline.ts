@@ -172,6 +172,39 @@ export function fmtDataHora(d: Date): string {
   return `${fmtData(d)} ${hh}:${mm}`
 }
 
+/** HORAS ÚTEIS (T-F5-05). A meta D2 é de 24 horas ÚTEIS ±20%, mas até a T-F5-05 o sistema só
+declarava a meta e nunca calculava — o número publicado era em horas corridas. Regra do
+champion: seg-sex, 9h às 18h, fuso de Brasília. Feriado NÃO é descontado (o sistema não tem
+calendário de feriados) e a tela declara isso, em vez de apresentar o número como exato. */
+export function horasUteis(inicio: Date, fim: Date): number {
+  if (!(inicio instanceof Date) || !(fim instanceof Date)) return 0
+  if (isNaN(inicio.getTime()) || isNaN(fim.getTime())) return 0
+  if (fim.getTime() <= inicio.getTime()) return 0
+  let total = 0
+  // Percorre DIA a DIA no relógio de Brasília: exato (os minutos entram nos dois sentidos do dia)
+  // e rápido — 56 dias custam 56 iterações, não 80 mil.
+  let dia = partesSp(inicio)
+  let cursor = inicio.getTime()
+  while (cursor < fim.getTime()) {
+    // próximo meia-noite de Brasília a partir do cursor
+    const fimDoDia = dePartesSp(dia.ano, dia.mes, dia.dia + 1).getTime()
+    const prox = Math.min(fimDoDia, fim.getTime())
+    const z = new Date(cursor + FUSO_SP_MS)
+    const diaSemana = z.getUTCDay() // 0=domingo, 6=sábado
+    if (diaSemana >= 1 && diaSemana <= 5) {
+      // recorte da janela 9h–18h dentro do dia
+      const inicioJanela = dePartesSp(dia.ano, dia.mes, dia.dia, 9).getTime()
+      const fimJanela = dePartesSp(dia.ano, dia.mes, dia.dia, 18).getTime()
+      const a = Math.max(cursor, inicioJanela)
+      const b = Math.min(prox, fimJanela)
+      if (b > a) total += (b - a) / 3600000
+    }
+    cursor = prox
+    dia = partesSp(new Date(cursor + 1000))
+  }
+  return Math.round(total * 100) / 100
+}
+
 /* ---------- T-F1-011: validação de timestamps, duplicidade, fuso e dado pessoal ---------- */
 
 const RE_TS =
