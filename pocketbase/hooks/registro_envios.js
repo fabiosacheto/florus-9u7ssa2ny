@@ -354,16 +354,35 @@ onRecordCreateRequest((e) => {
   r.set('confirmado_em', '')
   r.set('confirmado_por', '')
 
+  // =====================================================================================
+  // T-F5-08 (09/12/2026) — A TRILHA SÓ REGISTRA O QUE ACONTECEU.
+  //
+  // O DEFEITO, medido no banco: este evento de SUCESSO era gravado ANTES do `e.next()`.
+  // Se a trava do guardião (`guardiao_envio.js`), o índice de idempotência ou qualquer
+  // validação barrasse o create depois, o registro em `envios` NÃO existia e o evento de
+  // sucesso FICAVA. Resultado: 53 eventos de sucesso contra 41 envios gravados, e o
+  // documento 2026-0094 com 2 eventos e 1 envio. Era exatamente o que o consultor mandou
+  // não somar sem comprovar.
+  //
+  // POR QUE AQUI E NÃO LÁ ATRÁS: `e.next()` é o que grava. Só depois dele se sabe que o
+  // envio existe. Os dados do evento são lidos do REGISTRO (`r`), não das variáveis da
+  // requisição, porque o registro é o que ficou gravado — inclusive quando o hook preenche
+  // `cliente_nome` ou `pedido_id` a partir do documento.
+  const res = e.next()
+
   registrar(
     'registrar_envio',
     'estado',
     '',
     'enviado',
     'sucesso',
-    'Envio registrado por ' + canal + ' para ' + destinatario + ' · ' + docId,
+    'Envio registrado por ' +
+      (r.getString('canal') || canal) +
+      ' para ' +
+      (r.getString('destinatario') || destinatario) +
+      ' · ' +
+      (r.getString('documento_id') || docId),
   )
-
-  const res = e.next()
 
   // ---------------- T-F4-001: a PRÓXIMA AÇÃO nasce do envio (SPEC-4-001) ----------------
   // Criada aqui, depois do envio gravado, porque é o único ponto comprovado de execução deste

@@ -56,6 +56,15 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
   }
 
   // Pedido de prova nunca aparece na tela do champion (lição T-F3-005/T-F3-008).
+  //
+  // T-F5-08 (09/12/2026) — DOIS AUMENTOS, com defeito medido na tela dele:
+  //   (1) o prefixo `CICLO` faltava na lista. Os pedidos de ciclo de demonstração
+  //       (CICLO-F4-008, CICLO-T506...) entravam na Fila como oportunidade real;
+  //   (2) o pedido ARQUIVADO continuava na Fila. O champion arquiva o pedido para tirar
+  //       da lista — e a oportunidade dele seguia contando no menu e aparecendo na tela.
+  //       Medido em 09/12: 6 das 8 abertas eram de pedidos arquivados.
+  // A MESMA função serve à lista e ao contador do menu: número do menu não pode discordar
+  // da lista que o vendedor abre.
   function ehPedidoDeProva(pedidoRef) {
     const p = String(pedidoRef || '').toUpperCase()
     if (!p) return false
@@ -64,12 +73,16 @@ routerAdd('GET', '/fila-oportunidades', (e) => {
       p.indexOf('DEMO') === 0 ||
       p.indexOf('CP-F') === 0 ||
       p.indexOf('LIMPEZA') === 0 ||
-      p.indexOf('TESTE') === 0
+      p.indexOf('TESTE') === 0 ||
+      p.indexOf('CICLO') === 0 ||
+      p.indexOf('T50') === 0
     ) {
       return true
     }
     try {
       const ped = $app.findFirstRecordByData('pedidos', 'pedido_id', String(pedidoRef))
+      // pedido arquivado saiu da operação: a oportunidade dele não é mais trabalho de ninguém
+      if (ped.get('arquivado') === true) return true
       const tags = String(ped.getString('tags') || '')
       const intencao = String(ped.getString('intencao') || '')
       const cliente = String(ped.getString('razao_social') || '').toUpperCase()
