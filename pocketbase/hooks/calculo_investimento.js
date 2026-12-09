@@ -137,7 +137,18 @@ onRecordCreateRequest((e) => {
   const pendentesGlobais = []
   let totalProjeto = 0
   let fomulaGeral = ''
-
+  // T-F5-07 (09/12/2026) — A ANVISA É UMA VEZ POR PRODUTO, NÃO POR LINHA.
+  //
+  // O DEFEITO, medido: duas linhas do MESMO produto, R$ 450 de ANVISA em cada, e o
+  // projeto somou R$ 900. A regra do champion (20/10/2026) é explícita — "ANVISA = UMA
+  // VEZ POR PRODUTO, nunca por quantidade" — e a Cotação no navegador já faz assim. O
+  // hook somava por LINHA (`compProjeto.anvisa += anvisaTotal` dentro do laço), então o
+  // valor era cobrado de novo a cada linha do mesmo produto.
+  //
+  // COMO FICA: o valor de cada produto entra uma única vez, na PRIMEIRA linha dele. As
+  // demais linhas do mesmo produto mostram `anvisa: 0` e dizem por quê, para a conta
+  // continuar conferível linha por linha. Produto diferente é produto diferente: paga.
+  const anvisaJaCobrada = {}
   for (const it of itens) {
     const pid = String(it.produto_id || '')
     const tamanho = parseFloat(String(it.tamanho || '').replace(',', '.')) || 0
@@ -187,7 +198,14 @@ onRecordCreateRequest((e) => {
     // Cotação é POR PRODUTO (R$ 450,00 na tabela jan-2025) — entra UMA única vez
     // na linha, NUNCA multiplicado pela quantidade (igual ao subtotal da Cotação:
     // produção + anvisa). Serviços adicionais SIM são por unidade.
-    const anvisaTotal = anvisaUn
+    // T-F5-07: a ANVISA entra UMA vez POR PRODUTO — a chave é o produto (ou o nome, quando
+    // a linha não trouxe id). A 2ª linha do mesmo produto recebe 0 e diz por quê.
+    const chaveAnvisa = pid || 'nome:' + nome
+    let anvisaTotal = 0
+    if (anvisaUn > 0 && !anvisaJaCobrada[chaveAnvisa]) {
+      anvisaTotal = anvisaUn
+      anvisaJaCobrada[chaveAnvisa] = true
+    }
 
     // serviços adicionais por unidade (componentes cadastrados; nunca estimados)
     const servicos = String(it.servicos || '')
@@ -427,6 +445,8 @@ onRecordUpdateRequest((e) => {
   const pendentesGlobais = []
   let totalProjeto = 0
   let fomulaGeral = ''
+  // T-F5-07: ANVISA uma vez POR PRODUTO também no recálculo (mesma regra do CREATE).
+  const anvisaJaCobrada = {}
 
   for (const it of itens) {
     const pid = String(it.produto_id || '')
@@ -473,7 +493,11 @@ onRecordUpdateRequest((e) => {
     const custoUnitario = (valorKg / 1000) * tamanho + moUn
     const totalProducao = custoUnitario * qtd
     // ANVISA = UMA VEZ POR PRODUTO (champion 20/10/2026) — mesmo fix do CREATE
-    const anvisaTotal = anvisaUn
+    let anvisaTotal = 0
+    if (anvisaUn > 0 && !anvisaJaCobrada[pid || 'nome:' + nome]) {
+      anvisaTotal = anvisaUn
+      anvisaJaCobrada[pid || 'nome:' + nome] = true
+    }
 
     const servicos = String(it.servicos || '')
       .split(',')

@@ -108,6 +108,22 @@ onRecordCreateRequest((e) => {
     r.set('aprovador1_em', new Date().toISOString())
     r.set('rollback_de', deId)
     r.set('versao', orig.getInt('versao') + 1)
+    // ==================================================================================
+    // T-F5-07 (09/12/2026) — O REGISTRO REVERTIDO NÃO PODE FICAR "vigente".
+    //
+    // O DEFEITO, medido: o produto 125231 estava em R$ 68,25 no catálogo, e a trilha
+    // tinha uma linha "vigente" de R$ 81,11 — valor que ESTE rollback tinha desfeito
+    // no mesmo segundo. Duas fontes de preço, dois valores, e nenhuma delas dizia qual
+    // valia. É o tipo de divergência que o consultor mandou não somar sem comprovar.
+    //
+    // POR QUE ACONTECIA: o rollback grava um registro NOVO (estado 'rollback') e aplica
+    // o preço antigo no produto, mas NUNCA marcava o registro revertido como desfeito.
+    // Ele continuava 'vigente' para sempre.
+    //
+    // COMO FICA: ao reverter, o registro usado como origem vira 'substituido' e aponta
+    // para o registro do rollback (`substituido_por`), preservando o histórico — nada é
+    // apagado, e a trilha passa a ter UM vigente só quando de fato há um.
+    // ==================================================================================
 
     // aplicar a restauração no produto (server-side, fora das regras de request)
     let prodAlvo = null
@@ -152,6 +168,21 @@ onRecordCreateRequest((e) => {
       }
     }
     const res = e.next()
+    // T-F5-07: depois que o rollback existe, o registro revertido sai de "vigente".
+    // Fica 'substituido' apontando para este rollback — histórico preservado, e a trilha
+    // deixa de afirmar como vigente um preço que o catálogo não pratica.
+    try {
+      orig.set('estado', 'substituido')
+      orig.set('substituido_por', r.id)
+      $app.save(orig)
+    } catch (err) {
+      console.error('trilha_preco: falha ao desmarcar o registro revertido', err)
+      throw new BadRequestError(
+        'O preço foi restaurado, mas não consegui marcar o registro revertido na trilha. ' +
+          'A trilha pode continuar mostrando como vigente um preço desfeito: ' +
+          String(err).slice(0, 120),
+      )
+    }
     registrarEvento(
       'rollback',
       'preco_kg',

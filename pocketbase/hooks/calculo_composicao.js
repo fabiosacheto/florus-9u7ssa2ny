@@ -90,11 +90,24 @@ onRecordCreateRequest((e) => {
 
   const pend = []
   if (!prod) pend.push('produto_nao_aprovado_ou_inexistente:' + pid)
-  // EMENDA champion 15/10: densidade NÃO é exigida — g e mL são iguais no cálculo.
+  // T-F5-07 (09/12/2026) — O CAMPO OBRIGATÓRIO "ESCONDIA" O MOTIVO.
+  //
+  // O DEFEITO, medido: `produto_nome` é obrigatório na coleção e só era preenchido quando
+  // o produto era encontrardo. Enttão, quando o produto NÃO existia ou não estava aprovado,
+  // o create morria em "Failed to create record" (400) — o vendedor na tela via a pendência,
+  // mas quem chamava a API recebia erro genérico, sem saber que a causa era o produto.
+  //
+  // Agora a linha é ACEITA como `nao_calculavel` (que é o desenho da RN-2.010: a linha com
+  // pendência é PRESERVADA e nomeada, e nunca trava as demais), com `produto_nome` dizendo
+  // o que aconteceu. Sem produto o cálculo não acontece — mas o motivo fica escrito.
   const unidade = prod ? prod.getString('unidade') : r.getString('unidade')
   const loteMin = prod ? prod.getFloat('lote_minimo') : 0
   const tamanho = r.getFloat('tamanho')
   const quantidade = r.getFloat('quantidade')
+  // T-F5-07: sem produto, o nome da linha diz o motivo (o campo é obrigatório na coleção)
+  if (!prod && !r.getString('produto_nome')) {
+    r.set('produto_nome', 'Produto não encontrado ou não aprovado (' + (pid || 'sem id') + ')')
+  }
   if (prod) {
     if (!unidade) pend.push('campo_minimo_ausente:unidade')
     if (!loteMin || loteMin <= 0) pend.push('campo_minimo_ausente:lote_minimo')
