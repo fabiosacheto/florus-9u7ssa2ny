@@ -903,6 +903,8 @@ export default function Cotacao({
   }
 
   const linhas = useMemo(() => {
+    // T-F5-07: mapa de ANVISA já cobrada nesta renderização — uma vez por PRODUTO
+    const anvisaPorProduto: Record<string, boolean> = {}
     return (
       produtos
         // T-F5-07: nome do produto também convertido — mesmo motivo do tamanho e da quantidade
@@ -1177,10 +1179,21 @@ export default function Cotacao({
               : null
           const totalProducao =
             custoUnitario !== null && quantidade !== null ? custoUnitario * quantidade : null
+          // T-F5-07 (09/12/2026) — A ANVISA É UMA VEZ POR PRODUTO TAMBÉM AQUI.
+          //
+          // O DEFEITO, medido na tela: duas linhas do MESMO produto mostravam R$ 450 de
+          // ANVISA CADA UMA e o Total Geral saía R$ 900 mais alto do que devia. A regra do
+          // champion (20/10/2026) é "ANVISA = UMA VEZ POR PRODUTO, nunca por quantidade" —
+          // o servidor foi corrigido nesta mesma task, e a tela tinha o mesmo erro.
+          //
+          // A primeira linha de cada produto paga a ANVISA; as seguintes mostram R$ 0,00 e
+          // o subtotal delas é só a produção. Produto diferente é produto diferente: paga.
+          const chaveAnvisa = selecionado ? selecionado.produto.id : ''
+          const anvisaJaUsada = anvisaPorProduto[chaveAnvisa] === true
+          const anvisaDaLinha = selecionado && !anvisaJaUsada ? selecionado.produto.anvisa : 0
+          if (selecionado && !anvisaJaUsada) anvisaPorProduto[chaveAnvisa] = true
           const subtotal =
-            totalProducao !== null && selecionado
-              ? totalProducao + selecionado.produto.anvisa
-              : null
+            totalProducao !== null && selecionado ? totalProducao + anvisaDaLinha : null
 
           return {
             item,
@@ -1200,6 +1213,7 @@ export default function Cotacao({
             objetivo,
             custoUnitario,
             totalProducao,
+            anvisaDaLinha,
             subtotal,
             // E1: alerta de lote mínimo na Cotação (champion 18/10)
             alertaMinimoE1,
@@ -1417,7 +1431,7 @@ export default function Cotacao({
                       <td className="px-3 py-2 text-right">
                         {l.indOp
                           ? formatarMoeda(INDUSTRIALIZACAO?.anvisa ?? null)
-                          : formatarMoeda(l.selecionado ? l.selecionado.produto.anvisa : null)}
+                          : formatarMoeda(l.selecionado ? (l.anvisaDaLinha ?? 0) : null)}
                       </td>
                       <td className="px-3 py-2 text-right font-medium">
                         {formatarMoeda(l.indOp ? l.subtotalInd : l.subtotal)}
