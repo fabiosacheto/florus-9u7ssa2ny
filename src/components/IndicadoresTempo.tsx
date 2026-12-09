@@ -284,9 +284,9 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
         <CardContent className="space-y-1 text-sm">
           <p>{cobertura}</p>
           <p className="text-xs text-muted-foreground">
-            Pedido de demonstração e pedido arquivado ficam fora da conta. Sem esse filtro, o
-            relatório contaria 145 pedidos onde só 2 são reais — e todo indicador nasceria
-            contaminado.
+            Pedido de demonstração, arquivado e substituído ficam fora da conta. Sem esse filtro, o
+            indicador somaria todo o histórico de ensaio e todo pedido já substituído como se fossem
+            casos reais — e nasceria contaminado.
           </p>
         </CardContent>
       </Card>
