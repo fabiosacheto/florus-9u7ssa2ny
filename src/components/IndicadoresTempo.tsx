@@ -57,6 +57,7 @@ interface EnvioLido {
   pedido_id: string
   documento_id: string
   enviado_em: string
+  observacoes?: string
 }
 
 interface FechamentoLido {
@@ -101,7 +102,7 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
         }),
         pb.collection('envios').getFullList<EnvioLido>({
           sort: '-created',
-          fields: 'envio_id,pedido_id,documento_id,enviado_em',
+          fields: 'envio_id,pedido_id,documento_id,enviado_em,observacoes',
         }),
         pb.collection('fechamentos').getFullList<FechamentoLido>({
           sort: '-created',
@@ -145,6 +146,14 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
     const out: Caso[] = []
     for (const env of envios) {
       if (!idsBase.has(env.pedido_id)) continue
+      // envio marcado como DUPLICADO é registro repetido do mesmo ato: contar os dois
+      // duplicaria o fato. O sistema marca assim desde a T-F4-007.
+      if (
+        String(env.observacoes || '')
+          .toUpperCase()
+          .indexOf('DUPLICADO') >= 0
+      )
+        continue
       const prop = propostas.find((p) => p.proposta_id === env.documento_id && !p.substituido_por)
       if (!prop) continue
       const ped = base.reais.find((p) => p.pedido_id === env.pedido_id)
