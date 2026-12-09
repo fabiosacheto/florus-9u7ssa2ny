@@ -155,6 +155,14 @@ export default function RelatorioBaseline({ onVoltar }: { onVoltar: () => void }
   }, [resultado])
 
   const q = resultado?.qualidade
+  const amostras = useMemo(
+    () =>
+      pedidos
+        .filter((p) => !p.substituido_por)
+        .slice(0, 5)
+        .map(amostraAnonima),
+    [pedidos],
+  )
   const semProblema =
     !!q &&
     q.duplicados === 0 &&
