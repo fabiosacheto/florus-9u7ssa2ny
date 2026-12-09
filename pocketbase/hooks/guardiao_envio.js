@@ -85,15 +85,16 @@ onRecordCreateRequest((e) => {
         criticos.push(cid + ' (sem registro de conteúdo)')
         continue
       }
-      if (String(c.status || '') !== 'aprovado') {
-        criticos.push(cid + ' (' + (c.status || 'sem estado') + ')')
+      // registro do PocketBase: só getString — propriedade direta devolve undefined
+      if (String(c.getString('status') || '') !== 'aprovado') {
+        criticos.push(cid + ' (' + (c.getString('status') || 'sem estado') + ')')
         continue
       }
-      if (!String(c.fonte_ref || '').trim()) {
+      if (!String(c.getString('fonte_ref') || '').trim()) {
         criticos.push(cid + ' (sem fonte declarada)')
         continue
       }
-      const vig = String(c.vigencia_fim || '')
+      const vig = String(c.getString('vigencia_fim') || '')
       if (vig && vig.slice(0, 10) < new Date().toISOString().slice(0, 10)) {
         criticos.push(cid + ' (venceu em ' + vig.slice(0, 10) + ')')
       }

@@ -53,6 +53,9 @@ routerAdd('GET', '/guardiao-qualidade', (e) => {
       }
     }
     const c = mapaConteudos[cid]
+    // ATENÇÃO: registro do PocketBase NÃO tem propriedades — status/fonte_ref/vigencia_fim só
+    // existem via getString. Ler `c.status` devolvia undefined e acusava TODO bloco como
+    // "sem estado", inclusive os aprovados (defeito pego no primeiro teste da rota).
     if (!c) {
       // Não avaliado NÃO é aprovado: sem registro de conteúdo, a aprovação não pode ser provada.
       return {
@@ -65,7 +68,7 @@ routerAdd('GET', '/guardiao-qualidade', (e) => {
         dono: 'Marketing',
       }
     }
-    const status = String(c.status || '')
+    const status = String(c.getString('status') || '')
     if (status !== 'aprovado') {
       return {
         codigo: 'conteudo_nao_aprovado',
@@ -81,7 +84,7 @@ routerAdd('GET', '/guardiao-qualidade', (e) => {
         dono: 'Marketing',
       }
     }
-    if (!String(c.fonte_ref || '').trim()) {
+    if (!String(c.getString('fonte_ref') || '').trim()) {
       return {
         codigo: 'fonte_nao_declarada',
         rotulo:
@@ -92,7 +95,7 @@ routerAdd('GET', '/guardiao-qualidade', (e) => {
         dono: 'Marketing',
       }
     }
-    const vig = String(c.vigencia_fim || '')
+    const vig = String(c.getString('vigencia_fim') || '')
     if (vig && vig.slice(0, 10) < new Date().toISOString().slice(0, 10)) {
       return {
         codigo: 'conteudo_vencido',
