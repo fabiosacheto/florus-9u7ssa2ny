@@ -538,6 +538,27 @@ routerAdd('GET', '/handoff-minhas', (e) => {
   for (const h of lista) {
     const area = h.getString('area')
     if (!veTudo && minhaArea !== area) continue
+    // T-F5-08 (09/12/2026) — o "Meus encaminhamentos" da área também não pode listar
+    // demonstração: a mesma regra da tela vale em TODAS as superfícies que mostram
+    // encaminhamento, senão o resíduo só muda de lugar.
+    const pedRef = String(h.getString('pedido_id') || '').toUpperCase()
+    const prefixoDemo =
+      pedRef.indexOf('PROVA') === 0 ||
+      pedRef.indexOf('RV-') === 0 ||
+      pedRef.indexOf('RV2-') === 0 ||
+      pedRef.indexOf('DEMO') === 0 ||
+      pedRef.indexOf('TESTE') === 0 ||
+      pedRef.indexOf('CP-F') === 0 ||
+      pedRef.indexOf('CICLO') === 0 ||
+      pedRef.indexOf('T50') === 0 ||
+      pedRef.indexOf('LIMPEZA') === 0
+    if (prefixoDemo) continue
+    let arquivadoPedido = false
+    try {
+      const ped = $app.findFirstRecordByData('pedidos', 'pedido_id', h.getString('pedido_id'))
+      if (ped.get('arquivado') === true) arquivadoPedido = true
+    } catch (_) {}
+    if (arquivadoPedido) continue
     itens.push({
       record_id: h.id,
       handoff_id: h.getString('handoff_id'),

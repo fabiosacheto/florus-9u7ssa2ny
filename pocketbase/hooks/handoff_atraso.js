@@ -96,6 +96,12 @@ routerAdd('GET', '/handoff-atrasos', (e) => {
     if (areaFiltro && areaFiltro !== area) continue
 
     // pedido de prova nunca aparece na tela do champion
+    //
+    // T-F5-08 (09/12/2026) — o prefixo `CICLO` faltava aqui, e a tela de Encaminhamentos é
+    // aberta pelo champion todos os dias. Resultado medido: 6 encaminhamentos de ciclo de
+    // demonstração (`CICLO-F4-008*`, `CICLO-T508*`) apareciam como trabalho real das áreas,
+    // com botões Escalar/Reabrir. A Fila já filtrava `CICLO`; esta tela não — a mesma regra
+    // vale para o sistema inteiro, senão o resíduo só muda de lugar.
     const pedidoRef = String(h.getString('pedido_id') || '')
     const up = pedidoRef.toUpperCase()
     const prefixoProva =
@@ -105,10 +111,14 @@ routerAdd('GET', '/handoff-atrasos', (e) => {
       up.indexOf('DEMO') === 0 ||
       up.indexOf('TESTE') === 0 ||
       up.indexOf('CP-F') === 0 ||
+      up.indexOf('CICLO') === 0 ||
+      up.indexOf('T50') === 0 ||
       up.indexOf('LIMPEZA') === 0
     let provaPorRegistro = false
     try {
       const ped = $app.findFirstRecordByData('pedidos', 'pedido_id', pedidoRef)
+      // pedido arquivado saiu da operação — o encaminhamento dele não é trabalho de ninguém
+      if (ped.get('arquivado') === true) provaPorRegistro = true
       if (String(ped.getString('tags') || '').indexOf('limpeza-prova') >= 0) provaPorRegistro = true
       if (String(ped.getString('intencao') || '') === 'teste') provaPorRegistro = true
     } catch (_) {}
