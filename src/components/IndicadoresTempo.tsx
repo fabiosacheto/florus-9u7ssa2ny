@@ -133,10 +133,19 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
     const reais = pedidos.filter(
       (p) => !p.arquivado && !p.substituido_por && !ehEnsaio(p.pedido_id),
     )
+    // a conta FECHA: os 181 precisam ser a soma das parcelas abaixo, senão a cobertura mente
+    const arqEnsaio = pedidos.filter((p) => p.arquivado && ehEnsaio(p.pedido_id)).length
+    const arqReal = pedidos.filter((p) => p.arquivado && !ehEnsaio(p.pedido_id)).length
+    const substituidos = pedidos.filter(
+      (p) => !p.arquivado && !!p.substituido_por && !ehEnsaio(p.pedido_id),
+    ).length
+    const ensaioVivo = pedidos.filter((p) => !p.arquivado && ehEnsaio(p.pedido_id)).length
     return {
       reais,
-      foraPorEnsaio: pedidos.filter((p) => ehEnsaio(p.pedido_id)).length,
-      foraPorArquivo: pedidos.filter((p) => p.arquivado && !ehEnsaio(p.pedido_id)).length,
+      arquivados: arqEnsaio + arqReal,
+      substituidos,
+      ensaioVivo,
+      fora: arqEnsaio + arqReal + substituidos + ensaioVivo,
     }
   }, [pedidos])
 
@@ -187,9 +196,21 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
       proposta_id: string
       horas: number
       dias: number
+      registro_em: Date
+      proposta_em: Date
     }[] = []
-    for (const prop of propostas) {
-      if (prop.substituido_por) continue
+    // UMA linha por pedido: a proposta VIVA mais recente. O pedido Florus tem duas propostas
+    // vivas em rascunho e aparecia duas vezes na tabela — duas linhas do mesmo pedido confundem
+    // a leitura de um indicador de processo.
+    const ultimaPorPedido: Record<string, PropostaLida> = {}
+    for (const p of propostas) {
+      if (p.substituido_por) continue
+      const atual = ultimaPorPedido[p.pedido_id]
+      if (!atual || parseUtc(p.created).getTime() > parseUtc(atual.created).getTime()) {
+        ultimaPorPedido[p.pedido_id] = p
+      }
+    }
+    for (const prop of Object.values(ultimaPorPedido)) {
       if (!idsBase.has(prop.pedido_id)) continue
       if (ehEnsaio(prop.proposta_id)) continue
       const ped = base.reais.find((p) => p.pedido_id === prop.pedido_id)
@@ -203,6 +224,8 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
         proposta_id: prop.proposta_id,
         horas: horasUteis(registro, criada),
         dias: Math.round(((criada.getTime() - registro.getTime()) / 86400000) * 10) / 10,
+        registro_em: registro,
+        proposta_em: criada,
       })
     }
     return out
@@ -218,7 +241,8 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
     return fechamentos.filter((f) => f.estado === 'encerrado' && idsBase.has(f.pedido_id))
   }, [base, fechamentos])
 
-  const cobertura = `${base.reais.length} pedido(s) real(is) na base · ${base.foraPorArquivo} arquivado(s) e ${base.foraPorEnsaio} de ensaio fora da conta`
+  // a cobertura FECHA: base real + arquivados + substituídos + ensaio vivo = tudo que foi lido
+  const cobertura = `${base.reais.length} pedido(s) real(is) na base · fora da conta: ${base.arquivados} arquivado(s), ${base.substituidos} substituído(s) e ${base.ensaioVivo} de demonstração (${base.reais.length + base.fora} de ${pedidos.length} lidos)`
 
   return (
     <div className="container mx-auto max-w-5xl space-y-5 p-6">
@@ -409,8 +433,8 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
                       <tr key={c.proposta_id} className="border-t">
                         <td className="px-3 py-2 font-mono text-xs">{c.pedido_id}</td>
                         <td className="px-3 py-2 font-mono text-xs">{c.proposta_id}</td>
-                        <td className="px-3 py-2 text-xs">—</td>
-                        <td className="px-3 py-2 text-xs">—</td>
+                        <td className="px-3 py-2 text-xs">{fmtDataHora(c.registro_em)}</td>
+                        <td className="px-3 py-2 text-xs">{fmtDataHora(c.proposta_em)}</td>
                         <td className="px-3 py-2 text-right text-xs font-semibold">{c.dias}</td>
                         <td className="px-3 py-2 text-right text-xs">
                           {c.horas.toLocaleString('pt-BR')}
