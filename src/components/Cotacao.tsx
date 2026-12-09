@@ -143,9 +143,13 @@ const TABELA: (ProdutoTabela & { idx: string })[] = tabelaCustos.produtos.map((p
 }))
 
 // Extrai o número do tamanho: "30g" -> 30, "500mL" -> 500, "1L" -> 1000
-function extrairTamanho(tamanho: string): { numero: number | null; rotulo: string } {
-  if (!tamanho || !tamanho.trim()) return { numero: null, rotulo: '' }
-  const s = tamanho.toLowerCase().replace(/\s/g, '')
+// T-F5-07 (09/12/2026) — tamanho também pode chegar como NÚMERO.
+// O formulário grava texto ("200"), mas pedido de API/migração pode gravar 200 (número), e aí
+// `.trim()` não existe e a tela inteira cai. Converte para texto antes de qualquer operação.
+function extrairTamanho(tamanho: string | number): { numero: number | null; rotulo: string } {
+  const texto = tamanho === null || tamanho === undefined ? '' : String(tamanho)
+  if (!texto.trim()) return { numero: null, rotulo: '' }
+  const s = texto.toLowerCase().replace(/\s/g, '')
   const mL = s.match(/(\d+(?:[.,]\d+)?)\s*(ml|l)\b/)
   if (mL) {
     const n = parseFloat(mL[1].replace(',', '.'))
@@ -166,12 +170,16 @@ function extrairTamanho(tamanho: string): { numero: number | null; rotulo: strin
     const v = parseFloat(puro[1].replace(',', '.'))
     return { numero: v, rotulo: `${v}` }
   }
-  return { numero: null, rotulo: tamanho.trim() }
+  return { numero: null, rotulo: texto.trim() }
 }
 
-function parseValor(valor: string): number {
-  if (!valor) return NaN
-  let s = valor.trim().replace(/[R$\s]/g, '')
+// T-F5-07: aceita número ou texto. Pedido vindo de API/migração grava número, e `.trim()`
+// não existe em número — era mais uma porta para a tela cair.
+function parseValor(valor: string | number): number {
+  if (valor === null || valor === undefined || valor === '') return NaN
+  let s = String(valor)
+    .trim()
+    .replace(/[R$\s]/g, '')
   s = s.replace(/\./g, '').replace(',', '.')
   const n = parseFloat(s)
   return isNaN(n) ? NaN : n
@@ -895,304 +903,309 @@ export default function Cotacao({
   }
 
   const linhas = useMemo(() => {
-    return produtos
-      .filter((item) => item.produto.trim())
-      .map((item) => {
-        const { numero, rotulo } = extrairTamanho(item.tamanho || '')
-        const objetivo = parseValor(item.objetivo_custo || '')
-        // T-F5-07 (09/12/2026) — A TELA QUEBRAVA COM QUANTIDADE NUMÉRICA.
-        //
-        // O DEFEITO, medido no navegador: `item.quantidade.replace is not a function` e a
-        // página inteira caía em branco ("Criado com o Skip") ao abrir o formulário de um
-        // pedido cuja quantidade estava gravada como NÚMERO. O pedido do formulário grava
-        // texto ("1000"), mas pedido vindo de API, de migração ou de cálculo grava número —
-        // e aí `String.prototype.replace` não existe.
-        //
-        // Agora o valor é convertido para texto antes de limpar os dígitos: os dois formatos
-        // funcionam, e a tela não morre por causa do tipo do dado.
-        const quantidade = item.quantidade
-          ? parseInt(String(item.quantidade).replace(/\D/g, ''), 10) || null
-          : null
+    return (
+      produtos
+        // T-F5-07: nome do produto também convertido — mesmo motivo do tamanho e da quantidade
+        .filter((item) => String(item.produto || '').trim())
+        .map((item) => {
+          const { numero, rotulo } = extrairTamanho(item.tamanho || '')
+          const objetivo = parseValor(item.objetivo_custo || '')
+          // T-F5-07 (09/12/2026) — A TELA QUEBRAVA COM QUANTIDADE NUMÉRICA.
+          //
+          // O DEFEITO, medido no navegador: `item.quantidade.replace is not a function` e a
+          // página inteira caía em branco ("Criado com o Skip") ao abrir o formulário de um
+          // pedido cuja quantidade estava gravada como NÚMERO. O pedido do formulário grava
+          // texto ("1000"), mas pedido vindo de API, de migração ou de cálculo grava número —
+          // e aí `String.prototype.replace` não existe.
+          //
+          // Agora o valor é convertido para texto antes de limpar os dígitos: os dois formatos
+          // funcionam, e a tela não morre por causa do tipo do dado.
+          const quantidade = item.quantidade
+            ? parseInt(String(item.quantidade).replace(/\D/g, ''), 10) || null
+            : null
 
-        // Sugestões: SOMENTE produtos da mesma categoria do que foi pedido
-        // (regra do champion: shampoo → shampoo; máscara capilar → máscara capilar;
-        // perfume nunca se mistura com body splash/colônia/aromatizador).
-        const palavras = normalizar(item.produto)
-          .split(' ')
-          .filter((w) => w.length > 2)
-        const sugestoes: Sugestao[] = TABELA.map((p) => {
-          const desc = normalizar(p.descricao)
-          // score só ordena DENTRO da categoria (afinidade de palavras + proximidade
-          // do objetivo de custo). A filtraagem dura é feita depois pelo filtro.
-          let score = 0
-          for (const w of palavras) {
-            if (desc.includes(w)) score += 3
+          // Sugestões: SOMENTE produtos da mesma categoria do que foi pedido
+          // (regra do champion: shampoo → shampoo; máscara capilar → máscara capilar;
+          // perfume nunca se mistura com body splash/colônia/aromatizador).
+          const palavras = normalizar(item.produto)
+            .split(' ')
+            .filter((w) => w.length > 2)
+          const sugestoes: Sugestao[] = TABELA.map((p) => {
+            const desc = normalizar(p.descricao)
+            // score só ordena DENTRO da categoria (afinidade de palavras + proximidade
+            // do objetivo de custo). A filtraagem dura é feita depois pelo filtro.
+            let score = 0
+            for (const w of palavras) {
+              if (desc.includes(w)) score += 3
+            }
+            // Debug 14/10 (champion: sugestão R$ 6,83 → selecionado R$ 10,83): o item do
+            // seletor mostrava o custo SEM a mão-de-obra; a linha calcula COM (fórmula
+            // oficial: (valor_kg÷1000)×tamanho + mão-de-obra). A sugestão usa a MESMA
+            // fórmula — o valor visto na sugestão é exatamente o que vira a linha.
+            const moSug =
+              numero !== null ? (numero <= 300 ? p.mao_obra_ate_300ml : p.mao_obra_mais_300ml) : 0
+            const custo = (p.valor_kg / 1000) * (numero ?? 0) + (moSug ?? 0)
+            const diffObjetivo = objetivo > 0 && !isNaN(objetivo) ? Math.abs(custo - objetivo) : 0
+            return {
+              idx: p.idx,
+              produto: p,
+              score: score * 1000 - diffObjetivo,
+              custoUnitario: custo,
+            }
+          })
+
+          // Alertas ao vendedor (regra do champion):
+          // 1) categoria não identificada → alerta e sem sugestões;
+          // 2) pedido sem uso definido (ex.: só "soro" ou "máscara") → alerta pedindo uso;
+          // 3) categoria AMBÍGUA (ex.: "gel") → alerta pedindo para escolher a linha.
+          const catPedido = identificarCategoria(item.produto)
+          const ambigua = categoriaAmbigua(item.produto)
+          let alerta: string | null = null
+          if (!catPedido) {
+            alerta = `⚠️ Não reconhecemos a categoria de "${item.produto}" — revise a descrição (ex.: "shampoo para cabelo", "sérum facial") para ver sugestões da tabela.`
+          } else if (
+            ambigua &&
+            !item.produto
+              .toLowerCase()
+              .match(/cabel|facial|corporal|bucal|barba|intimo|solar|ambiente/)
+          ) {
+            alerta = `⚠️ "${item.produto}" pode ser mais de uma linha de produto (ex.: gel capilar, gel de barbear, gel dental). Especifique o uso na descrição para sugerirmos produtos certos.`
           }
-          // Debug 14/10 (champion: sugestão R$ 6,83 → selecionado R$ 10,83): o item do
-          // seletor mostrava o custo SEM a mão-de-obra; a linha calcula COM (fórmula
-          // oficial: (valor_kg÷1000)×tamanho + mão-de-obra). A sugestão usa a MESMA
-          // fórmula — o valor visto na sugestão é exatamente o que vira a linha.
-          const moSug =
-            numero !== null ? (numero <= 300 ? p.mao_obra_ate_300ml : p.mao_obra_mais_300ml) : 0
-          const custo = (p.valor_kg / 1000) * (numero ?? 0) + (moSug ?? 0)
-          const diffObjetivo = objetivo > 0 && !isNaN(objetivo) ? Math.abs(custo - objetivo) : 0
-          return {
-            idx: p.idx,
-            produto: p,
-            score: score * 1000 - diffObjetivo,
-            custoUnitario: custo,
-          }
-        })
 
-        // Alertas ao vendedor (regra do champion):
-        // 1) categoria não identificada → alerta e sem sugestões;
-        // 2) pedido sem uso definido (ex.: só "soro" ou "máscara") → alerta pedindo uso;
-        // 3) categoria AMBÍGUA (ex.: "gel") → alerta pedindo para escolher a linha.
-        const catPedido = identificarCategoria(item.produto)
-        const ambigua = categoriaAmbigua(item.produto)
-        let alerta: string | null = null
-        if (!catPedido) {
-          alerta = `⚠️ Não reconhecemos a categoria de "${item.produto}" — revise a descrição (ex.: "shampoo para cabelo", "sérum facial") para ver sugestões da tabela.`
-        } else if (
-          ambigua &&
-          !item.produto
-            .toLowerCase()
-            .match(/cabel|facial|corporal|bucal|barba|intimo|solar|ambiente/)
-        ) {
-          alerta = `⚠️ "${item.produto}" pode ser mais de uma linha de produto (ex.: gel capilar, gel de barbear, gel dental). Especifique o uso na descrição para sugerirmos produtos certos.`
-        }
+          let alertaIndustrializacao: string | null = null
+          let industrializacao: SugestaoIndustrializacao[] | null = null
+          let opcoesIndustria: OpcaoIndustrializacao[] | null = null
+          if (tipoPerfumaria(item.produto) && !isNaN(objetivo) && objetivo > 0 && numero !== null) {
+            // custo de referência: menor da tabela de Perfumaria para o MESMO tipo de
+            // produto (perfume × body splash × aromatizador) na mesma faixa — comparar
+            // perfume com body splash rebaixaria a referência e esconderia o alerta.
+            const tipoPerf = tipoPerfumaria(item.produto) as string
+            const padraoTipo: Record<string, RegExp> = {
+              perfume: /perfume corporal/i,
+              body_splash: /body splash/i,
+              aromatizador: /aromatizador/i,
+            }
+            const custosTabela = PERFUMARIA.filter((p) => padraoTipo[tipoPerf].test(p.descricao))
+              .map((p) => custoPerfumaria(p, numero))
+              .filter((c): c is number => c !== null)
+            const custoRef = custosTabela.length ? Math.min(...custosTabela) : null
+            if (custoRef !== null && objetivo < custoRef * (1 - LIMIAR_ABAIXO)) {
+              const rotuloTipo =
+                tipoPerf === 'perfume'
+                  ? 'perfume'
+                  : tipoPerf === 'body_splash'
+                    ? 'body splash'
+                    : 'aromatizador de ambientes'
+              // Concentração: se o cliente informou (% na descrição), usa; senão PRESUME o
+              // padrão do tipo e mostra que presumiu (champion 12/10: o cliente raramente
+              // declara o % — exigir é erro conceitual; a qualidade mora no CUSTO da fragrância).
+              const concMatch = item.produto.toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*%/)
+              const concentracao = concMatch
+                ? parseFloat(concMatch[1].replace(',', '.')) / 100
+                : (CONC_PADRAO[tipoPerf] ?? 0.2)
+              const concPresumida = !concMatch
 
-        let alertaIndustrializacao: string | null = null
-        let industrializacao: SugestaoIndustrializacao[] | null = null
-        let opcoesIndustria: OpcaoIndustrializacao[] | null = null
-        if (tipoPerfumaria(item.produto) && !isNaN(objetivo) && objetivo > 0 && numero !== null) {
-          // custo de referência: menor da tabela de Perfumaria para o MESMO tipo de
-          // produto (perfume × body splash × aromatizador) na mesma faixa — comparar
-          // perfume com body splash rebaixaria a referência e esconderia o alerta.
-          const tipoPerf = tipoPerfumaria(item.produto) as string
-          const padraoTipo: Record<string, RegExp> = {
-            perfume: /perfume corporal/i,
-            body_splash: /body splash/i,
-            aromatizador: /aromatizador/i,
-          }
-          const custosTabela = PERFUMARIA.filter((p) => padraoTipo[tipoPerf].test(p.descricao))
-            .map((p) => custoPerfumaria(p, numero))
-            .filter((c): c is number => c !== null)
-          const custoRef = custosTabela.length ? Math.min(...custosTabela) : null
-          if (custoRef !== null && objetivo < custoRef * (1 - LIMIAR_ABAIXO)) {
-            const rotuloTipo =
-              tipoPerf === 'perfume'
-                ? 'perfume'
-                : tipoPerf === 'body_splash'
-                  ? 'body splash'
-                  : 'aromatizador de ambientes'
-            // Concentração: se o cliente informou (% na descrição), usa; senão PRESUME o
-            // padrão do tipo e mostra que presumiu (champion 12/10: o cliente raramente
-            // declara o % — exigir é erro conceitual; a qualidade mora no CUSTO da fragrância).
-            const concMatch = item.produto.toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*%/)
-            const concentracao = concMatch
-              ? parseFloat(concMatch[1].replace(',', '.')) / 100
-              : (CONC_PADRAO[tipoPerf] ?? 0.2)
-            const concPresumida = !concMatch
-
-            const moFaixa = INDUSTRIALIZACAO?.mao_de_obra?.[tipoPerf]?.[faixaDeVolume(numero)]
-            if (moFaixa === undefined || moFaixa === null) {
-              alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). O formato de INDUSTRIALIZAÇÃO pode resolver, mas não há faixa de mão-de-obra ofertada para esse tamanho — confirme o tamanho do frasco ou consulte a equipe técnica.`
-            } else {
-              opcoesIndustria = sugerirIndustrializacao(
-                tipoPerf,
-                numero,
-                objetivo,
-                concentracao,
-                cambio,
-              )
-              if (opcoesIndustria && opcoesIndustria.length > 0) {
-                const concTxt = concPresumida
-                  ? `concentração padrão de ${Math.round(concentracao * 100)}% (o cliente raramente informa o % — se ele informar, escreva na descrição)`
-                  : `concentração de ${Math.round(concentracao * 100)}% (informada pelo cliente)`
-                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o formato de INDUSTRIALIZAÇÃO costuma resolver — a Florus fornece base, mão-de-obra e acabamento; a fragrância pode ser fornecida pelo cliente (última opção) ou contratada por nós. A qualidade percebida vem do CUSTO da fragrância, não da concentração: cliente quer QUALIDADE ALTA → fragrância US$ ${QUALIDADE_ALTA.usd_min}–${QUALIDADE_ALTA.usd_max}/kg com ${Math.round(QUALIDADE_ALTA.conc_min * 100)}–${Math.round(QUALIDADE_ALTA.conc_max * 100)}% (base Premium); objetivo apertado → base mais barata libera verba para a fragrância. Escolha uma opção abaixo para preencher a cotação. Sugestões para ${numero} mL, ${concTxt}:`
+              const moFaixa = INDUSTRIALIZACAO?.mao_de_obra?.[tipoPerf]?.[faixaDeVolume(numero)]
+              if (moFaixa === undefined || moFaixa === null) {
+                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). O formato de INDUSTRIALIZAÇÃO pode resolver, mas não há faixa de mão-de-obra ofertada para esse tamanho — confirme o tamanho do frasco ou consulte a equipe técnica.`
               } else {
-                alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). O formato de INDUSTRIALIZAÇÃO pode resolver, mas o objetivo não cobre nem a opção mais barata — revise o objetivo com o cliente ou consulte a equipe técnica.`
+                opcoesIndustria = sugerirIndustrializacao(
+                  tipoPerf,
+                  numero,
+                  objetivo,
+                  concentracao,
+                  cambio,
+                )
+                if (opcoesIndustria && opcoesIndustria.length > 0) {
+                  const concTxt = concPresumida
+                    ? `concentração padrão de ${Math.round(concentracao * 100)}% (o cliente raramente informa o % — se ele informar, escreva na descrição)`
+                    : `concentração de ${Math.round(concentracao * 100)}% (informada pelo cliente)`
+                  alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). Nesse caso o formato de INDUSTRIALIZAÇÃO costuma resolver — a Florus fornece base, mão-de-obra e acabamento; a fragrância pode ser fornecida pelo cliente (última opção) ou contratada por nós. A qualidade percebida vem do CUSTO da fragrância, não da concentração: cliente quer QUALIDADE ALTA → fragrância US$ ${QUALIDADE_ALTA.usd_min}–${QUALIDADE_ALTA.usd_max}/kg com ${Math.round(QUALIDADE_ALTA.conc_min * 100)}–${Math.round(QUALIDADE_ALTA.conc_max * 100)}% (base Premium); objetivo apertado → base mais barata libera verba para a fragrância. Escolha uma opção abaixo para preencher a cotação. Sugestões para ${numero} mL, ${concTxt}:`
+                } else {
+                  alertaIndustrializacao = `⚠️ O objetivo de custo (R$ ${objetivo.toFixed(2)}) está muito abaixo do custo do ${rotuloTipo} na tabela de Perfumaria (R$ ${custoRef.toFixed(2)}). O formato de INDUSTRIALIZAÇÃO pode resolver, mas o objetivo não cobre nem a opção mais barata — revise o objetivo com o cliente ou consulte a equipe técnica.`
+                }
               }
             }
           }
-        }
 
-        // Ordenação (correção do champion, 2026-09-21): PRIMEIRO a afinidade com o
-        // que o vendedor descreveu (ex.: "niacinamida" sobe os séruns com niacinamida),
-        // DEPOIS a proximidade do objetivo de custo DENTRO do mesmo nível de afinidade.
-        // Produtos multiuso não são penalizados: o mesmoUso conta se o pedido e o
-        // candidato compartilham QUALQUER uso declarado.
-        const usosPedido = catPedido?.usos ?? []
-        const afinidade = (s: Sugestao): number => {
-          const desc = normalizar(s.produto.descricao)
-          if (!catPedido) return 0
-          const catProd = identificarCategoria(s.produto.descricao)
-          if (catProd && catProd.noun === catPedido.noun) {
-            // Emenda champion (13/10, foto): "Perfume a 20%" (corporal) NÃO pode
-            // sugerir "Perfume para Cabelo". Regra pela DESCRIÇÃO do candidato
-            // (a categoria dele herda 'perfumaria' e não distingue): se o candidato
-            // é específico de um uso (cabelo/capilar) e o pedido NÃO menciona esse
-            // uso, o candidato é EXCLUÍDO — perfume a seco = corporal (champion).
-            const descCandidato = desc
-            const candCapilar = /cabelo|capilar/.test(descCandidato)
-            const pedidoCapilar = /cabelo|capilar/.test(normalizar(item.produto))
-            if (candCapilar && !pedidoCapilar) return 0
-            return 2
+          // Ordenação (correção do champion, 2026-09-21): PRIMEIRO a afinidade com o
+          // que o vendedor descreveu (ex.: "niacinamida" sobe os séruns com niacinamida),
+          // DEPOIS a proximidade do objetivo de custo DENTRO do mesmo nível de afinidade.
+          // Produtos multiuso não são penalizados: o mesmoUso conta se o pedido e o
+          // candidato compartilham QUALQUER uso declarado.
+          const usosPedido = catPedido?.usos ?? []
+          const afinidade = (s: Sugestao): number => {
+            const desc = normalizar(s.produto.descricao)
+            if (!catPedido) return 0
+            const catProd = identificarCategoria(s.produto.descricao)
+            if (catProd && catProd.noun === catPedido.noun) {
+              // Emenda champion (13/10, foto): "Perfume a 20%" (corporal) NÃO pode
+              // sugerir "Perfume para Cabelo". Regra pela DESCRIÇÃO do candidato
+              // (a categoria dele herda 'perfumaria' e não distingue): se o candidato
+              // é específico de um uso (cabelo/capilar) e o pedido NÃO menciona esse
+              // uso, o candidato é EXCLUÍDO — perfume a seco = corporal (champion).
+              const descCandidato = desc
+              const candCapilar = /cabelo|capilar/.test(descCandidato)
+              const pedidoCapilar = /cabelo|capilar/.test(normalizar(item.produto))
+              if (candCapilar && !pedidoCapilar) return 0
+              return 2
+            }
+            return 0
           }
-          return 0
-        }
-        let sugestoesOrdenadas = sugestoes
-          .map((s) => ({ ...s, af: afinidade(s) }))
-          .filter((s) => s.af > 0)
-          .sort((a, b) => b.af - a.af || (b.score ?? 0) - (a.score ?? 0))
-          .slice(0, 8)
+          let sugestoesOrdenadas = sugestoes
+            .map((s) => ({ ...s, af: afinidade(s) }))
+            .filter((s) => s.af > 0)
+            .sort((a, b) => b.af - a.af || (b.score ?? 0) - (a.score ?? 0))
+            .slice(0, 8)
 
-        // F3 (champion 13/10): pedido de PERFUMARIA (perfume corporal/body splash/
-        // aromatizador) sugere da tabela de PERFUMARIA — os produtos desse tipo na
-        // tabela geral são só os capilares (12582/125821), que a exclusão do uso
-        // incompatível remove. Custo pela fórmula da perfumaria (valor_kg/1000×vol + MO).
-        const tipoPerfPedido = tipoPerfumaria(item.produto)
-        if (
-          tipoPerfPedido &&
-          sugestoesOrdenadas.length === 0 &&
-          numero !== null &&
-          PERFUMARIA.length > 0
-        ) {
-          const padraoTipo: Record<string, RegExp> = {
-            perfume: /perfume corporal/i,
-            body_splash: /body splash/i,
-            aromatizador: /aromatizador/i,
+          // F3 (champion 13/10): pedido de PERFUMARIA (perfume corporal/body splash/
+          // aromatizador) sugere da tabela de PERFUMARIA — os produtos desse tipo na
+          // tabela geral são só os capilares (12582/125821), que a exclusão do uso
+          // incompatível remove. Custo pela fórmula da perfumaria (valor_kg/1000×vol + MO).
+          const tipoPerfPedido = tipoPerfumaria(item.produto)
+          if (
+            tipoPerfPedido &&
+            sugestoesOrdenadas.length === 0 &&
+            numero !== null &&
+            PERFUMARIA.length > 0
+          ) {
+            const padraoTipo: Record<string, RegExp> = {
+              perfume: /perfume corporal/i,
+              body_splash: /body splash/i,
+              aromatizador: /aromatizador/i,
+            }
+            const rgx = padraoTipo[tipoPerfPedido as string]
+            sugestoesOrdenadas = PERFUMARIA.filter((p) => !rgx || rgx.test(p.descricao))
+              .map((p) => {
+                const custo = custoPerfumaria(p, numero!)
+                return {
+                  idx: `pf-${p.id}`,
+                  produto: {
+                    id: p.id,
+                    descricao: p.descricao,
+                    valor_kg: p.valor_kg,
+                    minimo_kg: p.minimo_kg,
+                    anvisa: p.anvisa,
+                    mao_obra_ate_300ml:
+                      p.mao_obra_faixas?.['ate_20ml'] ?? p.mao_obra_faixas?.['21_50ml'] ?? 0,
+                    mao_obra_mais_300ml: p.mao_obra_faixas?.['251_500ml'] ?? 0,
+                  } as ProdutoTabela & { idx: string },
+                  score: custo === null ? 0 : -custo,
+                  custoUnitario: custo ?? 0,
+                  af: 2,
+                }
+              })
+              .filter((s) => s.custoUnitario > 0)
+              .sort((a, b) => a.custoUnitario - b.custoUnitario)
           }
-          const rgx = padraoTipo[tipoPerfPedido as string]
-          sugestoesOrdenadas = PERFUMARIA.filter((p) => !rgx || rgx.test(p.descricao))
-            .map((p) => {
-              const custo = custoPerfumaria(p, numero!)
-              return {
-                idx: `pf-${p.id}`,
-                produto: {
-                  id: p.id,
-                  descricao: p.descricao,
-                  valor_kg: p.valor_kg,
-                  minimo_kg: p.minimo_kg,
-                  anvisa: p.anvisa,
-                  mao_obra_ate_300ml:
-                    p.mao_obra_faixas?.['ate_20ml'] ?? p.mao_obra_faixas?.['21_50ml'] ?? 0,
-                  mao_obra_mais_300ml: p.mao_obra_faixas?.['251_500ml'] ?? 0,
-                } as ProdutoTabela & { idx: string },
-                score: custo === null ? 0 : -custo,
-                custoUnitario: custo ?? 0,
-                af: 2,
-              }
-            })
-            .filter((s) => s.custoUnitario > 0)
-            .sort((a, b) => a.custoUnitario - b.custoUnitario)
-        }
 
-        // Emenda champion (29/09): o alerta orienta a ESCOLHA — some quando o vendedor
-        // ABRIR o seletor e CONFIRMAR o produto (mesmo que seja o já sugerido) e volta
-        // se a descrição pedida mudar depois da confirmação. O seletor vem pré-preenchido
-        // com a sugestão, por isso a confirmação é capturada em onOpenChange (abrir +
-        // fechar sem trocar = confirmou) e não só em onValueChange.
-        const conf = selecoes[item.id]
-        // Debug 19/10 (champion: perfume sem alerta de mínimo): quando a sugestão vem da
-        // tabela de PERFUMARIA (F3, idx "pf-..."), a busca só na tabela geral (sugestoes)
-        // não achava a seleção → selecionado null → sem alerta E1 e ID "—" na linha.
-        // A seleção é achada na MESMA lista que o seletor renderiza (sugestoesOrdenadas).
-        const selecionado =
-          sugestoes.find((s) => s.idx === conf?.idx) ??
-          sugestoesOrdenadas.find((s) => s.idx === conf?.idx) ??
-          null
-        const selecaoValida = !!conf && conf.desc === item.produto
-        const alertaVisivel = alerta && !selecaoValida ? alerta : null
+          // Emenda champion (29/09): o alerta orienta a ESCOLHA — some quando o vendedor
+          // ABRIR o seletor e CONFIRMAR o produto (mesmo que seja o já sugerido) e volta
+          // se a descrição pedida mudar depois da confirmação. O seletor vem pré-preenchido
+          // com a sugestão, por isso a confirmação é capturada em onOpenChange (abrir +
+          // fechar sem trocar = confirmou) e não só em onValueChange.
+          const conf = selecoes[item.id]
+          // Debug 19/10 (champion: perfume sem alerta de mínimo): quando a sugestão vem da
+          // tabela de PERFUMARIA (F3, idx "pf-..."), a busca só na tabela geral (sugestoes)
+          // não achava a seleção → selecionado null → sem alerta E1 e ID "—" na linha.
+          // A seleção é achada na MESMA lista que o seletor renderiza (sugestoesOrdenadas).
+          const selecionado =
+            sugestoes.find((s) => s.idx === conf?.idx) ??
+            sugestoesOrdenadas.find((s) => s.idx === conf?.idx) ??
+            null
+          const selecaoValida = !!conf && conf.desc === item.produto
+          const alertaVisivel = alerta && !selecaoValida ? alerta : null
 
-        // E1 (champion 18/10, v0.0.132): ALERTA DE LOTE MÍNIMO na Cotação — a regra de
-        // precedência do champion (15/10) passa a valer AQUI, na hora da seleção:
-        // pedido convertido (qtd × tamanho ÷ 1000; g e mL iguais — emenda 15/10) abaixo
-        // do mínimo do produto selecionado → alerta com o mínimo e o equivalente em un.
-        // Nunca bloqueia a linha; a exceção auditada continua na Composição (RN-2.008).
-        const kgPedidoE1 =
-          numero !== null && quantidade !== null ? (numero * quantidade) / 1000 : null
-        // GAP B (debug 19/10): a escolha de INDUSTRIALIZAÇÃO (quadro azul, "Usar esta
-        // opção") não é produto da tabela geral — o mínimo dela é o da PERFUMARIA:
-        // 100 kg (todos os itens de perfumaria da tabela jan-2025 têm mínimo 100 kg).
-        const prodSelE1 = selecionado?.produto ?? null
-        const minimoE1 = prodSelE1?.minimo_kg ?? null
-        // ATENÇÃO (debug 19/10 noite): o mínimo final e o alerta E1 são calculados
-        // APÓS a declaração de indOp (bloco F1 abaixo) — referenciar indOp aqui,
-        // antes da declaração, era erro TDZ e derrubava a página (tela branca).
+          // E1 (champion 18/10, v0.0.132): ALERTA DE LOTE MÍNIMO na Cotação — a regra de
+          // precedência do champion (15/10) passa a valer AQUI, na hora da seleção:
+          // pedido convertido (qtd × tamanho ÷ 1000; g e mL iguais — emenda 15/10) abaixo
+          // do mínimo do produto selecionado → alerta com o mínimo e o equivalente em un.
+          // Nunca bloqueia a linha; a exceção auditada continua na Composição (RN-2.008).
+          const kgPedidoE1 =
+            numero !== null && quantidade !== null ? (numero * quantidade) / 1000 : null
+          // GAP B (debug 19/10): a escolha de INDUSTRIALIZAÇÃO (quadro azul, "Usar esta
+          // opção") não é produto da tabela geral — o mínimo dela é o da PERFUMARIA:
+          // 100 kg (todos os itens de perfumaria da tabela jan-2025 têm mínimo 100 kg).
+          const prodSelE1 = selecionado?.produto ?? null
+          const minimoE1 = prodSelE1?.minimo_kg ?? null
+          // ATENÇÃO (debug 19/10 noite): o mínimo final e o alerta E1 são calculados
+          // APÓS a declaração de indOp (bloco F1 abaixo) — referenciar indOp aqui,
+          // antes da declaração, era erro TDZ e derrubava a página (tela branca).
 
-        // F1 (champion 13/10): opção de industrialização escolhida governa a linha —
-        // custo unitário = TOTAL da opção (base + fragrância + MO) + serviços marcados;
-        // anvisa = tabela de industrialização (450/un); ID "IND-" para diferenciar.
-        const indOp = indEscolhidas[item.id]
+          // F1 (champion 13/10): opção de industrialização escolhida governa a linha —
+          // custo unitário = TOTAL da opção (base + fragrância + MO) + serviços marcados;
+          // anvisa = tabela de industrialização (450/un); ID "IND-" para diferenciar.
+          const indOp = indEscolhidas[item.id]
 
-        // E1 (champion 18/10, v0.0.132): ALERTA DE LOTE MÍNIMO na Cotação — calculado
-        // AQUI (após indOp) para cobrir os 3 caminhos de seleção: tabela geral,
-        // PERFUMARIA (F3, idx "pf-") e opção de Industrialização (mínimo 100 kg da
-        // perfumaria na tabela jan-2025). Referenciar indOp antes daqui era erro TDZ
-        // e derrubava a página (tela branca — debug 19/10 noite).
-        const minimoFinalE1 = indOp ? 100 : minimoE1
-        const temSelE1 = !!indOp || !!prodSelE1
-        const unPorKgE1 =
-          minimoFinalE1 !== null && kgPedidoE1 !== null && kgPedidoE1 > 0 && quantidade
-            ? Math.ceil(minimoFinalE1 / (kgPedidoE1 / quantidade))
-            : null
-        const alertaMinimoE1 =
-          temSelE1 && kgPedidoE1 !== null && minimoFinalE1 !== null && kgPedidoE1 < minimoFinalE1
-            ? `Pedido abaixo do lote mínimo: ${Math.round(kgPedidoE1 * 1000) / 1000} kg pedidos × mínimo ${minimoFinalE1} kg — sugerido ${minimoFinalE1} kg ≈ ${unPorKgE1 ?? '—'} un. Confirme com o cliente antes de seguir.`
-            : null
+          // E1 (champion 18/10, v0.0.132): ALERTA DE LOTE MÍNIMO na Cotação — calculado
+          // AQUI (após indOp) para cobrir os 3 caminhos de seleção: tabela geral,
+          // PERFUMARIA (F3, idx "pf-") e opção de Industrialização (mínimo 100 kg da
+          // perfumaria na tabela jan-2025). Referenciar indOp antes daqui era erro TDZ
+          // e derrubava a página (tela branca — debug 19/10 noite).
+          const minimoFinalE1 = indOp ? 100 : minimoE1
+          const temSelE1 = !!indOp || !!prodSelE1
+          const unPorKgE1 =
+            minimoFinalE1 !== null && kgPedidoE1 !== null && kgPedidoE1 > 0 && quantidade
+              ? Math.ceil(minimoFinalE1 / (kgPedidoE1 / quantidade))
+              : null
+          const alertaMinimoE1 =
+            temSelE1 && kgPedidoE1 !== null && minimoFinalE1 !== null && kgPedidoE1 < minimoFinalE1
+              ? `Pedido abaixo do lote mínimo: ${Math.round(kgPedidoE1 * 1000) / 1000} kg pedidos × mínimo ${minimoFinalE1} kg — sugerido ${minimoFinalE1} kg ≈ ${unPorKgE1 ?? '—'} un. Confirme com o cliente antes de seguir.`
+              : null
 
-        const servicosMarcados = servicosPorLinha[item.id] ?? []
-        const servicosUn = servicosMarcados.reduce(
-          (acc, id) =>
-            acc + ((tabelaCustos.servicos ?? []).find((s) => s.id === id)?.mao_obra ?? 0),
-          0,
-        )
-        const custoUnitInd = indOp && numero !== null ? indOp.custoTotal + servicosUn : null
-        const totalProducaoInd =
-          custoUnitInd !== null && quantidade !== null ? custoUnitInd * quantidade : null
-        const subtotalInd =
-          totalProducaoInd !== null ? totalProducaoInd + (INDUSTRIALIZACAO?.anvisa ?? 0) : null
+          const servicosMarcados = servicosPorLinha[item.id] ?? []
+          const servicosUn = servicosMarcados.reduce(
+            (acc, id) =>
+              acc + ((tabelaCustos.servicos ?? []).find((s) => s.id === id)?.mao_obra ?? 0),
+            0,
+          )
+          const custoUnitInd = indOp && numero !== null ? indOp.custoTotal + servicosUn : null
+          const totalProducaoInd =
+            custoUnitInd !== null && quantidade !== null ? custoUnitInd * quantidade : null
+          const subtotalInd =
+            totalProducaoInd !== null ? totalProducaoInd + (INDUSTRIALIZACAO?.anvisa ?? 0) : null
 
-        const maoObra =
-          selecionado && numero !== null
-            ? numero <= 300
-              ? selecionado.produto.mao_obra_ate_300ml
-              : selecionado.produto.mao_obra_mais_300ml
-            : null
-        const custoUnitario =
-          selecionado && numero !== null
-            ? (selecionado.produto.valor_kg / 1000) * numero + (maoObra ?? 0)
-            : null
-        const totalProducao =
-          custoUnitario !== null && quantidade !== null ? custoUnitario * quantidade : null
-        const subtotal =
-          totalProducao !== null && selecionado ? totalProducao + selecionado.produto.anvisa : null
+          const maoObra =
+            selecionado && numero !== null
+              ? numero <= 300
+                ? selecionado.produto.mao_obra_ate_300ml
+                : selecionado.produto.mao_obra_mais_300ml
+              : null
+          const custoUnitario =
+            selecionado && numero !== null
+              ? (selecionado.produto.valor_kg / 1000) * numero + (maoObra ?? 0)
+              : null
+          const totalProducao =
+            custoUnitario !== null && quantidade !== null ? custoUnitario * quantidade : null
+          const subtotal =
+            totalProducao !== null && selecionado
+              ? totalProducao + selecionado.produto.anvisa
+              : null
 
-        return {
-          item,
-          sugestoes: sugestoesOrdenadas,
-          selecionado,
-          alerta: alertaVisivel,
-          alertaIndustrializacao,
-          industrializacao: opcoesIndustria,
-          // F1: valores da linha quando a opção de industrialização é escolhida
-          indOp,
-          custoUnitInd,
-          totalProducaoInd,
-          subtotalInd,
-          servicosMarcados,
-          tamanho: rotulo,
-          quantidade,
-          objetivo,
-          custoUnitario,
-          totalProducao,
-          subtotal,
-          // E1: alerta de lote mínimo na Cotação (champion 18/10)
-          alertaMinimoE1,
-        }
-      })
+          return {
+            item,
+            sugestoes: sugestoesOrdenadas,
+            selecionado,
+            alerta: alertaVisivel,
+            alertaIndustrializacao,
+            industrializacao: opcoesIndustria,
+            // F1: valores da linha quando a opção de industrialização é escolhida
+            indOp,
+            custoUnitInd,
+            totalProducaoInd,
+            subtotalInd,
+            servicosMarcados,
+            tamanho: rotulo,
+            quantidade,
+            objetivo,
+            custoUnitario,
+            totalProducao,
+            subtotal,
+            // E1: alerta de lote mínimo na Cotação (champion 18/10)
+            alertaMinimoE1,
+          }
+        })
+    )
   }, [produtos, selecoes, indEscolhidas, servicosPorLinha, cambio])
 
   // F1 (13/10): o Total Geral soma a linha de industrialização escolhida também.

@@ -1072,12 +1072,14 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                       </td>
                       <td className="py-2 text-right">{item.quantidade}</td>
                       <td className="py-2 text-right">
-                        {// T-F5-07: quantidade pode vir NÚMERO (pedido de API/migração) —
-                        // `.replace` só existe em texto, e sem converter a tela quebrava inteira.
-                        (
-                          parseValor(item.objetivo_custo) *
-                          (parseInt(String(item.quantidade).replace(/\D/g, ''), 10) || 0)
-                        ).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                        {
+                          // T-F5-07: quantidade pode vir NÚMERO (pedido de API/migração) —
+                          // `.replace` só existe em texto, e sem converter a tela quebrava inteira.
+                          (
+                            parseValor(item.objetivo_custo) *
+                            (parseInt(String(item.quantidade).replace(/\D/g, ''), 10) || 0)
+                          ).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+                        }
                       </td>
                     </tr>
                   ))}
