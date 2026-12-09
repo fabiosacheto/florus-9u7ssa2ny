@@ -143,6 +143,9 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
     return {
       reais,
       arquivados: arqEnsaio + arqReal,
+      // parcelas EXCLUSIVAS: o de ensaio arquivado não entra em "arquivado real"
+      arqReal,
+      arqEnsaio,
       substituidos,
       ensaioVivo,
       fora: arqEnsaio + arqReal + substituidos + ensaioVivo,
@@ -241,8 +244,8 @@ export default function IndicadoresTempo({ onVoltar }: Props) {
     return fechamentos.filter((f) => f.estado === 'encerrado' && idsBase.has(f.pedido_id))
   }, [base, fechamentos])
 
-  // a cobertura FECHA: base real + arquivados + substituídos + ensaio vivo = tudo que foi lido
-  const cobertura = `${base.reais.length} pedido(s) real(is) na base · fora da conta: ${base.arquivados} arquivado(s), ${base.substituidos} substituído(s) e ${base.ensaioVivo} de demonstração (${base.reais.length + base.fora} de ${pedidos.length} lidos)`
+  // a cobertura FECHA: as parcelas não se sobrepõem e somam exatamente o total lido
+  const cobertura = `${base.reais.length} pedido(s) real(is) de ${pedidos.length} lidos · fora da conta: ${base.arqReal} arquivado(s), ${base.arqEnsaio} arquivado(s) de demonstração, ${base.substituidos} substituído(s) e ${base.ensaioVivo} de demonstração ativo(s)`
 
   return (
     <div className="container mx-auto max-w-5xl space-y-5 p-6">
