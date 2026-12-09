@@ -900,8 +900,18 @@ export default function Cotacao({
       .map((item) => {
         const { numero, rotulo } = extrairTamanho(item.tamanho || '')
         const objetivo = parseValor(item.objetivo_custo || '')
+        // T-F5-07 (09/12/2026) — A TELA QUEBRAVA COM QUANTIDADE NUMÉRICA.
+        //
+        // O DEFEITO, medido no navegador: `item.quantidade.replace is not a function` e a
+        // página inteira caía em branco ("Criado com o Skip") ao abrir o formulário de um
+        // pedido cuja quantidade estava gravada como NÚMERO. O pedido do formulário grava
+        // texto ("1000"), mas pedido vindo de API, de migração ou de cálculo grava número —
+        // e aí `String.prototype.replace` não existe.
+        //
+        // Agora o valor é convertido para texto antes de limpar os dígitos: os dois formatos
+        // funcionam, e a tela não morre por causa do tipo do dado.
         const quantidade = item.quantidade
-          ? parseInt(item.quantidade.replace(/\D/g, ''), 10) || null
+          ? parseInt(String(item.quantidade).replace(/\D/g, ''), 10) || null
           : null
 
         // Sugestões: SOMENTE produtos da mesma categoria do que foi pedido

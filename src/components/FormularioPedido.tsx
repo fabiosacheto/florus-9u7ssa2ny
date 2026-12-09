@@ -1072,9 +1072,11 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                       </td>
                       <td className="py-2 text-right">{item.quantidade}</td>
                       <td className="py-2 text-right">
-                        {(
+                        {// T-F5-07: quantidade pode vir NÚMERO (pedido de API/migração) —
+                        // `.replace` só existe em texto, e sem converter a tela quebrava inteira.
+                        (
                           parseValor(item.objetivo_custo) *
-                          (parseInt(item.quantidade.replace(/\D/g, ''), 10) || 0)
+                          (parseInt(String(item.quantidade).replace(/\D/g, ''), 10) || 0)
                         ).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                       </td>
                     </tr>
@@ -1090,7 +1092,8 @@ export default function FormularioPedido({ pedidoExistente, onSalvar }: Formular
                       .filter((p) => p.produto && p.quantidade)
                       .reduce((acc, p) => {
                         const custo = parseValor(p.objetivo_custo)
-                        const qtd = parseInt(p.quantidade.replace(/\D/g, ''), 10)
+                        // T-F5-07: mesma correção — número ou texto, os dois funcionam
+                        const qtd = parseInt(String(p.quantidade).replace(/\D/g, ''), 10)
                         return acc + (isNaN(custo) || isNaN(qtd) ? 0 : custo * qtd)
                       }, 0)
                       .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
