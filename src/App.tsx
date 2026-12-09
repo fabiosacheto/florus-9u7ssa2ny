@@ -20,6 +20,7 @@ import EncaminhamentosPainel from './components/EncaminhamentosPainel'
 import TrilhaAuditoria from './components/TrilhaAuditoria'
 import ProntidaoFechamento from './components/ProntidaoFechamento'
 import IndicadoresTempo from './components/IndicadoresTempo'
+import QualidadeConteudo from './components/QualidadeConteudo'
 import pb from '@/lib/pocketbase/client'
 import { podeGerenciarUsuarios, podeVerTudo } from '@/lib/papeis'
 
@@ -37,6 +38,7 @@ const App = () => {
   const [verTrilha, setVerTrilha] = useState(false)
   const [verProntidao, setVerProntidao] = useState(false)
   const [verIndicadores, setVerIndicadores] = useState(false)
+  const [verQualidade, setVerQualidade] = useState(false)
 
   function fecharTelas() {
     setVerUsuarios(false)
@@ -51,6 +53,7 @@ const App = () => {
     setVerTrilha(false)
     setVerProntidao(false)
     setVerIndicadores(false)
+    setVerQualidade(false)
   }
 
   useEffect(() => {
@@ -130,6 +133,10 @@ const App = () => {
                       fecharTelas()
                       setVerIndicadores(true)
                     }}
+                    onAbrirQualidade={() => {
+                      fecharTelas()
+                      setVerQualidade(true)
+                    }}
                   />
                 }
               >
@@ -154,6 +161,8 @@ const App = () => {
                       <ProntidaoFechamento onVoltar={() => setVerProntidao(false)} />
                     ) : verIndicadores && podeVerTudo() ? (
                       <IndicadoresTempo onVoltar={() => setVerIndicadores(false)} />
+                    ) : verQualidade ? (
+                      <QualidadeConteudo onVoltar={() => setVerQualidade(false)} />
                     ) : verTrilha && podeVerTudo() ? (
                       <TrilhaAuditoria onVoltar={() => setVerTrilha(false)} />
                     ) : verCatalogo ? (

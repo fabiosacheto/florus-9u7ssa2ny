@@ -7,6 +7,7 @@ import {
   Building2,
   ClipboardCheck,
   Timer,
+  ShieldAlert,
   FileSearch,
   FileText,
   ListChecks,
@@ -33,6 +34,7 @@ interface LayoutProps {
   onAbrirTrilha?: () => void
   onAbrirProntidao?: () => void
   onAbrirIndicadores?: () => void
+  onAbrirQualidade?: () => void
 }
 
 export default function Layout({
@@ -48,6 +50,7 @@ export default function Layout({
   onAbrirTrilha,
   onAbrirProntidao,
   onAbrirIndicadores,
+  onAbrirQualidade,
 }: LayoutProps) {
   const usuario = pb.authStore.model
 
@@ -230,6 +233,22 @@ export default function Layout({
               >
                 <Timer className="h-3.5 w-3.5 mr-1" />
                 Indicadores
+              </Button>
+            )}
+
+            {/* T-F5-06: a lista é do gestor, do admin e do Regulatório — decisão do champion (09/12).
+                O Regulatório não tem papel próprio (não existe papel de área), então o item aparece
+                para todos e o SERVIDOR decide quem abre: quem não é gestor/admin/Regulatório recebe
+                403 com o motivo. Esconder o botão não seria trava. */}
+            {onAbrirQualidade && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={onAbrirQualidade}
+                className="text-xs h-8 text-white/90 hover:text-white hover:bg-white/20"
+              >
+                <ShieldAlert className="h-3.5 w-3.5 mr-1" />
+                Qualidade
               </Button>
             )}
             {podeVerTudo() && onAbrirTrilha && (
