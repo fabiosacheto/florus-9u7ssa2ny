@@ -190,7 +190,10 @@ routerAdd('POST', '/fechamento/aceite', (e) => {
   try {
     $app.save(f)
   } catch (err) {
-    return e.json(500, { error: 'Não consegui gravar o aceite: ' + String(err) })
+    console.error('fechamento/aceite: falha ao gravar', err)
+    return e.json(500, {
+      error: 'Não consegui gravar o aceite. Tente de novo; se continuar, avise o administrador.',
+    })
   }
 
   // ---- trilha obrigatória: falha de log NÃO conclui (RN-2.017)
@@ -571,7 +574,10 @@ routerAdd('POST', '/fechamento/encerrar', (e) => {
   try {
     $app.save(vivo)
   } catch (err) {
-    return e.json(500, { error: 'Não consegui encerrar o pedido: ' + String(err) })
+    console.error('fechamento/encerrar: falha ao gravar', err)
+    return e.json(500, {
+      error: 'Não consegui encerrar o pedido. Tente de novo; se continuar, avise o administrador.',
+    })
   }
 
   try {
@@ -683,7 +689,10 @@ routerAdd('POST', '/fechamento/reabrir', (e) => {
   try {
     $app.save(encerrado)
   } catch (err) {
-    return e.json(500, { error: 'Não consegui reabrir: ' + String(err) })
+    console.error('fechamento/reabrir: falha ao gravar', err)
+    return e.json(500, {
+      error: 'Não consegui reabrir. Tente de novo; se continuar, avise o administrador.',
+    })
   }
 
   try {

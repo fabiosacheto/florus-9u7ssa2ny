@@ -1368,6 +1368,21 @@ onRecordUpdateRequest((e) => {
     )
   }
 
+  // ---- SEGURANÇA (18/12/2026): campos calculados pelo servidor não vêm do navegador ----
+  // Condições, estado das condições e pendências são escritos SOMENTE pelas ações deste hook
+  // (alterar_condicoes, aprovar_condicoes, revisar, registrar_amostras). Nenhuma tela os envia
+  // no corpo. Se vierem, é tentativa de pular a aprovação do gestor ou zerar pendência.
+  const CAMPOS_DO_SERVIDOR = ['condicoes', 'condicoes_estado', 'pendencias', 'pendencias_envio']
+  for (const campoServ of CAMPOS_DO_SERVIDOR) {
+    if (Object.prototype.hasOwnProperty.call(body || {}, campoServ)) {
+      negar(
+        'editar_proposta',
+        'Condições e pendências da proposta só mudam pelos botões da tela (alterar condições, aprovar, revisar).',
+        'Tentativa de gravar o campo ' + campoServ + ' direto pela API — negada.',
+      )
+    }
+  }
+
   // ---- alterar condições de pagamento ----
   if (acao === 'alterar_condicoes') {
     if (estadoAntes === 'revisada' || estadoAntes === 'enviada') {

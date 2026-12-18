@@ -16,6 +16,9 @@
 //
 // LIÇÃO JSVM: tudo INLINE no callback.
 
+// CORREÇÃO 18/12/2026 (segurança/estabilidade): o hook rodava para TODAS as coleções e
+// nunca chamava e.next(). Em "after success" isso impede o tempo real e os demais hooks
+// de qualquer criação no sistema. Agora: e.next() no finally, em todo caminho.
 onRecordAfterCreateSuccess((e) => {
   try {
     if (!e.collection || e.collection.name !== 'envios') return
@@ -114,5 +117,7 @@ onRecordAfterCreateSuccess((e) => {
   } catch (err) {
     // o envio já está gravado; a ausência aparece na fila como envio sem próxima ação
     console.error('followup: falha ao criar próxima ação do envio', err)
+  } finally {
+    e.next()
   }
 })
